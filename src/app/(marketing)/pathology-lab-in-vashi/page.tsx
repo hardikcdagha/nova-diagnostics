@@ -92,7 +92,7 @@ export default function PathologyLabInVashiPage() {
           <SectionHeading
             eyebrow="What you can book"
             title="Tests, packages and home collection from one local lab website"
-            description="The page is written naturally for local search without keyword stuffing or unsupported claims."
+            description="Book blood tests, health packages and home sample collection with Nova Diagnostics in Sector 14, Vashi. Call or WhatsApp the lab to confirm preparation and timing."
           />
           <div className="grid gap-4 sm:grid-cols-2">
             {[

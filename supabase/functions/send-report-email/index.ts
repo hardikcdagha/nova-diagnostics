@@ -25,6 +25,22 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
+
+/** Escape text before putting it into the HTML email. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const REPORT_NUMBER_RE = /^[A-Za-z0-9-]{3,40}$/;
+// Only Nova share links may be emailed from this function.
+const REPORT_URL_RE = /^https:\/\/(www\.)?novadiagnosticslab\.com\/r\/\?t=[A-Za-z0-9_-]{20,}$/;
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   const cors = corsHeaders(origin);
@@ -59,6 +75,17 @@ Deno.serve(async (req) => {
     if (!patientEmail || !patientName || !reportNumber || !reportUrl) {
       return json({ error: "missing_fields" }, 400, cors);
     }
+    if (
+      typeof patientEmail !== "string" || !EMAIL_RE.test(patientEmail.trim()) ||
+      typeof reportNumber !== "string" || !REPORT_NUMBER_RE.test(reportNumber) ||
+      typeof reportUrl !== "string" || !REPORT_URL_RE.test(reportUrl) ||
+      typeof patientName !== "string" || patientName.length > 200
+    ) {
+      return json({ error: "invalid_fields" }, 400, cors);
+    }
+    const safeName = escapeHtml(patientName.trim());
+    const safeNumber = escapeHtml(reportNumber);
+    const safeUrl = escapeHtml(reportUrl);
 
     // ── 3. Resend API key ──────────────────────────────────────────────────
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
@@ -83,23 +110,23 @@ Deno.serve(async (req) => {
         </tr>
         <tr>
           <td style="background:#ffffff;padding:32px 36px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-            <p style="margin:0 0 20px;color:#1e293b;font-size:15px;">Dear <strong>${patientName}</strong>,</p>
+            <p style="margin:0 0 20px;color:#1e293b;font-size:15px;">Dear <strong>${safeName}</strong>,</p>
             <p style="margin:0 0 24px;color:#475569;font-size:15px;">Your diagnostic report from Nova Diagnostics is ready for download.</p>
             <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:28px;">
               <tr>
                 <td style="padding:14px 20px;">
                   <p style="margin:0;color:#94a3b8;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;">Report No.</p>
-                  <p style="margin:4px 0 0;color:#0f172a;font-size:16px;font-weight:700;">${reportNumber}</p>
+                  <p style="margin:4px 0 0;color:#0f172a;font-size:16px;font-weight:700;">${safeNumber}</p>
                 </td>
               </tr>
             </table>
             <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
               <tr><td align="center">
-                <a href="${reportUrl}" style="display:inline-block;background:#061A33;color:#ffffff;text-decoration:none;padding:14px 36px;border-radius:8px;font-weight:700;font-size:15px;">Download Report</a>
+                <a href="${safeUrl}" style="display:inline-block;background:#061A33;color:#ffffff;text-decoration:none;padding:14px 36px;border-radius:8px;font-weight:700;font-size:15px;">Download Report</a>
               </td></tr>
             </table>
             <p style="margin:0 0 4px;color:#94a3b8;font-size:12px;">If the button does not work, copy and paste this link into your browser:</p>
-            <p style="margin:0 0 28px;font-size:12px;color:#475569;word-break:break-all;">${reportUrl}</p>
+            <p style="margin:0 0 28px;font-size:12px;color:#475569;word-break:break-all;">${safeUrl}</p>
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:0 0 24px;">
             <p style="margin:0;color:#64748b;font-size:13px;">For assistance, contact us at <strong>+91 8433706778</strong>.</p>
             <p style="margin:8px 0 0;color:#64748b;font-size:13px;">Regards,<br><strong>Nova Diagnostics</strong></p>
@@ -128,7 +155,7 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         from: "Nova Diagnostics <contact@novadiagnosticslab.com>",
-        to: [patientEmail],
+        to: [patientEmail.trim()],
         subject: `Your Nova Diagnostics Report — ${reportNumber}`,
         html: htmlBody,
         text: textBody,
@@ -138,15 +165,15 @@ Deno.serve(async (req) => {
     if (!sendRes.ok) {
       const errText = await sendRes.text();
       console.error("Resend API error:", sendRes.status, errText);
-      return json({ error: "send_failed", detail: errText }, 500, cors);
+      return json({ error: "send_failed" }, 500, cors);
     }
 
     const result = await sendRes.json();
-    console.log(`Report email sent to ${patientEmail} for ${reportNumber}, id:`, result.id);
+    console.log(`Report email sent for ${reportNumber}, id:`, result.id);
     return json({ success: true, id: result.id }, 200, cors);
 
   } catch (err) {
     console.error("send-report-email unhandled error:", err);
-    return json({ error: "send_failed", detail: String(err) }, 500, corsHeaders(null));
+    return json({ error: "send_failed" }, 500, corsHeaders(null));
   }
 });

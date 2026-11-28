@@ -6,7 +6,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 export const metadata: Metadata = {
   title: "Terms and Refund Policy",
   description:
-    "Terms, booking, cancellation and refund policy template for Nova Diagnostics in Vashi, Navi Mumbai.",
+    "Booking, cancellation, refund and report-delivery terms for Nova Diagnostics, Vashi, Navi Mumbai.",
   alternates: {
     canonical: "/terms",
   },
@@ -39,7 +39,7 @@ const terms = [
   },
   {
     title: "Digital report delivery",
-    body: "Reports may be delivered digitally through secure links sent to your registered mobile number or email via WhatsApp. Secure report links are private — do not share them unless you wish another person to access your report. Nova Diagnostics is not responsible for unauthorised access arising from sharing of report links.",
+    body: "Reports may be delivered digitally through secure links sent by WhatsApp to your registered mobile number, or by email. Secure report links are private — do not share them unless you wish another person to access your report. Nova Diagnostics is not responsible for unauthorised access arising from sharing of report links.",
   },
   {
     title: "Patient portal",
