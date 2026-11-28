@@ -7,7 +7,12 @@
  * pre-built shell at /r/ directly — no path-based routing tricks needed.
  * The shell extracts the token from window.location.search client-side.
  *
- * Security headers applied on every response:
+ * Note: requests that match a static asset are served without invoking this
+ * Worker (assets.run_worker_first is off), so the headers below only reach
+ * Worker-generated responses. Static assets get the same headers from
+ * public/_headers. Keep the two lists in sync.
+ *
+ * Security headers applied on Worker responses:
  *   X-Frame-Options          — prevents clickjacking
  *   X-Content-Type-Options   — prevents MIME sniffing
  *   Referrer-Policy          — limits referrer leakage

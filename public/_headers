@@ -1,0 +1,12 @@
+# Security headers for static assets served by Cloudflare Workers Static Assets.
+#
+# Requests that match a file in out/ are served directly by the asset layer and
+# never reach worker.ts, so the headers set there only cover Worker-generated
+# responses. This file covers everything else. Keep the two lists in sync.
+# Docs: https://developers.cloudflare.com/workers/static-assets/headers/
+
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
