@@ -5,6 +5,8 @@ import { AlertTriangle, Calendar, CheckCircle, Copy, ExternalLink, FileText, Hom
 import { useAdminEmailComposer } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { HomeCollectionRequest } from "@/lib/supabase/types";
+import { InlineAlert } from "@/components/admin/InlineAlert";
+import { formatDateIST, formatDateOnly, formatDateTimeIST } from "@/lib/format";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -57,13 +59,20 @@ export default function HomeCollectionsPage() {
   const [savingConfirmation, setSavingConfirmation] = useState(false);
   const [emailApptState, setEmailApptState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [waCopied, setWaCopied] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   async function load() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("home_collection_requests")
       .select("*")
       .order("created_at", { ascending: false });
-    setRows(data ?? []);
+    if (error) {
+      setLoadError("Couldn't load home collection requests. Check your connection and refresh the page.");
+    } else {
+      setLoadError(null);
+      setRows(data ?? []);
+    }
     setLoading(false);
   }
 
@@ -91,7 +100,11 @@ export default function HomeCollectionsPage() {
   }, []);
 
   async function updateStatus(id: string, status: string) {
-    await supabase.from("home_collection_requests").update({ status }).eq("id", id);
+    const { error } = await supabase.from("home_collection_requests").update({ status }).eq("id", id);
+    if (error) {
+      setActionError(`Status was not changed to "${status}". Please try again.`);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === id ? { ...r, status } : r));
     if (selected?.id === id) setSelected((s) => s ? { ...s, status } : s);
   }
@@ -99,7 +112,12 @@ export default function HomeCollectionsPage() {
   async function saveNotes() {
     if (!selected) return;
     setSaving(true);
-    await supabase.from("home_collection_requests").update({ staff_notes: notes }).eq("id", selected.id);
+    const { error } = await supabase.from("home_collection_requests").update({ staff_notes: notes }).eq("id", selected.id);
+    if (error) {
+      setActionError("Notes were not saved. Your text is still in the box; please try again.");
+      setSaving(false);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === selected.id ? { ...r, staff_notes: notes } : r));
     setSelected((s) => s ? { ...s, staff_notes: notes } : s);
     setSaving(false);
@@ -124,7 +142,10 @@ export default function HomeCollectionsPage() {
       );
       const json = await res.json();
       if (json.signedURL) setSignedUrl(`${SUPABASE_URL}/storage/v1${json.signedURL}`);
-    } catch { /* silent */ }
+      else setActionError("Couldn't open the prescription file. Please try again.");
+    } catch {
+      setActionError("Couldn't open the prescription file. Check your connection and try again.");
+    }
     finally { setLoadingUrl(false); }
   }
 
@@ -140,12 +161,14 @@ export default function HomeCollectionsPage() {
     setPatientInstructions(row.patient_instructions ?? "");
     setEmailApptState("idle");
     setWaCopied(false);
+    setActionError(null);
     if (row.status === "New") updateStatus(row.id, "Viewed");
   }
 
   async function saveConfirmation() {
     if (!selected) return;
     setSavingConfirmation(true);
+    setActionError(null);
     const updates = {
       confirmed_date: confirmedDate || null,
       confirmed_time_slot: confirmedTimeSlot || null,
@@ -154,7 +177,12 @@ export default function HomeCollectionsPage() {
       fasting_instructions: fastingInstructions || null,
       patient_instructions: patientInstructions || null,
     };
-    await supabase.from("home_collection_requests").update(updates).eq("id", selected.id);
+    const { error } = await supabase.from("home_collection_requests").update(updates).eq("id", selected.id);
+    if (error) {
+      setActionError("Appointment details were not saved. Please try again.");
+      setSavingConfirmation(false);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === selected.id ? { ...r, ...updates } : r));
     setSelected((s) => s ? { ...s, ...updates } : s);
     setSavingConfirmation(false);
@@ -166,7 +194,7 @@ export default function HomeCollectionsPage() {
       `Hello ${selected.full_name}, your home sample collection appointment at Nova Diagnostics has been confirmed.`,
       "",
     ];
-    if (confirmedDate) lines.push(`📅 Date: ${new Date(confirmedDate).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}`);
+    if (confirmedDate) lines.push(`📅 Date: ${formatDateOnly(confirmedDate, { day: "numeric", month: "long", year: "numeric" })}`);
     if (confirmedTimeSlot) lines.push(`🕐 Time: ${confirmedTimeSlot}`);
     if (confirmedAddress) lines.push(`📍 Address: ${confirmedAddress}`);
     if (confirmedTestPackage) lines.push(`🔬 Tests: ${confirmedTestPackage}`);
@@ -184,6 +212,11 @@ export default function HomeCollectionsPage() {
 
   async function sendApptEmail() {
     if (!selected?.email) return;
+    if (!confirmedDate || !confirmedTimeSlot) {
+      setActionError("Add the appointment date and time slot before emailing the patient.");
+      return;
+    }
+    setActionError(null);
     setEmailApptState("sending");
     const updates = {
       confirmed_date: confirmedDate || null,
@@ -193,7 +226,12 @@ export default function HomeCollectionsPage() {
       fasting_instructions: fastingInstructions || null,
       patient_instructions: patientInstructions || null,
     };
-    await supabase.from("home_collection_requests").update(updates).eq("id", selected.id);
+    const { error: saveError } = await supabase.from("home_collection_requests").update(updates).eq("id", selected.id);
+    if (saveError) {
+      setEmailApptState("idle");
+      setActionError("Appointment details couldn't be saved, so no email was sent. Please try again.");
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === selected.id ? { ...r, ...updates } : r));
     setSelected((s) => s ? { ...s, ...updates } : s);
     try {
@@ -226,7 +264,12 @@ export default function HomeCollectionsPage() {
     e.stopPropagation();
     if (!confirm("Delete this home collection request permanently? This cannot be undone.")) return;
     setDeletingId(id);
-    await supabase.from("home_collection_requests").delete().eq("id", id);
+    const { error } = await supabase.from("home_collection_requests").delete().eq("id", id);
+    if (error) {
+      setActionError("The request was not deleted. Please try again.");
+      setDeletingId(null);
+      return;
+    }
     setRows((prev) => prev.filter((r) => r.id !== id));
     if (selected?.id === id) setSelected(null);
     setDeletingId(null);
@@ -247,6 +290,7 @@ export default function HomeCollectionsPage() {
     if (!selected) return null;
     return (
       <div className="space-y-4 text-sm">
+        <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
         <div className="flex gap-2">
           <a href={`tel:${selected.mobile}`} className="btn-secondary flex-1 justify-center gap-1.5 text-xs">
             <Phone className="size-3.5" /> Call
@@ -285,7 +329,7 @@ export default function HomeCollectionsPage() {
           {selected.preferred_date ? (
             <div className="grid grid-cols-[6rem_1fr] gap-1">
               <dt className="font-semibold text-slate-500">Pref. Date</dt>
-              <dd className="text-slate-700">{new Date(selected.preferred_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd>
+              <dd className="text-slate-700">{formatDateOnly(selected.preferred_date)}</dd>
             </div>
           ) : null}
           {selected.preferred_time_slot ? (
@@ -308,7 +352,7 @@ export default function HomeCollectionsPage() {
           ) : null}
           <div className="grid grid-cols-[6rem_1fr] gap-1">
             <dt className="font-semibold text-slate-500">Received</dt>
-            <dd className="text-slate-700">{new Date(selected.created_at).toLocaleString("en-IN")}</dd>
+            <dd className="text-slate-700">{formatDateTimeIST(selected.created_at)}</dd>
           </div>
         </dl>
 
@@ -381,7 +425,7 @@ export default function HomeCollectionsPage() {
               </button>
               {selected.appointment_email_sent_at && (
                 <p className="mt-1 text-center text-xs text-slate-400">
-                  Last sent {new Date(selected.appointment_email_sent_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  Last sent {formatDateTimeIST(selected.appointment_email_sent_at)}
                 </p>
               )}
             </div>
@@ -427,6 +471,9 @@ export default function HomeCollectionsPage() {
         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">{rows.length}</span>
       </div>
 
+      <InlineAlert message={loadError} />
+      <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
+
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -469,7 +516,7 @@ export default function HomeCollectionsPage() {
           ) : (
             <div className="divide-y divide-slate-50">
               {filtered.map((r) => {
-                const date = new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+                const date = formatDateIST(r.created_at);
                 const initial = r.full_name?.[0]?.toUpperCase() ?? "?";
                 const isSelected = selected?.id === r.id;
                 return (
@@ -497,7 +544,7 @@ export default function HomeCollectionsPage() {
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                             <span>{r.mobile}</span>
                             {r.area_location && <span className="flex items-center gap-0.5"><MapPin className="size-3" />{r.area_location}</span>}
-                            {r.preferred_date && <span className="flex items-center gap-0.5"><Calendar className="size-3" />{new Date(r.preferred_date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                            {r.preferred_date && <span className="flex items-center gap-0.5"><Calendar className="size-3" />{formatDateOnly(r.preferred_date, { day: "numeric", month: "short" })}</span>}
                             <span>{date}</span>
                           </div>
                           {r.test_package_required ? <p className="mt-0.5 truncate text-xs text-slate-400">{r.test_package_required}</p> : null}

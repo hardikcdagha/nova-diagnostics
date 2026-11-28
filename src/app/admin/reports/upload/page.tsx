@@ -34,6 +34,27 @@ async function generateToken(): Promise<{ raw: string; hash: string }> {
   return { raw, hash };
 }
 
+/** Today's date in India (YYYY-MM-DD), regardless of the computer's timezone. */
+function todayInIST() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+/** Emails are matched case-insensitively at sign-in, so store them lowercase. */
+function normalizeEmail(value: string) {
+  const v = value.trim().toLowerCase();
+  return v || null;
+}
+
+/** Strip characters that have meaning inside a PostgREST or() filter. */
+function sanitizeSearch(value: string) {
+  return value.replace(/[,()"\\%*:]/g, " ").trim();
+}
+
 export default function UploadReportPage() {
   const router = useRouter();
   const [form, setForm] = useState({
@@ -41,7 +62,7 @@ export default function UploadReportPage() {
     patientMobile: "",
     patientEmail: "",
     testName: "",
-    reportDate: new Date().toISOString().split("T")[0],
+    reportDate: todayInIST(),
   });
   const [file, setFile] = useState<File | null>(null);
   const [processedFile, setProcessedFile] = useState<File | null>(null);
@@ -64,7 +85,7 @@ export default function UploadReportPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const searchPatients = useCallback(async (query: string) => {
-    const q = query.trim();
+    const q = sanitizeSearch(query);
     if (q.length < 2) { setSuggestions([]); setShowSuggestions(false); return; }
     const { data } = await supabase
       .from("patients")
@@ -145,33 +166,42 @@ export default function UploadReportPage() {
         .from("reports")
         .upload(filePath, uploadFile, { contentType: "application/pdf", upsert: false });
 
-      if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
+      if (uploadError) {
+        console.error("Report upload failed", uploadError);
+        throw new Error("The PDF couldn't be uploaded. Check your connection and try again.");
+      }
 
       // Find or create patient record
       const mobile = form.patientMobile.replace(/\D/g, "").slice(-10);
+      const email = normalizeEmail(form.patientEmail);
       let patientId: string | null = selectedPatientId;
 
       if (!patientId) {
-        const { data: existing } = await supabase
+        // limit(1) rather than maybeSingle(): maybeSingle() errors when the
+        // mobile already exists more than once, which used to create another duplicate.
+        const { data: existingRows } = await supabase
           .from("patients")
           .select("id")
           .eq("mobile", mobile)
-          .maybeSingle();
+          .order("created_at", { ascending: true })
+          .limit(1);
+        const existing = existingRows?.[0];
 
         if (existing) {
           patientId = existing.id;
         } else {
-          const { data: newPatient } = await supabase
+          const { data: newPatient, error: patientError } = await supabase
             .from("patients")
             .insert({
               full_name: form.patientName,
               mobile,
-              email: form.patientEmail || null,
+              email,
               normalized_mobile: mobile,
               source: "report_upload",
             })
             .select("id")
             .single();
+          if (patientError) console.error("Patient record not created", patientError);
           patientId = newPatient?.id ?? null;
         }
       }
@@ -182,7 +212,7 @@ export default function UploadReportPage() {
         patient_id: patientId,
         patient_name: form.patientName,
         patient_mobile: mobile,
-        patient_email: form.patientEmail || null,
+        patient_email: email,
         test_name: form.testName,
         report_date: form.reportDate,
         file_path: filePath,
@@ -195,7 +225,8 @@ export default function UploadReportPage() {
       if (insertError) {
         // Clean up uploaded file on insert failure
         await supabase.storage.from("reports").remove([filePath]);
-        throw new Error(`Could not save report: ${insertError.message}`);
+        console.error("Report insert failed", insertError);
+        throw new Error("The report couldn't be saved, so nothing was published. Please try again.");
       }
 
       const reportUrl = `https://novadiagnosticslab.com/r/?t=${token}`;
@@ -250,7 +281,7 @@ export default function UploadReportPage() {
 
         <div className="flex gap-3">
           <button
-            onClick={() => { setResult(null); setForm({ patientName: "", patientMobile: "", patientEmail: "", testName: "", reportDate: new Date().toISOString().split("T")[0] }); setFile(null); setProcessedFile(null); setLetterheadApplied(false); }}
+            onClick={() => { setResult(null); setForm({ patientName: "", patientMobile: "", patientEmail: "", testName: "", reportDate: todayInIST() }); setFile(null); setProcessedFile(null); setLetterheadApplied(false); }}
             className="btn-secondary flex-1 text-sm"
           >
             Upload another
@@ -401,9 +432,8 @@ export default function UploadReportPage() {
             </p>
           )}
           {!processingPdf && file && !letterheadApplied && processedFile && (
-            <p className="mt-2 text-xs text-slate-400">
-              Letterhead not configured — uploading original PDF.{" "}
-              <span className="text-slate-500">Add <code className="font-mono">/public/assets/letterhead.png</code> to enable overlay.</span>
+            <p role="alert" className="mt-2 text-xs font-medium text-amber-700">
+              The Nova letterhead couldn&apos;t be added to this PDF. If you upload now, the patient gets the original PDF without the letterhead.
             </p>
           )}
         </div>

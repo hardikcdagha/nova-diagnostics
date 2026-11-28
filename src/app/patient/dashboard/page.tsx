@@ -77,6 +77,7 @@ export default function PatientDashboardPage() {
   const [reports, setReports] = useState<PatientReport[]>([]);
   const [reportQuery, setReportQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   // Per-report download state keyed by report.id
   const [dlStates, setDlStates] = useState<Record<string, DlState>>({});
   const expiryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -94,13 +95,14 @@ export default function PatientDashboardPage() {
         email.split("@")[0];
       setUser({ email, name });
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("reports")
         .select("id, report_number, patient_name, patient_mobile, test_name, report_date, status, download_count, created_at")
-        .eq("patient_email", email)
+        .eq("patient_email", email.trim().toLowerCase())
         .eq("status", "ready")
         .order("report_date", { ascending: false });
 
+      setLoadFailed(Boolean(error));
       setReports(data ?? []);
       setLoading(false);
     });
@@ -253,7 +255,17 @@ export default function PatientDashboardPage() {
             ) : null}
           </div>
 
-          {reports.length === 0 ? (
+          {loadFailed ? (
+            <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-5 py-10 text-center sm:px-8 sm:py-14">
+              <h3 className="text-base font-semibold text-rose-900">We couldn&apos;t load your reports</h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-rose-800">
+                This is usually a connection problem. Please refresh the page. If it keeps happening, call the lab and we&apos;ll share your report directly.
+              </p>
+              <button type="button" onClick={() => window.location.reload()} className="btn-secondary mt-6 text-sm">
+                Refresh
+              </button>
+            </div>
+          ) : reports.length === 0 ? (
             <div className="rounded-md border border-slate-200 bg-white px-5 py-10 text-center sm:px-8 sm:py-14">
               <span className="mx-auto flex size-12 items-center justify-center rounded-md bg-slate-50 text-slate-500"><FileText className="size-6" aria-hidden="true" /></span>
               <h3 className="mt-4 text-base font-semibold text-[#061a33]">No reports available yet</h3>

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { inputClass } from "@/components/forms/formStyles";
+import { InlineAlert, REPORT_LIST_COLUMNS } from "@/components/admin/InlineAlert";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -29,6 +30,8 @@ const STATUS_CHIP: Record<string, string> = {
   archived: "bg-slate-100 text-slate-600",
 };
 
+// Issues a new share link. Replaces the old token (old links stop working)
+// and sets the report back to "ready", which restores access if it was revoked.
 async function generateNewToken(reportId: string) {
   const buf = new Uint8Array(40);
   crypto.getRandomValues(buf);
@@ -62,6 +65,10 @@ function AdminReportsContent() {
   const [dlUrl, setDlUrl] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [canDelete, setCanDelete] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // Plaintext token for the open report only. Never loaded for the whole list.
+  const [storedToken, setStoredToken] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -72,16 +79,21 @@ function AdminReportsContent() {
   }, []);
   // newToken holds the raw token after a regeneration action in this session.
   const [newToken, setNewToken] = useState<string | null>(null);
-  const activeToken = newToken ?? selected?.token ?? null;
+  const activeToken = newToken ?? storedToken;
   const [waExpanded, setWaExpanded] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("reports")
-      .select("*")
+      .select(REPORT_LIST_COLUMNS)
       .order("created_at", { ascending: false });
-    setReports(data ?? []);
+    if (error) {
+      setLoadError("Couldn't load reports. Check your connection and refresh the page.");
+    } else {
+      setLoadError(null);
+      setReports((data ?? []) as unknown as Report[]);
+    }
     setLoading(false);
   }, []);
 
@@ -95,13 +107,32 @@ function AdminReportsContent() {
       if (!selectedId) { setSelected(null); return; }
       const r = reports.find((r) => r.id === selectedId) ?? null;
       setSelected(r);
-      // Reset per-report UI state when switching reports
+    })();
+  }, [selectedId, reports]);
+
+  // Reset per-report UI state and load the stored share token, only when the
+  // open report changes (not when the list reloads after an action).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
       setDlPhase("idle");
       setDlUrl(null);
       setNewToken(null);
       setWaExpanded(true);
+      setActionError(null);
+      setStoredToken(null);
+      if (!selectedId) return;
+      const { data } = await supabase
+        .from("reports")
+        .select("token")
+        .eq("id", selectedId)
+        .maybeSingle();
+      if (!cancelled) setStoredToken((data as { token: string | null } | null)?.token ?? null);
     })();
-  }, [selectedId, reports]);
+    return () => { cancelled = true; };
+  }, [selectedId]);
 
   const filtered = reports.filter((r) => {
     if (!query) return true;
@@ -135,9 +166,16 @@ function AdminReportsContent() {
   const revokeReport = async () => {
     if (!selected || !confirm("Revoke this report link? The patient will no longer be able to download it.")) return;
     setActionLoading(true);
+    setActionError(null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase as any).from("reports").update({ status: "revoked", revoked_at: new Date().toISOString() }).eq("id", selected.id);
-    await load();
+    const { error } = await (supabase as any).from("reports").update({ status: "revoked", revoked_at: new Date().toISOString() }).eq("id", selected.id);
+    if (error) {
+      setActionError("The link was not revoked. The patient can still open it. Please try again.");
+    } else {
+      setStoredToken(null);
+      setNewToken(null);
+      await load();
+    }
     setActionLoading(false);
   };
 
@@ -176,13 +214,20 @@ function AdminReportsContent() {
 
   const regenerateLink = async () => {
     if (!selected) return;
+    const warning = selected.status === "revoked"
+      ? `Issue a new link for ${selected.report_number}?\n\nThis report is revoked. A new link will restore the patient's access.`
+      : activeToken
+        ? `Issue a new link for ${selected.report_number}?\n\nThe current link will stop working immediately.`
+        : `Issue a new link for ${selected.report_number}?`;
+    if (!confirm(warning)) return;
     setActionLoading(true);
+    setActionError(null);
     try {
       const token = await generateNewToken(selected.id);
       setNewToken(token);
       await load();
     } catch {
-      alert("Failed to regenerate link. Please try again.");
+      setActionError("Couldn't issue a new link. The previous link is unchanged. Please try again.");
     }
     setActionLoading(false);
   };
@@ -210,9 +255,15 @@ function AdminReportsContent() {
         setDlPhase("ready");
       } else {
         setDlPhase("idle");
+        setActionError(
+          selected.status === "revoked"
+            ? "This report is revoked, so the PDF can't be opened from here."
+            : "Couldn't prepare the PDF. Please try again."
+        );
       }
     } catch {
       setDlPhase("idle");
+      setActionError("Couldn't prepare the PDF. Check your connection and try again.");
     }
   };
 
@@ -220,14 +271,18 @@ function AdminReportsContent() {
     e.stopPropagation();
     if (!confirm(`Delete report ${r.report_number} for ${r.patient_name}?\n\nThis cannot be undone.`)) return;
     setDeletingId(r.id);
+    setActionError(null);
     try {
-      // Best-effort: remove file from storage
+      // Delete the record first so a failure never leaves a record without its file.
+      const { error } = await supabase.from("reports").delete().eq("id", r.id);
+      if (error) {
+        setActionError(`Report ${r.report_number} was not deleted. Please try again.`);
+        return;
+      }
+      // Then remove the PDF (best effort; an orphaned file is harmless and private).
       if (r.file_path) {
         await supabase.storage.from("reports").remove([r.file_path]);
       }
-      // Delete report row (DB cascade handles related rows)
-      await supabase.from("reports").delete().eq("id", r.id);
-      // If viewing this report's detail, go back to list
       if (selectedId === r.id) router.push("/admin/reports");
       await load();
     } finally {
@@ -242,6 +297,8 @@ function AdminReportsContent() {
         <button onClick={() => router.push("/admin/reports")} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800">
           <ArrowLeft className="size-4" /> Back to reports
         </button>
+
+        <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
 
         {/* Report metadata */}
         <div className="card-premium p-6">
@@ -464,6 +521,9 @@ function AdminReportsContent() {
         </Link>
       </div>
 
+      <InlineAlert message={loadError} />
+      <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
+
       {/* Search */}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -483,7 +543,7 @@ function AdminReportsContent() {
         <div className="card-premium flex flex-col items-center gap-3 p-12 text-center">
           <FileText className="size-8 text-slate-200" />
           <p className="text-sm text-slate-400">
-            {query ? "No reports match your search." : "No reports yet."}
+            {loadError ? "Reports couldn't be loaded." : query ? "No reports match your search." : "No reports yet."}
           </p>
         </div>
       ) : (
