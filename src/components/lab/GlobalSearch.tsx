@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, ClipboardList, Search, UserRound } from "lucide-react";
-import { formatAge } from "@/lib/lab/logic";
+import { countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 
 type Row = {
@@ -27,7 +27,7 @@ type Row = {
   status: string;
 };
 type Item =
-  | { kind: "patient"; key: string; name: string; detail: string; visits: number; last: string }
+  | { kind: "patient"; key: string; name: string; detail: string; visits: number; reports: number; last: string }
   | { kind: "order"; id: string; lab_no: string; name: string; date: string; status: string }
   | { kind: "all"; q: string };
 
@@ -64,22 +64,17 @@ export function GlobalSearch() {
       const digits = s.replace(/\D/g, "");
       const isLabNo = /^\d{6}-?\d*$/.test(s);
       const filter = isLabNo ? `lab_no.ilike.${s}%` : digits.length >= 4 && digits.length >= s.replace(/\s/g, "").length - 2 ? `mobile.ilike.%${digits}%,lab_no.ilike.%${digits}%` : `patient_name.ilike.%${s}%`;
-      const res = await db.from("lab_visits").select("id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status").or(filter).order("created_at", { ascending: false }).limit(150);
+      // Orders, plus patients from reports uploaded before Nova Lab and patient records.
+      const [res, other] = await Promise.all([
+        db.from("lab_visits").select("id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status").or(filter).order("created_at", { ascending: false }).limit(150),
+        isLabNo ? Promise.resolve({ reports: [], records: [] }) : loadOtherSources(s, { reports: 100, records: 30 }),
+      ]);
       if (stale) return;
       setLoading(false);
       const rows = (res.data ?? []) as Row[];
-      const people = new Map<string, Extract<Item, { kind: "patient" }>>();
-      for (const r of rows) {
-        const key = r.patient_id ?? `${r.mobile ?? "-"}|${r.patient_name.trim().toLowerCase()}`;
-        const seen = people.get(key);
-        if (seen) {
-          seen.visits += 1;
-          continue;
-        }
-        people.set(key, { kind: "patient", key, name: r.patient_name, detail: [formatAge(r.age_years, r.age_months, r.age_days), r.sex, r.mobile].filter(Boolean).join(" · "), visits: 1, last: r.visit_date });
-      }
+      const people = mergeQuick(rows, other.reports, other.records).map((p) => ({ kind: "patient" as const, key: p.key, name: p.name, detail: p.detail, visits: p.visits, reports: p.reports, last: p.last }));
       const orders: Item[] = isLabNo ? rows.slice(0, 5).map((r) => ({ kind: "order", id: r.id, lab_no: r.lab_no, name: r.patient_name, date: r.visit_date, status: r.status })) : [];
-      setItems([...orders, ...(isLabNo ? [] : [...people.values()].slice(0, 6)), { kind: "all", q: s }]);
+      setItems([...orders, ...(isLabNo ? [] : people.slice(0, 6)), { kind: "all", q: s }]);
       setActive(-1);
     }, 200);
     return () => {
@@ -192,7 +187,7 @@ export function GlobalSearch() {
                       <span className="block truncate text-xs text-fg-subtle">{it.detail}</span>
                     </span>
                     <span className="shrink-0 text-right text-xs text-fg-subtle">
-                      {it.visits} visit{it.visits === 1 ? "" : "s"}
+                      {countText(it.visits, it.reports)}
                       <span className="block">Last {shortDate(it.last)}</span>
                     </span>
                   </>
