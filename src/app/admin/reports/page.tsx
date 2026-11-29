@@ -88,7 +88,18 @@ function daysAgoIso(days: number) {
 
 function AdminReportsContent() {
   const searchParams = useSearchParams();
-  const selectedId = searchParams.get("id");
+  // Which report is open lives here, not in the address, so coming back to this screen
+  // later never reopens the last one. A link with ?id= (from Patients, Activity, Home or
+  // an upload) opens that report once, and the id is then taken out of the address.
+  const linkedId = searchParams.get("id");
+  const [selectedId, setSelectedId] = useState<string | null>(linkedId);
+  useEffect(() => {
+    if (!linkedId) return;
+    void Promise.resolve().then(() => setSelectedId(linkedId));
+    const url = new URL(window.location.href);
+    url.searchParams.delete("id");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }, [linkedId]);
   const { toast, confirm } = useFeedback();
   const { isAdmin } = useStaff();
 
@@ -177,11 +188,8 @@ function AdminReportsContent() {
   const pageRows = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
   const attentionCount = useMemo(() => reports.filter((r) => duplicates.has(r.id) || isStaffNumber(r.patient_mobile)).length, [reports, duplicates]);
 
-  // Only the address changes (which report is open), so update it directly: Next keeps
-  // useSearchParams in step with history.replaceState. A router.replace to the same page did
-  // nothing in the published site, which left the panel stuck open.
-  const openReport = (id: string) => window.history.replaceState(null, "", `/admin/reports/?id=${id}`);
-  const closeReport = useCallback(() => window.history.replaceState(null, "", "/admin/reports/"), []);
+  const openReport = (id: string) => setSelectedId(id);
+  const closeReport = useCallback(() => setSelectedId(null), []);
 
   /* ---------- Actions ---------- */
 
