@@ -14,6 +14,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
+import { properName } from "@/lib/lab/people";
 
 type Sex = "female" | "male" | "other";
 type Picked = { test: LabTest; price: number };
@@ -285,7 +286,7 @@ export default function LabRegisterPage() {
     setSaveError("");
     const input: RegisterInput = {
       patient_id: patientId,
-      patient_name: p.name.trim(),
+      patient_name: properName(p.name),
       age_years: p.years ? Number(p.years) : null,
       age_months: p.months ? Number(p.months) : null,
       age_days: p.days ? Number(p.days) : null,

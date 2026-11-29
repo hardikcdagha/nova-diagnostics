@@ -18,6 +18,23 @@ export function normName(name: string) {
     .trim();
 }
 
+/** "ved bhanushali" or "VED BHANUSHALI" becomes "Ved Bhanushali"; initials like "S.K" stay capitals. */
+export function properName(name: string) {
+  return name
+    .trim()
+    .replace(/\s+/g, " ")
+    .split(" ")
+    .map((w) =>
+      /^[A-Za-z]{1,3}(\.[A-Za-z]{1,3})+\.?$/.test(w)
+        ? w.toUpperCase()
+        : w
+            .split(/([.'-])/)
+            .map((part) => (/^[A-Za-z]/.test(part) ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part))
+            .join(""),
+    )
+    .join(" ");
+}
+
 export const mobile10 = (m: string | null | undefined) => {
   const d = (m ?? "").replace(/\D/g, "");
   return d.length >= 10 ? d.slice(-10) : null;
@@ -48,6 +65,8 @@ export type UploadedReport = {
   patient_name: string;
   patient_mobile: string | null;
   patient_email: string | null;
+  /** Present once the report-gender migration is applied. */
+  patient_sex?: string | null;
   test_name: string | null;
   report_date: string | null;
   status: string;
@@ -74,12 +93,18 @@ export function filtersFor(term: string) {
 export async function loadOtherSources(term: string, limits = { reports: 300, records: 100 }) {
   const f = term.trim() ? filtersFor(term) : { reports: null, records: null };
   if (f === null) return { reports: [] as UploadedReport[], records: [] as PatientRecord[] };
-  let rq = db.from("reports").select(REPORT_COLUMNS).order("created_at", { ascending: false }).limit(limits.reports);
+  const reportsQuery = (cols: string) => {
+    let q = db.from("reports").select(cols).order("created_at", { ascending: false }).limit(limits.reports);
+    if (f.reports) q = q.or(f.reports);
+    return q;
+  };
   let pq = db.from("patients").select(RECORD_COLUMNS).order("created_at", { ascending: false }).limit(limits.records);
-  if (f.reports) rq = rq.or(f.reports);
   if (f.records) pq = pq.or(f.records);
-  const [r, p] = await Promise.all([rq, pq]);
-  return { reports: (r.data ?? []) as UploadedReport[], records: (p.data ?? []) as PatientRecord[] };
+  // Report gender exists once its migration is applied; fall back without it.
+  const [first, p] = await Promise.all([reportsQuery(`${REPORT_COLUMNS}, patient_sex`), pq]);
+  let r = first;
+  if (r.error) r = await reportsQuery(REPORT_COLUMNS);
+  return { reports: (r.data ?? []) as unknown as UploadedReport[], records: (p.data ?? []) as PatientRecord[] };
 }
 
 type VisitLike = {
@@ -137,11 +162,13 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
       if (date > p.last) p.last = date;
       continue;
     }
-    const rec = r.patient_id ? recById.get(r.patient_id) : undefined;
+    // Only this person's own record, not a relative's that shares the family mobile.
+    const linked = r.patient_id ? recById.get(r.patient_id) : undefined;
+    const rec = linked && personKey(linked.full_name, linked.mobile) === key ? linked : undefined;
     m.set(key, {
       key,
       name: r.patient_name,
-      detail: [rec?.age != null ? `${rec.age} Y` : "", rec?.gender ?? "", r.patient_mobile].filter(Boolean).join(" · "),
+      detail: [rec?.age != null ? `${rec.age} Y` : "", rec?.gender ?? r.patient_sex ?? "", r.patient_mobile].filter(Boolean).join(" · "),
       mobile: r.patient_mobile,
       last: date,
       visits: 0,
