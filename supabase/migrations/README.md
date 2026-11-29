@@ -164,3 +164,19 @@ Additive; staff only.
   from Patients > Edit details.
 
 The site works before it is applied; report gender just isn't shown or saved.
+
+## 20261130150000_report_patient_details.sql (age, birthdate, address on reports)
+
+Additive. Adds nullable `patient_age`, `patient_dob` and `patient_address` to
+`reports`, so Patients > Edit details can keep them for patients whose reports
+are filed under a relative's record. The site works before it is applied and
+says which fields couldn't be saved.
+
+## 20261130160000_admin_only_deletes.sql (only admins can delete)
+
+Adds a before-delete trigger on `patients`, `reports`,
+`home_collection_requests`, `prescription_requests` and `contact_enquiries`
+that refuses the delete unless the signed-in user is an active staff user
+with role 'admin'. Deletes with no signed-in user (owner, scripts) still work.
+Check that every person in ADMIN_EMAILS (src/lib/staff.ts) has role 'admin'
+in staff_users, or their delete buttons will be refused.

@@ -7,6 +7,8 @@ import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, saveTest,
 import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { staffSupabase } from "@/lib/supabase/staffClient";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
 
 type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists";
@@ -26,9 +28,12 @@ export default function LabMasterPage() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [starterOpen, setStarterOpen] = useState(false);
 
-  // /admin/lab/master/?starter=1 opens the starter catalogue straight away.
+  // /admin/lab/master/?starter=1 opens the starter catalogue; ?tab=doctors opens Referring doctors.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("starter") === "1") void Promise.resolve().then(() => setStarterOpen(true));
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("starter") === "1") void Promise.resolve().then(() => setStarterOpen(true));
+    const t = qs.get("tab");
+    if (t === "doctors" || t === "panels" || t === "parameters" || t === "lists") void Promise.resolve().then(() => setTab(t));
   }, []);
 
   const load = useCallback(async () => {
@@ -91,7 +96,7 @@ export default function LabMasterPage() {
               { value: "tests", label: "Billable tests", count: master?.tests.length },
               { value: "panels", label: "Panels", count: master?.panels.length },
               { value: "parameters", label: "Parameters", count: master?.parameters.length },
-              { value: "doctors", label: "Doctors", count: master?.doctors.length },
+              { value: "doctors", label: "Referring doctors", count: master?.doctors.length },
               { value: "lists", label: "Collection centres" },
             ]}
           />
@@ -927,7 +932,8 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
 /* ---------- Doctor ---------- */
 
 function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
+  const { isAdmin } = useStaff();
   const init = value === "new" ? null : value;
   const [f, setF] = useState({
     name: init?.name ?? "",
@@ -963,8 +969,26 @@ function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; o
       setBusy(false);
     }
   };
+  // Orders keep the doctor's name as printed, so removing a doctor never changes past reports or statements.
+  const remove = async () => {
+    if (!init) return;
+    const ok = await confirm({
+      title: `Remove ${init.name}?`,
+      description: "They leave the Referred by list. Past orders and doctor statements keep their name. This can't be undone; to hide them for now, untick Active instead.",
+      confirmLabel: "Remove doctor",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusy(true);
+    const { error } = await staffSupabase.from("lab_doctors").delete().eq("id", init.id);
+    setBusy(false);
+    if (error) return toast({ tone: "danger", title: "Couldn't remove", description: error.message });
+    await onSaved();
+    toast({ tone: "success", title: `${init.name} removed` });
+    onClose();
+  };
   return (
-    <Drawer open onClose={onClose} title={init ? init.name : "New doctor"} footer={<DrawerFooter onClose={onClose} onSave={() => void save()} busy={busy} />}>
+    <Drawer open onClose={onClose} title={init ? init.name : "New referring doctor"} footer={<DrawerFooter onClose={onClose} onSave={() => void save()} busy={busy} />}>
       <div className="flex flex-col gap-4">
         <Field id="dr-name" label="Name">
           <Input id="dr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Dr. …" />
@@ -986,7 +1010,12 @@ function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; o
         <Field id="dr-email" label="Email" optional>
           <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
-        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active" />
+        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
+        {init && isAdmin ? (
+          <Button variant="secondary" size="sm" icon={<Trash2 />} disabled={busy} onClick={() => void remove()} className="self-start border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
+            Remove doctor
+          </Button>
+        ) : null}
       </div>
     </Drawer>
   );
