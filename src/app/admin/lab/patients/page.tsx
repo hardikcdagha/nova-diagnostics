@@ -15,7 +15,7 @@ import { formatAge, rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { whatsappLink } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
-import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
 
 type Visit = {
   id: string;
@@ -164,7 +164,9 @@ export default function PatientsPage() {
       const date = r.report_date ?? r.created_at.slice(0, 10);
       if (date > p.last) p.last = date;
       p.email ??= r.patient_email;
-      if (!p.record && r.patient_id && recById.get(r.patient_id)) p.record = recById.get(r.patient_id)!;
+      // A report can be filed under a relative's record (shared family mobile); only use the record if it is this person's.
+      const linked = r.patient_id ? recById.get(r.patient_id) : undefined;
+      if (!p.record && linked && personKey(linked.full_name, linked.mobile) === k) p.record = linked;
       p.reports.push(r);
       m.set(k, p);
     }
@@ -185,9 +187,11 @@ export default function PatientsPage() {
     });
     for (const p of m.values()) {
       p.reports.sort((a, b) => (b.report_date ?? b.created_at).localeCompare(a.report_date ?? a.created_at));
+      // Gender: Nova Lab order first, then the person's own record, then their reports.
+      if (!p.visits.length && !p.sex) p.sex = p.record?.gender ?? p.reports.find((r) => r.patient_sex)?.patient_sex ?? "";
       if (!p.visits.length && p.record) {
         p.age = p.record.age != null ? `${p.record.age} Y` : "";
-        p.sex = p.record.gender ?? "";
+        p.sex = p.record.gender ?? p.reports.find((r) => r.patient_sex)?.patient_sex ?? "";
       }
     }
     return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
@@ -418,7 +422,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
     setBusy(true);
     try {
       const mobile = f.mobile.trim() ? normalizeIndianMobile(f.mobile) : null;
-      const common = { patient_name: f.name.trim(), sex: f.sex, mobile, email: f.email.trim().toLowerCase() || null, address: f.address.trim() || null };
+      const common = { patient_name: properName(f.name), sex: f.sex, mobile, email: f.email.trim().toLowerCase() || null, address: f.address.trim() || null };
       const ids = person.visits.map((v) => v.id);
       if (ids.length) {
         const res = await db.from("lab_visits").update({ ...common, sex: f.sex || latest!.sex }).in("id", ids);
@@ -431,6 +435,8 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
           .update({ patient_name: common.patient_name, patient_email: common.email, ...(mobile ? { patient_mobile: mobile } : {}) })
           .in("id", person.reports.map((r) => r.id));
         if (rep.error) throw new Error(explain(rep.error, "Couldn't update the uploaded reports."));
+        // Gender lives on each report too (a report may be filed under a relative's record).
+        if (f.sex) await db.from("reports").update({ patient_sex: f.sex }).in("id", person.reports.map((r) => r.id));
       }
       const ageChanged = f.years.trim() !== startYears;
       if (ageChanged && ids.length) {

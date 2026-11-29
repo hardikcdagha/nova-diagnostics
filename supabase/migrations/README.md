@@ -151,3 +151,16 @@ Apply after the Nova Lab core file. Additive; staff only.
 
 Until it is applied, the order form still works: it works out the age from
 the birthdate and saves the age; the birthdate itself isn't kept.
+
+## 20261130140000_report_patient_sex.sql (gender on uploaded reports)
+
+Additive; staff only.
+
+- Adds a nullable `patient_sex` (female, male, other) to `reports`. A report
+  can be filed under a relative's patient record (one record per mobile), so
+  the gender has to live on the report itself.
+- Fills it for the 92 reports whose name began with Mr, Mrs, Ms or Master
+  before the 30 Nov 2026 name cleanup. Others stay blank for staff to set
+  from Patients > Edit details.
+
+The site works before it is applied; report gender just isn't shown or saved.
