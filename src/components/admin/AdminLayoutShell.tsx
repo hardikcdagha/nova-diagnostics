@@ -30,7 +30,6 @@ import {
   Upload,
   X,
   type LucideIcon,
-  HandCoins,
 } from "lucide-react";
 import { FeedbackProvider } from "@/components/ds";
 import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/AdminEmailComposer";
@@ -108,8 +107,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Operations",
     items: [
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
-      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
-      { href: "/admin/lab/payouts", label: "Doctor payouts", icon: HandCoins, adminOnly: true },
+      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope, adminOnly: true },
       { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
     ],
   },
