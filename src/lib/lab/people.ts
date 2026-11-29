@@ -194,6 +194,8 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
             ...(mobile10(r.patient_mobile) ? { mobile: mobile10(r.patient_mobile)! } : {}),
             ...(r.patient_sex ? { sex: r.patient_sex } : {}),
             ...(r.patient_age != null ? { age: String(r.patient_age) } : {}),
+            ...(r.patient_dob ? { dob: r.patient_dob } : {}),
+            ...(r.patient_address ? { address: r.patient_address } : {}),
           })}`,
       hasVisit: false,
     });

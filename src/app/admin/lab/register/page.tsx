@@ -14,7 +14,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, loadOtherSources, mergeQuick, properName, type QuickPerson } from "@/lib/lab/people";
+import { countText, loadOtherSources, mergeQuick, normName, properName, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -45,6 +45,15 @@ function ageFromDob(dob: string, today: string) {
   if (y < 0 || y > 130) return null;
   if (y >= 1) return { years: String(y), months: "", days: "" };
   return { years: "0", months: m ? String(m) : "", days: String(d) };
+}
+
+/**
+ * Once a patient's details are filled in from the address bar (?from=, ?patient=,
+ * ?name=, ?home=), drop them from it, so Back or refresh opens a fresh form
+ * instead of filling in the same patient again.
+ */
+function clearPrefillUrl() {
+  if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
 }
 
 const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "Clinical pathology"];
@@ -97,6 +106,46 @@ export default function LabRegisterPage() {
     })();
   }, []);
 
+  // An earlier order may not have everything (it was made before the birthdate or address
+  // was saved), so fill any gaps from the patient's own record and reports.
+  const fillGaps = async (name: string, mobile: string | null, patientId: string | null) => {
+    const m = (mobile ?? "").replace(/\D/g, "").slice(-10);
+    const [rec, reps] = await Promise.all([
+      patientId
+        ? staffSupabase.from("patients").select("full_name, date_of_birth, age, gender, email").eq("id", patientId).maybeSingle()
+        : m
+          ? staffSupabase.from("patients").select("full_name, date_of_birth, age, gender, email").eq("mobile", m).limit(5)
+          : Promise.resolve({ data: null }),
+      m || patientId
+        ? staffSupabase
+            .from("reports")
+            .select("patient_name, patient_address, patient_dob, patient_sex, patient_age, patient_email")
+            .or([patientId ? `patient_id.eq.${patientId}` : "", m ? `patient_mobile.eq.${m}` : ""].filter(Boolean).join(","))
+            .order("created_at", { ascending: false })
+            .limit(30)
+        : Promise.resolve({ data: null }),
+    ]);
+    type Rec = { full_name: string; date_of_birth: string | null; age: number | null; gender: string | null; email: string | null };
+    type Rep = { patient_name: string; patient_address: string | null; patient_dob: string | null; patient_sex: string | null; patient_age: number | null; patient_email: string | null };
+    const recs = (Array.isArray(rec.data) ? rec.data : rec.data ? [rec.data] : []) as Rec[];
+    const own = recs.find((r) => normName(r.full_name) === normName(name)) ?? null;
+    const ownReps = ((reps.data ?? []) as Rep[]).filter((r) => normName(r.patient_name) === normName(name));
+    const fromReps = <K extends keyof Rep>(k: K) => ownReps.find((r) => r[k] != null && r[k] !== "")?.[k] ?? null;
+    const dob = own?.date_of_birth ?? (fromReps("patient_dob") as string | null);
+    const address = fromReps("patient_address") as string | null;
+    const sex = own?.gender ?? (fromReps("patient_sex") as string | null);
+    const age = own?.age ?? (fromReps("patient_age") as number | null);
+    const email = own?.email ?? (fromReps("patient_email") as string | null);
+    setP((x) => ({
+      ...x,
+      dob: x.dob || dob || "",
+      address: x.address || address || "",
+      sex: (x.sex || (sex === "female" || sex === "male" || sex === "other" ? sex : "")) as Sex | "",
+      years: x.years || (age != null ? String(age) : ""),
+      email: x.email || email || "",
+    }));
+  };
+
   // Repeat patient: /admin/lab/register/?from=<earlier visit id> fills in their details.
   useEffect(() => {
     const from = new URLSearchParams(window.location.search).get("from");
@@ -124,6 +173,8 @@ export default function LabRegisterPage() {
         // The referrer belongs to each order, so a repeat patient starts as walk-in again.
         doctor: "",
       }));
+      clearPrefillUrl();
+      await fillGaps(String(v.patient_name ?? ""), (v.mobile as string) ?? null, (v.patient_id as string) ?? null);
     })();
   }, []);
 
@@ -136,26 +187,46 @@ export default function LabRegisterPage() {
     void (async () => {
       const sex = qs.get("sex");
       const age = qs.get("age")?.replace(/\D/g, "");
-      if (name || mobile || sex || age)
+      const dob = qs.get("dob");
+      const address = qs.get("address");
+      if (name || mobile || sex || age || dob || address) {
         setP((x) => ({
           ...x,
           name: name ?? x.name,
           mobile: mobile ?? x.mobile,
           sex: (sex === "female" || sex === "male" || sex === "other" ? sex : x.sex) as Sex | "",
           years: age || x.years,
+          dob: dob && /^\d{4}-\d{2}-\d{2}$/.test(dob) ? dob : x.dob,
+          address: address ?? x.address,
         }));
+        if (!account) clearPrefillUrl();
+      }
       if (!account) return;
-      const { data } = await staffSupabase.from("patients").select("id, full_name, age, gender, mobile, email").eq("id", account).maybeSingle();
-      if (!data) return;
-      const a = data as { id: string; full_name: string; age: number | null; gender: string | null; mobile: string | null; email: string | null };
+      const [rec, reps] = await Promise.all([
+        staffSupabase.from("patients").select("id, full_name, age, gender, mobile, email, date_of_birth").eq("id", account).maybeSingle(),
+        // Address (and birthdate, gender, age when the record has none) are kept on the patient's reports.
+        staffSupabase.from("reports").select("patient_name, patient_address, patient_dob, patient_sex, patient_age").eq("patient_id", account).order("created_at", { ascending: false }).limit(20),
+      ]);
+      clearPrefillUrl();
+      if (!rec.data) return;
+      const a = rec.data as { id: string; full_name: string; age: number | null; gender: string | null; mobile: string | null; email: string | null; date_of_birth: string | null };
+      // Only this person's reports (a record can also hold a relative's on a shared family mobile).
+      const own = ((reps.data ?? []) as Array<{ patient_name: string; patient_address: string | null; patient_dob: string | null; patient_sex: string | null; patient_age: number | null }>).filter(
+        (r) => normName(r.patient_name) === normName(a.full_name),
+      );
+      const pick = <K extends keyof (typeof own)[number]>(k: K) => own.find((r) => r[k] != null && r[k] !== "")?.[k] ?? null;
+      const gender = a.gender ?? pick("patient_sex");
+      const years = a.age ?? pick("patient_age");
       setPatientId(a.id);
       setP((x) => ({
         ...x,
         name: a.full_name,
-        years: a.age != null ? String(a.age) : x.years,
-        sex: (["female", "male", "other"].includes(String(a.gender)) ? a.gender : x.sex) as Sex | "",
+        dob: a.date_of_birth ?? (pick("patient_dob") as string | null) ?? x.dob,
+        years: years != null ? String(years) : x.years,
+        sex: (["female", "male", "other"].includes(String(gender)) ? gender : x.sex) as Sex | "",
         mobile: a.mobile ?? x.mobile,
         email: a.email ?? x.email,
+        address: (pick("patient_address") as string | null) ?? x.address,
       }));
     })();
   }, []);
@@ -180,6 +251,7 @@ export default function LabRegisterPage() {
         sex: (["female", "male", "other"].includes(String(r.patient_sex)) ? r.patient_sex : x.sex) as Sex | "",
         notes: r.test_package_required ? `Booked: ${String(r.test_package_required)}` : x.notes,
       }));
+      clearPrefillUrl();
     })();
   }, []);
 
