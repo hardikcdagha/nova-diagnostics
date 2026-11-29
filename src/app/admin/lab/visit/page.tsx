@@ -488,6 +488,11 @@ function VisitInner() {
                 {status.label}
               </Badge>
               {v.priority === "urgent" ? <Badge tone="danger">Urgent</Badge> : null}
+              {v.status === "published" && v.published_at ? (
+                <span className="text-sm text-fg-subtle">
+                  on {new Date(v.published_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                </span>
+              ) : null}
             </div>
             <p className="mt-1 text-lg font-medium text-fg">{v.patient_name}</p>
             <p className="text-sm text-fg-subtle">
@@ -497,6 +502,11 @@ function VisitInner() {
             {v.clinical_notes ? <p className="mt-1 text-sm text-fg-muted">Notes: {v.clinical_notes}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
+            {v.status === "published" ? (
+              <Button size="sm" href={`/admin/lab/send/?id=${v.id}`} icon={<Send />}>
+                Send report
+              </Button>
+            ) : null}
             {!v.collected_at ? (
               <Button variant="secondary" size="sm" icon={<TestTube2 />} onClick={() => void markCollected()}>
                 Mark sample collected
@@ -532,20 +542,6 @@ function VisitInner() {
           { value: "bill", label: bundle.balance > 0 ? `Bill (due ${rupees(bundle.balance)})` : "Bill" },
         ]}
       />
-
-      {v.status === "published" ? (
-        <Alert
-          tone="success"
-          title="Published"
-          action={
-            <Button size="sm" href={`/admin/lab/send/?id=${v.id}`} icon={<Send />}>
-              Send report
-            </Button>
-          }
-        >
-          {v.published_at ? `On ${new Date(v.published_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}. ` : ""}Send it on WhatsApp or email, or download it with or without the letterhead.
-        </Alert>
-      ) : null}
 
       {tab === "results" ? (
         <>

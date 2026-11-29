@@ -123,7 +123,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  if (href === "/admin/reports" || href === "/admin/lab") return path === href || (href === "/admin/lab" && path.startsWith("/admin/lab/visit"));
+  if (href === "/admin/reports" || href === "/admin/lab") return path === href || (href === "/admin/lab" && (path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send")));
   return path === href || path.startsWith(`${href}/`);
 }
 
