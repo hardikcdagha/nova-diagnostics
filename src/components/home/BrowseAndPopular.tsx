@@ -54,8 +54,7 @@ export function MostBooked() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Popular choices</p>
-          <h2 className="mt-2 font-display text-display-md font-medium text-fg">Common tests and health packages</h2>
+          <h2 className="font-display text-display-md font-medium text-fg">Common tests and health packages</h2>
         </div>
         <Segmented<Tab>
           label="Show"

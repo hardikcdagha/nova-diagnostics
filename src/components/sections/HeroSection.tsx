@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { CalendarCheck, CheckCircle2, Download, FileUp, Home, MapPin, MessageCircle } from "lucide-react";
+import { CalendarCheck, Download, FileUp, Home, MapPin, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ds";
 import { HeroSearch, PincodeCheck } from "@/components/home/HeroSearch";
 import { getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
@@ -48,6 +48,9 @@ export function HeroSection() {
               Book on WhatsApp
             </Button>
           </div>
+          <p className="mt-8 max-w-xl border-t border-line pt-5 text-sm leading-6 text-fg-muted">
+            Every report checked and signed by our pathologist. Home collection across Vashi and nearby. Results on WhatsApp, and in your account with trends over time.
+          </p>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4 animate-fade-up [animation-delay:120ms]">
@@ -63,30 +66,22 @@ export function HeroSection() {
                 className="object-cover"
               />
             </div>
-            <div className="absolute bottom-4 right-4 w-64 rounded-xl border border-line bg-surface p-4 shadow-md" aria-hidden="true">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-fg">Your report is ready</span>
-                <CheckCircle2 className="size-4 text-success" />
-              </div>
-              <p className="mt-1 text-xs leading-5 text-fg-subtle">Sent as a secure link on WhatsApp, and saved in your account.</p>
-            </div>
           </div>
+          <p className="-mt-1 text-xs text-fg-subtle">Reception and waiting area, Sector 14, Vashi</p>
           <PincodeCheck />
         </div>
       </div>
 
       <div className="mx-auto w-full max-w-[1200px] px-4 pb-12 sm:px-6 lg:px-8">
-        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 overflow-hidden rounded-xl border border-line lg:grid-cols-4 [&>li:nth-child(odd)]:border-r [&>li:nth-child(-n+2)]:border-b lg:[&>li]:border-b-0 lg:[&>li:not(:last-child)]:border-r [&>li]:border-line">
           {quick.map(({ href, icon: Icon, title, text, external }) => (
             <li key={title}>
               <Link
                 href={href}
                 {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                className="group flex h-full flex-col items-start gap-2.5 rounded-xl border border-line bg-canvas p-4 transition-colors hover:border-line-strong hover:bg-surface sm:flex-row sm:items-center sm:gap-3"
+                className="group flex h-full flex-col items-start gap-2 bg-canvas p-4 transition-colors hover:bg-surface sm:flex-row sm:items-center sm:gap-3"
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-teal-50 text-accent">
-                  <Icon className="size-5" aria-hidden="true" />
-                </span>
+                <Icon className="size-5 shrink-0 text-accent" aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block font-semibold text-fg">{title}</span>
                   <span className="block text-sm text-fg-subtle">{text}</span>

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Newsreader } from "next/font/google";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
@@ -15,6 +15,11 @@ const newsreader = Newsreader({
   display: "swap",
   style: ["normal", "italic"],
 });
+
+// White browser bar on phones, matching the site header.
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),

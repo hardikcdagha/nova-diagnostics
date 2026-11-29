@@ -9,8 +9,9 @@ import {
   User,
 } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
-import { BrowseByConcern, MostBooked } from "@/components/home/BrowseAndPopular";
-import { SmartReportPreview, WhyNova } from "@/components/home/SmartReportPreview";
+import { MostBooked } from "@/components/home/BrowseAndPopular";
+import { SmartReportPreview } from "@/components/home/SmartReportPreview";
+import { FastingPlanner, PrescriptionDecoder } from "@/components/home/PrescriptionTools";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
@@ -75,11 +76,6 @@ const homeFaqs = [
   },
 ];
 
-const homeSteps = [
-  { title: "Choose a test or send your prescription", text: "Pick from the catalogue, or share a photo of your prescription and we'll identify the tests." },
-  { title: "Pick a convenient slot", text: "The team confirms your time, address and any fasting instructions by phone or WhatsApp." },
-  { title: "Sample collected, report sent digitally", text: "Your report arrives as a secure link on WhatsApp or by email when it's ready." },
-];
 
 const reportPoints = [
   { icon: LineChart, title: "Trends across visits", desc: "See whether a value is going up or down, with your earlier results alongside." },
@@ -117,58 +113,56 @@ export default function HomePage() {
 
       <HeroSection />
 
-      <Section tone="surface" spacing="sm" className="pt-0! sm:pt-0!">
-        <Container>
-          <WhyNova />
-        </Container>
-      </Section>
-
-      {/* Browse by concern */}
-      <Section tone="canvas" className="border-t border-line" spacing="md">
-        <Container className="flex flex-col gap-8">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Browse by concern</p>
-              <h2 className="mt-2 font-display text-display-md font-medium text-fg">What would you like to check?</h2>
-            </div>
-            <Link href="/tests/" className="text-sm font-semibold text-accent hover:underline">
-              All tests
-            </Link>
+      {/* Prescription reader */}
+      <Section tone="canvas" className="border-t border-line">
+        <Container className="flex flex-col gap-10">
+          <div className="max-w-2xl">
+            <h2 className="font-display text-display-lg font-medium text-fg">Can&apos;t make sense of your prescription?</h2>
+            <p className="mt-3 text-lg leading-8 text-fg-muted">
+              Doctors write tests in shorthand. Type it here and see what each one is, what sample it needs and whether you should fast.
+            </p>
           </div>
-          <BrowseByConcern />
+          <PrescriptionDecoder />
+          <p className="text-sm text-fg-muted">
+            Or browse by concern:{" "}
+            {[
+              ["Diabetes", "Diabetes"],
+              ["Thyroid", "Thyroid"],
+              ["Heart", "Heart Health"],
+              ["Liver", "Liver"],
+              ["Kidney", "Kidney"],
+              ["Vitamins", "Vitamins"],
+              ["Fever and infection", "Fever/Infection"],
+            ].map(([label, cat], i) => (
+              <span key={label}>
+                {i ? <span className="text-fg-subtle"> · </span> : null}
+                <Link href={`/tests/?category=${encodeURIComponent(cat)}`} className="font-medium text-accent hover:underline">
+                  {label}
+                </Link>
+              </span>
+            ))}
+          </p>
         </Container>
       </Section>
 
-      {/* Most booked */}
+      {/* Popular */}
       <Section tone="surface" spacing="md">
         <Container>
           <MostBooked />
         </Container>
       </Section>
 
-      {/* Home sample collection */}
+      {/* Home collection and fasting */}
       <Section tone="ink" className="relative overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-32 top-0 size-[28rem] rounded-full bg-teal-500/15 blur-3xl"
-        />
-        <Container className="relative grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-20">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-teal-300">Home sample collection</p>
-            <h2 className="mt-4 text-balance font-display text-display-lg font-medium">
-              We come to you, across Vashi and nearby
-            </h2>
-            <p className="mt-5 max-w-lg text-pretty text-lg leading-8 text-ink-200">
-              Useful for senior citizens, busy mornings and fasting tests. Book a slot and a collector from the lab visits your home.
-            </p>
-            <ul className="mt-8 flex flex-wrap gap-2" aria-label="Areas served">
-              {siteConfig.serviceAreas.map((area) => (
-                <li key={area} className="rounded-full border border-white/15 px-3 py-1 text-sm text-ink-100">
-                  {area}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+        <Container className="relative flex flex-col gap-12">
+          <div className="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
+            <div className="max-w-2xl">
+              <h2 className="text-balance font-display text-display-lg font-medium">We collect at home. You just need to know when to stop eating.</h2>
+              <p className="mt-4 text-lg leading-8 text-ink-200">
+                A collector from the lab comes to your door at the time you pick. If a test needs fasting, plan it here so the morning isn&apos;t a scramble.
+              </p>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
               <Button href="/book/" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
                 Book home collection
               </Button>
@@ -177,19 +171,10 @@ export default function HomePage() {
               </Button>
             </div>
           </div>
-          <ol className="grid gap-4">
-            {homeSteps.map((step, i) => (
-              <li key={step.title} className="flex gap-5 rounded-lg border border-white/10 bg-white/[0.04] p-6">
-                <span className="font-display text-3xl font-medium leading-none text-teal-300" aria-hidden="true">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <div>
-                  <h3 className="font-semibold text-fg-inverse">{step.title}</h3>
-                  <p className="mt-1.5 text-[0.9375rem] leading-7 text-ink-200">{step.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <FastingPlanner />
+          <p className="border-t border-white/10 pt-6 text-sm leading-7 text-ink-200">
+            We collect in <span className="text-ink-100">{siteConfig.serviceAreas.join(", ")}</span>.
+          </p>
         </Container>
       </Section>
 
@@ -198,7 +183,6 @@ export default function HomePage() {
         <Container className="grid gap-12 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-20">
           <div>
             <SectionHeader
-              eyebrow="Your reports"
               title="Understand your results, not just receive them"
               description="Your report arrives as a secure link on WhatsApp or email. Sign in with the same email and every report is in one place, with each value shown against its normal range and how it has changed since your last test."
             />
@@ -232,7 +216,6 @@ export default function HomePage() {
       <Section tone="canvas" className="border-y border-line">
         <Container>
           <SectionHeader
-            eyebrow="Leadership"
             title="The people behind your results"
             description="Nova Diagnostics is run by an experienced laboratory team with a consultant pathologist."
             actions={
@@ -253,7 +236,6 @@ export default function HomePage() {
       <Section tone="surface">
         <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
           <SectionHeader
-            eyebrow="Visit the lab"
             title="Sector 14, Vashi"
             description="Walk in for sample collection, or call ahead and we'll confirm timings and any preparation for your test."
           />
@@ -266,7 +248,6 @@ export default function HomePage() {
         <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
           <div>
             <SectionHeader
-              eyebrow="Questions"
               title="Before you book"
               description="Quick answers to what patients ask most. For anything else, WhatsApp the lab."
             />

@@ -12,7 +12,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, FileSearch, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { Alert, Button, Field, Input, Segmented, describedBy } from "@/components/ds";
-import { PatientHelp } from "@/components/patient/PatientShell";
+import { AuthLayout } from "@/components/patient/AuthLayout";
+import { siteConfig } from "@/config/site";
+import { getCallUrl, getWhatsappUrl } from "@/lib/utils";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 
 export default function PatientLoginPage() {
@@ -111,22 +113,18 @@ export default function PatientLoginPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 py-10 sm:py-16">
+    <AuthLayout>
       {sent ? (
-        <div role="status" className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
-          <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-50 text-accent">
-            <Mail className="size-7" aria-hidden="true" />
+        <div role="status">
+          <span className="grid size-12 place-items-center rounded-full bg-teal-50 text-accent">
+            <Mail className="size-6" aria-hidden="true" />
           </span>
           <h1 className="mt-5 font-display text-display-md font-medium text-fg">Check your email</h1>
-          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">We sent a secure sign-in link to</p>
-          <p className="mt-1 break-all font-semibold text-fg">{email.trim().toLowerCase()}</p>
-          <ol className="mx-auto mt-6 flex max-w-xs flex-col gap-2 text-left text-sm text-fg-muted">
-            <li>1. Open the email from Nova Diagnostics.</li>
-            <li>2. Tap the sign-in link, or type the code below.</li>
-            <li>3. Your reports will open here.</li>
-          </ol>
-          <form onSubmit={(e) => void verifyCode(e)} noValidate className="mt-6 flex flex-col gap-3 border-t border-line pt-6 text-left">
-            <Field id="patient-code" label="Email has a code? Type it here" error={codeError || undefined}>
+          <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+            We sent a sign-in link to <b className="break-all font-semibold text-fg">{email.trim().toLowerCase()}</b>. Open it on this device, or type the code from the email.
+          </p>
+          <form onSubmit={(e) => void verifyCode(e)} noValidate className="mt-6 flex flex-col gap-3">
+            <Field id="patient-code" label="Code from the email" error={codeError || undefined}>
               <Input
                 id="patient-code"
                 inputMode="numeric"
@@ -138,34 +136,26 @@ export default function PatientLoginPage() {
                   setCodeError("");
                 }}
                 placeholder="123456"
-                className="tabular text-center text-lg tracking-[0.4em]"
+                className="tabular text-center text-xl tracking-[0.45em]"
                 aria-invalid={codeError ? true : undefined}
                 aria-describedby={describedBy("patient-code", { error: codeError })}
               />
             </Field>
-            <Button type="submit" variant="secondary" block loading={verifying}>
-              {verifying ? "Checking…" : "Sign in with code"}
+            <Button type="submit" size="lg" block loading={verifying}>
+              {verifying ? "Checking…" : "Sign in"}
             </Button>
           </form>
-          <p className="mt-6 rounded-md bg-surface-muted px-4 py-3 text-sm text-fg-muted">Not there after a minute? Check your spam or junk folder.</p>
-          <button
-            type="button"
-            onClick={() => setSent(false)}
-            className="mt-5 text-sm font-semibold text-accent underline-offset-4 hover:underline"
-          >
+          <p className="mt-5 text-sm text-fg-muted">Not there after a minute? Check spam or junk.</p>
+          <button type="button" onClick={() => setSent(false)} className="mt-2 text-sm font-semibold text-accent underline-offset-4 hover:underline">
             Use a different email
           </button>
         </div>
       ) : (
         <>
-          <div className="text-center">
-            <h1 className="font-display text-display-lg font-medium text-fg">Your reports</h1>
-            <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
-              Sign in with the email you gave the lab to see every report linked to it.
-            </p>
-          </div>
+          <h1 className="font-display text-display-md font-medium text-fg">Sign in</h1>
+          <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">Use the email you gave the lab. New here? <Link href="/patient/register" className="font-semibold text-accent underline-offset-4 hover:underline">Create an account</Link></p>
 
-          <form onSubmit={handleLogin} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm sm:p-8">
+          <form onSubmit={handleLogin} noValidate className="mt-7 flex flex-col gap-5">
             <Segmented<"link" | "password">
               label="Sign in with"
               value={mode}
@@ -174,7 +164,7 @@ export default function PatientLoginPage() {
                 setError("");
               }}
               options={[
-                { value: "link", label: "Email link or code" },
+                { value: "link", label: "Email code" },
                 { value: "password", label: "Password" },
               ]}
             />
@@ -209,41 +199,46 @@ export default function PatientLoginPage() {
               </Field>
             ) : null}
             <Button type="submit" size="lg" block loading={loading} icon={mode === "password" && !loading ? <KeyRound /> : undefined} trailingIcon={loading || mode === "password" ? undefined : <ArrowRight />}>
-              {mode === "password" ? (loading ? "Signing in…" : "Sign in") : loading ? "Sending link…" : "Email me a sign-in link"}
+              {mode === "password" ? (loading ? "Signing in…" : "Sign in") : loading ? "Sending…" : "Continue"}
             </Button>
             <p className="flex items-start gap-2 text-sm leading-6 text-fg-subtle">
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
               {mode === "password"
-                ? "Forgot it, or never set one? Switch to an email link, then set a new password in your profile."
-                : "We'll email you a one-time sign-in link. Only reports linked to that email are shown."}
+                ? "Forgot it, or never set one? Use an email code, then set a password in your profile."
+                : "We'll email you a one-time link and code. No password to remember."}
             </p>
           </form>
 
+          {error && !error.startsWith("Enter") ? (
+            <Alert tone="info" className="mt-5">
+              If this keeps happening, WhatsApp or call the lab and we&apos;ll send your report directly.
+            </Alert>
+          ) : null}
+
+          <div className="mt-8 flex items-center gap-3 text-xs uppercase tracking-[0.12em] text-fg-subtle">
+            <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+          </div>
+
           <Link
             href="/reports"
-            className="group flex items-center gap-4 rounded-lg border border-line bg-surface p-5 shadow-xs transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-sm"
+            className="group mt-6 flex items-center justify-between gap-4 rounded-lg border border-line-strong bg-surface px-4 py-3.5 transition-colors hover:border-ink-300"
           >
-            <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-muted text-fg-subtle">
-              <FileSearch className="size-5" aria-hidden="true" />
+            <span className="flex items-center gap-3">
+              <FileSearch className="size-5 text-fg-muted" aria-hidden="true" />
+              <span>
+                <span className="block font-medium text-fg">Open one report without signing in</span>
+                <span className="block text-sm text-fg-subtle">With the report number and your mobile</span>
+              </span>
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold text-fg">Have a report number instead?</span>
-              <span className="block text-sm text-fg-subtle">Find one report using its number and your mobile.</span>
-            </span>
-            <ArrowRight className="size-4 text-fg-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            <ArrowRight className="size-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </Link>
 
-          <p className="text-center text-sm text-fg-subtle">
-            First time here?{" "}
-            <Link href="/patient/register" className="font-semibold text-accent underline-offset-4 hover:underline">
-              Create your account
-            </Link>
+          <p className="mt-8 text-sm text-fg-muted">
+            Need help? <a href={getWhatsappUrl("Hello Nova Diagnostics, I need help signing in to see my reports.")} className="font-semibold text-accent hover:underline">WhatsApp the lab</a> or call{" "}
+            <a href={getCallUrl()} className="font-semibold text-accent hover:underline">{siteConfig.displayPhone}</a>.
           </p>
-
-          {error && !error.startsWith("Enter") ? <Alert tone="info">If this keeps happening, WhatsApp or call the lab and we&apos;ll send your report directly.</Alert> : null}
-          <PatientHelp message="Hello Nova Diagnostics, I need help signing in to see my reports." />
         </>
       )}
-    </div>
+    </AuthLayout>
   );
 }
