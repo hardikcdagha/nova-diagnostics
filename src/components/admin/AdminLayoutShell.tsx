@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   NotebookText,
   ShieldCheck,
+  Users,
   Stethoscope,
   FlaskConical,
   ListChecks,
@@ -72,6 +73,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: "Nova Lab",
     items: [
+      { href: "/admin/lab/patients", label: "Patients", icon: Users },
       { href: "/admin/lab", label: "Worklist", icon: ListChecks },
       { href: "/admin/lab/register", label: "New registration", icon: UserPlus },
       { href: "/admin/lab/worksheet", label: "Worksheets", icon: ClipboardCheck },

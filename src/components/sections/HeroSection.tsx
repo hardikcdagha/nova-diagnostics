@@ -22,10 +22,10 @@ export function HeroSection() {
             Pathology lab in Sector 14, Vashi · 34+ years
           </p>
           <h1 className="mt-5 text-balance font-display text-display-xl font-medium text-fg sm:text-display-2xl lg:text-display-xl xl:text-[3.75rem] xl:leading-[1.05]">
-            Lab tests at home in Navi Mumbai. <em className="font-normal text-accent">Reports on WhatsApp.</em>
+            Accurate diagnostics, <em className="font-normal text-accent">committed to care.</em>
           </h1>
           <p className="mt-5 max-w-xl text-pretty text-lg leading-8 text-fg-muted">
-            Book a test or a health package, or send your prescription. A collector visits at a time that suits you, and your report arrives as a secure link.
+            Trusted pathology laboratory in Sector 14, Vashi, serving Navi Mumbai for over 34 years. Visit the lab, or book a home sample collection.
           </p>
 
           <div className="mt-8">

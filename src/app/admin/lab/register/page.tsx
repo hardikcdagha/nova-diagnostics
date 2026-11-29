@@ -60,6 +60,34 @@ export default function LabRegisterPage() {
     })();
   }, []);
 
+  // Repeat patient: /admin/lab/register/?from=<earlier visit id> fills in their details.
+  useEffect(() => {
+    const from = new URLSearchParams(window.location.search).get("from");
+    if (!from) return;
+    void (async () => {
+      const { data } = await staffSupabase
+        .from("lab_visits")
+        .select("patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name")
+        .eq("id", from)
+        .maybeSingle();
+      if (!data) return;
+      const v = data as Record<string, string | number | null>;
+      setPatientId((v.patient_id as string) ?? null);
+      setP((x) => ({
+        ...x,
+        name: String(v.patient_name ?? ""),
+        years: v.age_years != null ? String(v.age_years) : "",
+        months: v.age_months != null ? String(v.age_months) : "",
+        days: v.age_days != null ? String(v.age_days) : "",
+        sex: (["female", "male", "other"].includes(String(v.sex)) ? v.sex : "") as Sex | "",
+        mobile: String(v.mobile ?? ""),
+        email: String(v.email ?? ""),
+        address: String(v.address ?? ""),
+        doctor: String(v.doctor_name ?? "").split(",")[0],
+      }));
+    })();
+  }, []);
+
   // Start from a home-collection booking: /admin/lab/register/?home=<id>
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("home");
@@ -389,8 +417,15 @@ export default function LabRegisterPage() {
           <EmptyState
             icon={<FlaskConical />}
             title="Add tests first"
-            description="The test master is empty. Add parameters, panels and billable tests, then come back to register patients."
-            action={<Button href="/admin/lab/master">Open test master</Button>}
+            description="The test master is empty. Load the starter catalogue (CBC, LFT, KFT, lipid, thyroid, sugar, urine and more) in one click, or add your own tests."
+            action={
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button href="/admin/lab/master/?starter=1">Load starter catalogue</Button>
+                <Button href="/admin/lab/master" variant="secondary">
+                  Open test master
+                </Button>
+              </div>
+            }
           />
         </Card>
       </div>

@@ -256,9 +256,16 @@ export async function loadVisit(id: string): Promise<VisitBundle> {
 }
 
 export async function saveResults(rows: Array<Pick<LabResult, "id" | "value_text" | "value_num" | "unit" | "ref_low" | "ref_high" | "ref_text" | "flag" | "comment" | "status">>) {
-  for (const r of rows) {
-    const { id, ...rest } = r;
-    must(await db.from("lab_results").update(rest).eq("id", id), "Couldn't save a result. Your other changes may have been saved; reload to check.");
+  // Eight at a time: a 30-value CBC + lipid + LFT saves in a few seconds instead of half a minute.
+  for (let i = 0; i < rows.length; i += 8) {
+    const batch = rows.slice(i, i + 8);
+    const res = await Promise.all(
+      batch.map((r) => {
+        const { id, ...rest } = r;
+        return db.from("lab_results").update(rest).eq("id", id);
+      }),
+    );
+    for (const r of res) must(r, "Couldn't save a result. Your other changes may have been saved; reload to check.");
   }
 }
 
