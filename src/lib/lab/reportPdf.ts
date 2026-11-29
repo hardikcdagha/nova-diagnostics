@@ -84,6 +84,12 @@ export type ReportInput = {
   centreName?: string | null;
   verifiedAt?: string | null;
   draft?: boolean;
+  /**
+   * false leaves out the logo header and the address footer (for printing on
+   * the clinic's pre-printed letterhead paper). Everything else stays in the
+   * same place, so it lines up with the paper's header and footer.
+   */
+  letterhead?: boolean;
 };
 
 const REPLACE: Record<string, string> = { "≤": "<=", "≥": ">=", "₹": "Rs ", "′": "'", "″": '"', " ": " ", "→": "->", "×": "x", "–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"' };
@@ -228,7 +234,10 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     page.drawLine({ start: { x: sx + sw + 5, y: ly }, end: { x: x + width - 2, y: ly }, thickness: 0.45, color: MUTED });
   }
 
+  const withLetterhead = input.letterhead !== false;
+
   function header() {
+    if (!withLetterhead) return;
     const lw = 150;
     logo((W - lw) / 2, H - 26, lw);
   }
@@ -485,11 +494,16 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
       d.lines.forEach((ln, j) => put(ln, nameY - 12 - j * 10.5, 8, regular, TEXT2));
     }
 
-    // Footer as on the lab's letterhead: address, then phone and email.
-    hline(56, 0.6, RULE_STRONG);
-    textCenter(LAB.address, 41, 8, regular, TEXT2);
-    textCenter(LAB.contactLine, 29, 8, regular, TEXT2);
-    if (pages.length > 1) textRight(`Page ${i + 1} of ${pages.length}`, RIGHT, 14, 7, regular, MUTED);
+    if (withLetterhead) {
+      // Footer as on the lab's letterhead: address, then phone and email.
+      hline(56, 0.6, RULE_STRONG);
+      textCenter(LAB.address, 41, 8, regular, TEXT2);
+      textCenter(LAB.contactLine, 29, 8, regular, TEXT2);
+      if (pages.length > 1) textRight(`Page ${i + 1} of ${pages.length}`, RIGHT, 14, 7, regular, MUTED);
+    } else if (pages.length > 1) {
+      // Pre-printed paper has its own footer, so the page number sits between the signatures.
+      textCenter(`Page ${i + 1} of ${pages.length}`, nameY - 12, 7.5, regular, MUTED);
+    }
   });
 
   return doc.save();
