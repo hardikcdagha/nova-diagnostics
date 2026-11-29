@@ -76,8 +76,6 @@ export default function LabRegisterPage() {
   const [q, setQ] = useState("");
   const [discount, setDiscount] = useState("");
   const [discountNote, setDiscountNote] = useState("");
-  const [billTo, setBillTo] = useState<"patient" | "account">("patient");
-  const [account, setAccount] = useState("");
   const [payAmount, setPayAmount] = useState<string | null>(null);
   const [mode, setMode] = useState<PaymentMode>("cash");
   const [reference, setReference] = useState("");
@@ -224,7 +222,7 @@ export default function LabRegisterPage() {
   const subtotal = picked.reduce((s, x) => s + x.price, 0);
   const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
   const total = subtotal - disc;
-  const paying = payAmount === null ? (billTo === "account" ? 0 : total) : Math.max(Number(payAmount) || 0, 0);
+  const paying = payAmount === null ? total : Math.max(Number(payAmount) || 0, 0);
   const balance = total - paying;
 
   useEffect(() => {
@@ -321,7 +319,6 @@ export default function LabRegisterPage() {
     if (p.mobile && !isValidIndianMobile(p.mobile)) found.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
     if (!picked.length) found.tests = "Tick at least one test.";
-    if (billTo === "account" && !account.trim()) found.account = "Enter the company or panel name.";
     if (paying > total) found.pay = "Payment is more than the bill.";
     setErrors(found);
     const first = Object.keys(found)[0];
@@ -355,8 +352,8 @@ export default function LabRegisterPage() {
       tests: picked.map((x) => ({ test_id: x.test.id, price_inr: x.price })),
       discount_inr: disc,
       discount_note: discountNote.trim() || null,
-      bill_to: billTo,
-      account_name: billTo === "account" ? account.trim() : null,
+      bill_to: "patient",
+      account_name: null,
       payment: paying > 0 ? { amount_inr: paying, mode, reference: reference.trim() || null } : null,
     };
     try {
@@ -385,7 +382,7 @@ export default function LabRegisterPage() {
           tests: picked,
           subtotal,
           discount: disc,
-          billTo: billTo === "account" ? account.trim() : "Patient",
+          billTo: "Patient",
         },
       });
       window.scrollTo({ top: 0 });
@@ -404,8 +401,6 @@ export default function LabRegisterPage() {
     setPicked([]);
     setDiscount("");
     setDiscountNote("");
-    setBillTo("patient");
-    setAccount("");
     setPayAmount(null);
     setReference("");
     setHomeId(null);
@@ -960,26 +955,6 @@ export default function LabRegisterPage() {
                   )}
                 </p>
               </div>
-            ) : null}
-
-            <div className="mt-4">
-              <Segmented
-                label="Bill to"
-                value={billTo}
-                onChange={(v) => {
-                  setBillTo(v);
-                  setPayAmount(null);
-                }}
-                options={[
-                  { value: "patient", label: "Patient pays" },
-                  { value: "account", label: "On account" },
-                ]}
-              />
-            </div>
-            {billTo === "account" ? (
-              <Field id="rg-account" label="Company or panel" className="mt-3" error={err("account")}>
-                <Input id="rg-account" value={account} onChange={(e) => setAccount(e.target.value)} aria-invalid={errors.account ? true : undefined} />
-              </Field>
             ) : null}
 
             <div className="mt-4 grid grid-cols-2 gap-2">
