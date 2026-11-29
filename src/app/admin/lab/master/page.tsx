@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, FlaskConical, LayoutTemplate, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FlaskConical, LayoutTemplate, Library, Plus, Search, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Drawer, EmptyState, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, savePriceList, saveTest, type Master } from "@/lib/lab/api";
 import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
+import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, loadStarterCatalogue } from "@/lib/lab/starterCatalogue";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
 
 type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists";
@@ -23,6 +24,12 @@ export default function LabMasterPage() {
   const [editTest, setEditTest] = useState<LabTest | "new" | null>(null);
   const [editDoctor, setEditDoctor] = useState<LabDoctor | "new" | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [starterOpen, setStarterOpen] = useState(false);
+
+  // /admin/lab/master/?starter=1 opens the starter catalogue straight away.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("starter") === "1") void Promise.resolve().then(() => setStarterOpen(true));
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +65,9 @@ export default function LabMasterPage() {
           <p className="mt-1 text-sm text-fg-subtle">Parameters and normal ranges, panels, billable tests and prices, referring doctors.</p>
         </div>
         <div className="flex gap-2">
+          <Button size="sm" variant="secondary" icon={<Library />} onClick={() => setStarterOpen(true)} disabled={!master}>
+            Starter catalogue
+          </Button>
           <Button size="sm" variant="secondary" icon={<LayoutTemplate />} onClick={() => setTemplatesOpen(true)} disabled={!master}>
             Report templates
           </Button>
@@ -266,6 +276,7 @@ export default function LabMasterPage() {
       {master && editTest ? <TestDrawer master={master} value={editTest} onClose={() => setEditTest(null)} onSaved={load} /> : null}
       {master && editDoctor ? <DoctorDrawer value={editDoctor} onClose={() => setEditDoctor(null)} onSaved={load} /> : null}
       {master && templatesOpen ? <TemplatesDrawer master={master} onClose={() => setTemplatesOpen(false)} onSaved={load} /> : null}
+      {master && starterOpen ? <StarterDrawer master={master} onClose={() => setStarterOpen(false)} onSaved={load} /> : null}
     </div>
   );
 }
@@ -1110,6 +1121,81 @@ function TemplatesDrawer({ master, onClose, onSaved }: { master: Master; onClose
         })}
       </ul>
       <p className="mt-4 text-xs text-fg-subtle">Templates add structure only. Normal values, prices and interpretation text are for the lab to fill in.</p>
+    </Drawer>
+  );
+}
+
+/* ---------- Starter catalogue ---------- */
+
+function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { toast } = useFeedback();
+  const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const [error, setError] = useState("");
+  const have = new Set(master.parameters.map((p) => p.code));
+  const missing = STARTER_PARAMETERS.filter((p) => !have.has(p.code)).length;
+  const run = async () => {
+    setError("");
+    setProgress({ done: 0, total: 1, label: "Starting" });
+    try {
+      await loadStarterCatalogue(master, (done, total, label) => setProgress({ done, total, label }));
+      await onSaved();
+      toast({ tone: "success", title: "Starter catalogue loaded", description: "Review the ranges and set prices before using it for patients." });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong. What loaded is kept; run it again to finish.");
+      await onSaved();
+    } finally {
+      setProgress(null);
+    }
+  };
+  return (
+    <Drawer
+      open
+      onClose={progress ? () => undefined : onClose}
+      width="lg"
+      title="Starter test catalogue"
+      subtitle="The common routine tests, ready to use"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={Boolean(progress)}>
+            Close
+          </Button>
+          <Button loading={Boolean(progress)} disabled={missing === 0} onClick={() => void run()}>
+            {missing === 0 ? "Already loaded" : `Load ${missing} parameters`}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        <p className="text-fg-muted">
+          Adds {STARTER_PARAMETERS.length} parameters with units and typical adult reference ranges (by sex where they differ), critical limits for key values, calculated
+          results (LDL, VLDL, indirect bilirubin, globulin, A/G ratio, BUN, eAG, transferrin saturation), {STARTER_PANELS.length} panels and{" "}
+          {STARTER_PANELS.length + STARTER_SINGLE_TESTS.length} billable tests at ₹0.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {STARTER_PANELS.map((p) => (
+            <div key={p.code} className="rounded-md border border-line px-3 py-2">
+              <p className="font-medium text-fg">{p.test?.name ?? p.name}</p>
+              <p className="text-xs text-fg-subtle">{p.params.length} parameters · {p.test?.container}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-fg-muted">Also single tests: {STARTER_SINGLE_TESTS.map((t) => t.name).join(", ")}.</p>
+        <Alert tone="warning" title="Review before patient use">
+          These are commonly published adult ranges. Your pathologist should check each one against the lab&apos;s own methods and analysers, then set prices on the Billable tests tab. Anything with the same code already in your master is left untouched.
+        </Alert>
+        {progress ? (
+          <div>
+            <div className="h-2 overflow-hidden rounded-full bg-surface-muted">
+              <div className="h-2 rounded-full bg-accent transition-[width]" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-fg-subtle">
+              {progress.done} of {progress.total} · {progress.label}
+            </p>
+          </div>
+        ) : null}
+      </div>
     </Drawer>
   );
 }
