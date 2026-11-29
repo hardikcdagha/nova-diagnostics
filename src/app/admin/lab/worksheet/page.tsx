@@ -113,10 +113,12 @@ export default function WorksheetPage() {
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <Input type="date" aria-label="Date" value={date} max={todayIST()} onChange={(e) => setDate(e.target.value || todayIST())} className="w-44" />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="w-44 shrink-0">
+          <Input type="date" aria-label="Date" value={date} max={todayIST()} onChange={(e) => setDate(e.target.value || todayIST())} />
+        </div>
         {departments.length ? (
-          <div className="w-56">
+          <div className="w-56 shrink-0">
             <Select aria-label="Department" value={activeDept} onChange={(e) => setDept(e.target.value)}>
               {departments.map((d) => (
                 <option key={d}>{d}</option>
@@ -124,16 +126,20 @@ export default function WorksheetPage() {
             </Select>
           </div>
         ) : null}
-        <Segmented
-          label="Show"
-          value={show}
-          onChange={setShow}
-          options={[
-            { value: "pending", label: "Still to do" },
-            { value: "all", label: "Everything" },
-          ]}
-        />
-        <Checkbox id="ws-collected" checked={collectedOnly} onChange={(e) => setCollectedOnly(e.target.checked)} label="Samples collected only" />
+        <div className="shrink-0 whitespace-nowrap">
+          <Segmented
+            label="Show"
+            value={show}
+            onChange={setShow}
+            options={[
+              { value: "pending", label: "Still to do" },
+              { value: "all", label: "Everything" },
+            ]}
+          />
+        </div>
+        <div className="shrink-0 whitespace-nowrap">
+          <Checkbox id="ws-collected" checked={collectedOnly} onChange={(e) => setCollectedOnly(e.target.checked)} label="Samples collected only" />
+        </div>
       </div>
 
       {loading && !rows.length ? (
