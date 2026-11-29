@@ -14,7 +14,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { properName } from "@/lib/lab/people";
+import { countText, loadOtherSources, mergeQuick, properName, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -62,6 +62,10 @@ export default function LabRegisterPage() {
   const [p, setP] = useState(blank);
   const [patientId, setPatientId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
+  // Existing patients matching the typed name (Nova Lab orders, uploaded reports, patient records).
+  const [nameHits, setNameHits] = useState<QuickPerson[]>([]);
+  const [nameTyped, setNameTyped] = useState(false);
+  const [nameActive, setNameActive] = useState(-1);
   const [centreId, setCentreId] = useState("");
   const [priceListId, setPriceListId] = useState("");
   const [source, setSource] = useState<"lab" | "home" | "outside">("lab");
@@ -132,7 +136,16 @@ export default function LabRegisterPage() {
     const mobile = qs.get("mobile")?.replace(/\D/g, "");
     const account = qs.get("patient");
     void (async () => {
-      if (name || mobile) setP((x) => ({ ...x, name: name ?? x.name, mobile: mobile ?? x.mobile }));
+      const sex = qs.get("sex");
+      const age = qs.get("age")?.replace(/\D/g, "");
+      if (name || mobile || sex || age)
+        setP((x) => ({
+          ...x,
+          name: name ?? x.name,
+          mobile: mobile ?? x.mobile,
+          sex: (sex === "female" || sex === "male" || sex === "other" ? sex : x.sex) as Sex | "",
+          years: age || x.years,
+        }));
       if (!account) return;
       const { data } = await staffSupabase.from("patients").select("id, full_name, age, gender, mobile, email").eq("id", account).maybeSingle();
       if (!data) return;
@@ -213,6 +226,34 @@ export default function LabRegisterPage() {
   const total = subtotal - disc;
   const paying = payAmount === null ? (billTo === "account" ? 0 : total) : Math.max(Number(payAmount) || 0, 0);
   const balance = total - paying;
+
+  useEffect(() => {
+    const s = p.name.replace(/[,()"\\%*:]/g, " ").trim();
+    if (!nameTyped || patientId || s.length < 2) {
+      void Promise.resolve().then(() => setNameHits([]));
+      return;
+    }
+    let stale = false;
+    const t = window.setTimeout(async () => {
+      const [visits, other] = await Promise.all([
+        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex").neq("status", "cancelled").ilike("patient_name", `%${s}%`).order("created_at", { ascending: false }).limit(100),
+        loadOtherSources(s, { reports: 60, records: 20 }),
+      ]);
+      if (stale) return;
+      setNameHits(mergeQuick((visits.data ?? []) as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
+      setNameActive(-1);
+    }, 200);
+    return () => {
+      stale = true;
+      window.clearTimeout(t);
+    };
+  }, [p.name, nameTyped, patientId]);
+
+  // Picking a patient opens the form with their details filled in, like the New order popup.
+  const pickPatient = (hit: QuickPerson) => {
+    setNameHits([]);
+    window.location.assign(hit.orderHref);
+  };
 
   const lookup = async () => {
     const mobile = normalizeIndianMobile(p.mobile);
@@ -580,9 +621,61 @@ export default function LabRegisterPage() {
             ) : null}
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field id="rg-name" label="Full name" required error={err("name")}>
-                <Input id="rg-name" value={p.name} onChange={(e) => { set("name", e.target.value); setPatientId(null); }} aria-invalid={errors.name ? true : undefined} aria-describedby={describedBy("rg-name", { error: errors.name })} />
-              </Field>
+              <div className="relative">
+                <Field id="rg-name" label="Full name" required error={err("name")}>
+                  <Input
+                    id="rg-name"
+                    autoComplete="off"
+                    value={p.name}
+                    onChange={(e) => {
+                      set("name", e.target.value);
+                      setPatientId(null);
+                      setNameTyped(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!nameHits.length) return;
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setNameActive((i) => Math.min(i + 1, nameHits.length - 1));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setNameActive((i) => Math.max(i - 1, -1));
+                      } else if (e.key === "Enter" && nameActive >= 0) {
+                        e.preventDefault();
+                        pickPatient(nameHits[nameActive]);
+                      } else if (e.key === "Escape") {
+                        setNameHits([]);
+                      }
+                    }}
+                    onBlur={() => window.setTimeout(() => setNameHits([]), 150)}
+                    aria-invalid={errors.name ? true : undefined}
+                    aria-describedby={describedBy("rg-name", { error: errors.name })}
+                  />
+                </Field>
+                {nameHits.length ? (
+                  <ul role="listbox" aria-label="Existing patients" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-lg">
+                    <li className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">Existing patients</li>
+                    {nameHits.map((h, i) => (
+                      <li
+                        key={h.key}
+                        role="option"
+                        aria-selected={nameActive === i}
+                        onMouseEnter={() => setNameActive(i)}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pickPatient(h)}
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-sm ${nameActive === i ? "bg-surface-muted" : ""}`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-fg">{h.name}</span>
+                          <span className="block truncate text-xs text-fg-subtle">{h.detail || "No details yet"}</span>
+                        </span>
+                        <span className="shrink-0 text-right text-xs text-fg-subtle">{countText(h.visits, h.reports)}</span>
+                      </li>
+                    ))}
+                    <li className="px-2.5 pb-1.5 pt-1 text-xs text-fg-subtle">Not listed? Keep typing to add a new patient.</li>
+                  </ul>
+                ) : null}
+              </div>
                 <Field id="rg-dob" label="Date of birth" optional hint="Fills in the age." error={err("dob")}>
                   <Input
                     id="rg-dob"

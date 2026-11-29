@@ -187,7 +187,14 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
       last: date,
       visits: 0,
       reports: 1,
-      orderHref: rec ? `/admin/lab/register/?patient=${rec.id}` : `/admin/lab/register/?${new URLSearchParams({ name: r.patient_name, ...(mobile10(r.patient_mobile) ? { mobile: mobile10(r.patient_mobile)! } : {}) })}`,
+      orderHref: rec
+        ? `/admin/lab/register/?patient=${rec.id}`
+        : `/admin/lab/register/?${new URLSearchParams({
+            name: r.patient_name,
+            ...(mobile10(r.patient_mobile) ? { mobile: mobile10(r.patient_mobile)! } : {}),
+            ...(r.patient_sex ? { sex: r.patient_sex } : {}),
+            ...(r.patient_age != null ? { age: String(r.patient_age) } : {}),
+          })}`,
       hasVisit: false,
     });
   }
