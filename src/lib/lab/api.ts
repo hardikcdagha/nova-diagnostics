@@ -362,6 +362,28 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
   return { reportId, reportNumber: number, token: raw };
 }
 
+/**
+ * Admin only: permanently deletes an order with its results, bill, payments
+ * and released reports (database function lab_delete_visit), then removes
+ * the report PDFs from storage.
+ */
+export async function deleteVisit(id: string) {
+  const res = await db.rpc("lab_delete_visit", { p_visit: id });
+  if (res.error) {
+    console.error("[lab] delete order", res.error.message);
+    if (/Could not find the function|schema cache/i.test(res.error.message ?? "")) {
+      throw new LabError("Deleting orders isn't switched on yet. Ask for the admin delete migration (20261201100000) to be applied.");
+    }
+    if (res.error.code === "42501") throw new LabError("Only an admin can delete an order.");
+    throw new LabError(res.error.message || "The order couldn't be deleted. Please try again.");
+  }
+  const paths = ((res.data as { file_paths?: string[] } | null)?.file_paths ?? []).filter(Boolean);
+  if (paths.length) {
+    const rm = await db.storage.from("reports").remove(paths);
+    if (rm.error) console.error("[lab] report PDFs not removed", paths, rm.error.message);
+  }
+}
+
 /* ---------- Previous results (delta check) ---------- */
 
 export type PreviousResult = { value_num: number | null; value_text: string | null; date: string; lab_no: string };

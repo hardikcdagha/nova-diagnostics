@@ -2,11 +2,12 @@
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Wallet } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
   bigChange,
+  deleteVisit,
   isPathologist,
   loadCriticalCalls,
   loadPrevious,
@@ -390,6 +391,30 @@ function VisitInner() {
     }
   };
 
+  const removeVisit = async () => {
+    if (!bundle) return;
+    const vv = bundle.visit;
+    const paid = bundle.payments.reduce((n, p) => n + Number(p.amount_inr), 0);
+    const ok = await confirm({
+      title: `Delete ${vv.lab_no} permanently?`,
+      description: [
+        `The order for ${vv.patient_name} is removed for good: its tests and results, the bill${paid ? ` and payments (${rupees(paid)})` : ""}${vv.report_id ? ", and the released report, whose patient link stops working" : ""}.`,
+        "This can't be undone. To keep a record instead, use Cancel visit.",
+      ].join(" "),
+      confirmLabel: "Delete permanently",
+      cancelLabel: "Keep it",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await deleteVisit(vv.id);
+      toast({ tone: "success", title: `${vv.lab_no} deleted` });
+      router.push("/admin/lab");
+    } catch (e) {
+      toast({ tone: "danger", title: "Couldn't delete", description: e instanceof Error ? e.message : undefined });
+    }
+  };
+
   const markCollected = async () => {
     await updateVisit(id, { collected_at: new Date().toISOString(), status: "collected" });
     await load();
@@ -487,6 +512,11 @@ function VisitInner() {
             {v.status !== "cancelled" ? (
               <Button variant="ghost" size="sm" icon={<Ban />} onClick={() => void cancelVisit()}>
                 Cancel visit
+              </Button>
+            ) : null}
+            {pathologist ? (
+              <Button variant="ghost" size="sm" icon={<Trash2 />} className="text-danger hover:text-danger" onClick={() => void removeVisit()}>
+                Delete order
               </Button>
             ) : null}
           </div>
