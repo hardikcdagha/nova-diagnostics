@@ -1,5 +1,7 @@
 "use client";
 
+import { FlaskConical } from "lucide-react";
+import { Button } from "@/components/ds";
 import { AppointmentPanel, appointmentAttention } from "@/components/admin/AppointmentPanel";
 import { RequestQueue } from "@/components/admin/RequestQueue";
 import { formatDateOnly } from "@/lib/format";
@@ -32,7 +34,18 @@ export default function HomeCollectionsPage() {
         r.fasting_preference ? { label: "Fasting", value: r.fasting_preference } : null,
         r.notes ? { label: "Patient's note", value: <span className="whitespace-pre-wrap">{r.notes}</span> } : null,
       ]}
-      extra={(r, helpers) => <AppointmentPanel key={r.id} row={r} helpers={helpers} />}
+      extra={(r, helpers) => (
+        <>
+          <AppointmentPanel key={r.id} row={r} helpers={helpers} />
+          <div className="mt-4 flex flex-col gap-2 rounded-lg border border-line bg-canvas p-4">
+            <p className="text-sm font-semibold text-fg">Sample collected?</p>
+            <p className="text-sm text-fg-muted">Register the patient in Nova Lab with these details filled in, then bill and print labels.</p>
+            <Button href={`/admin/lab/register/?home=${r.id}`} size="sm" icon={<FlaskConical />} className="self-start">
+              Register in Nova Lab
+            </Button>
+          </div>
+        </>
+      )}
     />
   );
 }

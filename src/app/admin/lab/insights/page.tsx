@@ -106,7 +106,7 @@ export default function InsightsPage() {
       ...data.by_doctor.map((d) => [d.name, d.visits, d.billed]),
       [],
       ["Day", "Visits", "Collected (INR)"],
-      ...data.by_day.map((d) => [d.day, d.visits, d.collected]),
+      ...data.by_day.map((d) => [d.day.slice(0, 10), d.visits, d.collected]),
     ];
     const url = URL.createObjectURL(new Blob([csv(rows)], { type: "text/csv" }));
     const a = document.createElement("a");
@@ -306,7 +306,8 @@ function DayBars({ days }: { days: Insights["by_day"] }) {
   const max = Math.max(1, ...days.map((d) => d.visits));
   const total = days.reduce((n, d) => n + d.visits, 0);
   if (!total) return <p className="mt-4 text-sm text-fg-subtle">No visits in this period.</p>;
-  const label = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  // Days arrive as "2026-11-01" or a full timestamp; only the date part matters.
+  const label = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   const step = Math.ceil(days.length / 8);
   return (
     <div className="mt-4">

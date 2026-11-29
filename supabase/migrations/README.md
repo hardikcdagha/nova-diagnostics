@@ -124,3 +124,18 @@ rule the Reports list uses. No billing, notes or staff ids are returned.
 Verified locally: a patient sees only their own results; revoked reports and
 blank values are hidden; email matching ignores case; no email returns nothing;
 patients still can't read the lab tables directly; visitors are refused.
+
+## 20261129170000_nova_lab_qc_critical.sql (QC and critical-value calls)
+
+Apply after the Nova Lab core file. Additive; staff only.
+
+- `lab_critical_calls`: who was told about a critical result, how, and whether
+  they read it back. Staff can add and read rows but not edit or delete them.
+- `lab_qc_materials`, `lab_qc_targets` (mean and SD per parameter per lot),
+  `lab_qc_runs` (value, Westgard outcome and rules, action note). QC values
+  are locked once saved; only the action note can be added later; runs can't
+  be deleted.
+
+Verified locally: applies and re-runs cleanly; critical calls can't be edited
+or deleted; SD must be above 0; a QC value can't be changed or deleted, but
+its action note can be added; outsiders see nothing.

@@ -21,7 +21,7 @@ export function HeroSection() {
             <span className="size-1.5 rounded-full bg-teal-500" aria-hidden="true" />
             Pathology lab in Sector 14, Vashi · 34+ years
           </p>
-          <h1 className="mt-5 text-balance font-display text-display-2xl font-medium text-fg">
+          <h1 className="mt-5 text-balance font-display text-display-xl font-medium text-fg sm:text-display-2xl lg:text-display-xl xl:text-[3.75rem] xl:leading-[1.05]">
             Lab tests at home in Navi Mumbai. <em className="font-normal text-accent">Reports on WhatsApp.</em>
           </h1>
           <p className="mt-5 max-w-xl text-pretty text-lg leading-8 text-fg-muted">
@@ -82,7 +82,7 @@ export function HeroSection() {
               <Link
                 href={href}
                 {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                className="group flex h-full items-center gap-3 rounded-xl border border-line bg-canvas p-4 transition-colors hover:border-line-strong hover:bg-surface"
+                className="group flex h-full flex-col items-start gap-2.5 rounded-xl border border-line bg-canvas p-4 transition-colors hover:border-line-strong hover:bg-surface sm:flex-row sm:items-center sm:gap-3"
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-teal-50 text-accent">
                   <Icon className="size-5" aria-hidden="true" />

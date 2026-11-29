@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, FlaskConical, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FlaskConical, LayoutTemplate, Plus, Search, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Drawer, EmptyState, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, savePriceList, saveTest, type Master } from "@/lib/lab/api";
 import { checkFormula, rupees } from "@/lib/lab/logic";
+import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
 
 type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists";
@@ -21,6 +22,7 @@ export default function LabMasterPage() {
   const [editPanel, setEditPanel] = useState<LabPanel | "new" | null>(null);
   const [editTest, setEditTest] = useState<LabTest | "new" | null>(null);
   const [editDoctor, setEditDoctor] = useState<LabDoctor | "new" | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -55,11 +57,16 @@ export default function LabMasterPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Test master</h1>
           <p className="mt-1 text-sm text-fg-subtle">Parameters and normal ranges, panels, billable tests and prices, referring doctors.</p>
         </div>
-        {tab !== "lists" ? (
-          <Button size="sm" icon={<Plus />} onClick={openNew} disabled={!master}>
-            {newLabel[tab]}
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" icon={<LayoutTemplate />} onClick={() => setTemplatesOpen(true)} disabled={!master}>
+            Report templates
           </Button>
-        ) : null}
+          {tab !== "lists" ? (
+            <Button size="sm" icon={<Plus />} onClick={openNew} disabled={!master}>
+              {newLabel[tab]}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -258,6 +265,7 @@ export default function LabMasterPage() {
       {master && editPanel ? <PanelDrawer master={master} value={editPanel} onClose={() => setEditPanel(null)} onSaved={load} /> : null}
       {master && editTest ? <TestDrawer master={master} value={editTest} onClose={() => setEditTest(null)} onSaved={load} /> : null}
       {master && editDoctor ? <DoctorDrawer value={editDoctor} onClose={() => setEditDoctor(null)} onSaved={load} /> : null}
+      {master && templatesOpen ? <TemplatesDrawer master={master} onClose={() => setTemplatesOpen(false)} onSaved={load} /> : null}
     </div>
   );
 }
@@ -1058,5 +1066,50 @@ function ListsAndCentres({ master, onChanged }: { master: Master; onChanged: () 
         </div>
       </Card>
     </div>
+  );
+}
+
+/* ---------- Templates ---------- */
+
+function TemplatesDrawer({ master, onClose, onSaved }: { master: Master; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { toast, confirm } = useFeedback();
+  const [busy, setBusy] = useState("");
+  const add = async (t: (typeof TEMPLATES)[number]) => {
+    const ok = await confirm({
+      title: `Add ${t.title}?`,
+      description: `Creates ${t.params.length} parameters, a panel and a billable test (price ₹0 until you set it). You can rename or change anything afterwards.`,
+      confirmLabel: "Add template",
+    });
+    if (!ok) return;
+    setBusy(t.key);
+    try {
+      await applyTemplate(t, master);
+      await onSaved();
+      toast({ tone: "success", title: `${t.title} added`, description: "Set its price on the Billable tests tab." });
+      onClose();
+    } catch (e) {
+      toast({ tone: "danger", title: "Couldn't add the template", description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <Drawer open onClose={onClose} title="Report templates" subtitle="Ready-made structures for special report formats">
+      <ul className="flex flex-col gap-3">
+        {TEMPLATES.map((t) => {
+          const added = master.panels.some((p) => p.code === t.panel.code);
+          return (
+            <li key={t.key} className="rounded-lg border border-line p-4">
+              <p className="font-semibold text-fg">{t.title}</p>
+              <p className="mt-1 text-sm text-fg-muted">{t.description}</p>
+              <Button size="sm" className="mt-3" variant={added ? "secondary" : "primary"} disabled={added} loading={busy === t.key} onClick={() => void add(t)}>
+                {added ? "Already added" : "Add template"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-xs text-fg-subtle">Templates add structure only. Normal values, prices and interpretation text are for the lab to fill in.</p>
+    </Drawer>
   );
 }

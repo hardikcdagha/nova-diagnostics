@@ -3,13 +3,14 @@ import Link from "next/link";
 import {
   ArrowRight,
   FileText,
-  Link2,
+  LineChart,
   MessageCircle,
   ShieldCheck,
   User,
 } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { BrowseByConcern, MostBooked } from "@/components/home/BrowseAndPopular";
+import { SmartReportPreview, WhyNova } from "@/components/home/SmartReportPreview";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
@@ -50,12 +51,22 @@ const homeFaqs = [
   {
     question: "How do I book a test?",
     answer:
-      "Call, WhatsApp, or use the online booking form. You can also upload your prescription for assistance.",
+      "Book online in five short steps (tests, address, patient, time, review), or call or WhatsApp the lab. You can also upload a prescription and we'll suggest the tests.",
   },
   {
     question: "When will I receive my reports?",
     answer:
       "Many routine tests are ready same day or next day. Some tests take longer. Timelines are confirmed at booking.",
+  },
+  {
+    question: "Can I see my results online?",
+    answer:
+      "Yes. Every report comes as a secure link, and if you sign in with the email you gave the lab, you can see all your reports in one place. Reports from the lab's new system can also be read on screen, with each value shown against its normal range and how it has changed since your last test.",
+  },
+  {
+    question: "Can I book for my parents or family?",
+    answer:
+      "Yes. Book for anyone, and if you have an account, save family members once and pick them in one tap next time.",
   },
   {
     question: "Which areas do you serve for home collection?",
@@ -71,9 +82,9 @@ const homeSteps = [
 ];
 
 const reportPoints = [
-  { icon: Link2, title: "Secure download links", desc: "Each report link is unique to you and can be revoked by the lab if it's shared by mistake." },
-  { icon: User, title: "Patient sign-in", desc: "Sign in with your email to see every report linked to your account in one place." },
-  { icon: ShieldCheck, title: "Shared by the lab team", desc: "Reports are released by Nova staff after processing, never sent automatically." },
+  { icon: LineChart, title: "Trends across visits", desc: "See whether a value is going up or down, with your earlier results alongside." },
+  { icon: User, title: "One account for the family", desc: "Reports for everyone who shares your email, and family members saved for booking." },
+  { icon: ShieldCheck, title: "Verified before release", desc: "A pathologist checks and signs each report. Links can be withdrawn if shared by mistake." },
 ];
 
 export default function HomePage() {
@@ -105,6 +116,12 @@ export default function HomePage() {
       />
 
       <HeroSection />
+
+      <Section tone="surface" spacing="sm" className="pt-0! sm:pt-0!">
+        <Container>
+          <WhyNova />
+        </Container>
+      </Section>
 
       {/* Browse by concern */}
       <Section tone="canvas" className="border-t border-line" spacing="md">
@@ -152,7 +169,7 @@ export default function HomePage() {
               ))}
             </ul>
             <div className="mt-10 flex flex-col gap-3 sm:flex-row">
-              <Button href="/home-sample-collection" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
+              <Button href="/book/" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
                 Book home collection
               </Button>
               <Button href={getWhatsappUrl("Hello Nova Diagnostics, I would like to book a home sample collection.")} variant="inverse-outline" size="lg" icon={<MessageCircle />}>
@@ -178,13 +195,26 @@ export default function HomePage() {
 
       {/* Reports */}
       <Section tone="surface">
-        <Container className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-20">
+        <Container className="grid gap-12 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-20">
           <div>
             <SectionHeader
               eyebrow="Your reports"
-              title="Reports on your phone, without the paperwork"
-              description="When your report is ready, the lab sends a secure download link by WhatsApp or email. Registered patients can also sign in to see every report linked to their email."
+              title="Understand your results, not just receive them"
+              description="Your report arrives as a secure link on WhatsApp or email. Sign in with the same email and every report is in one place, with each value shown against its normal range and how it has changed since your last test."
             />
+            <ul className="mt-8 flex flex-col gap-4">
+              {reportPoints.map(({ icon: Icon, title, desc }) => (
+                <li key={title} className="flex gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-accent">
+                    <Icon className="size-[1.125rem]" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold text-fg">{title}</h3>
+                    <p className="mt-0.5 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button href="/patient/login" icon={<FileText />}>
                 Sign in to your reports
@@ -194,19 +224,7 @@ export default function HomePage() {
               </Button>
             </div>
           </div>
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line">
-            {reportPoints.map(({ icon: Icon, title, desc }) => (
-              <li key={title} className="flex gap-4 bg-surface p-6">
-                <span className="grid size-10 shrink-0 place-items-center rounded-md bg-surface-muted text-accent">
-                  <Icon className="size-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h3 className="font-semibold text-fg">{title}</h3>
-                  <p className="mt-1 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <SmartReportPreview />
         </Container>
       </Section>
 

@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, EmptyState, Input, Segmented, Skeleton, Tab
 import { loadWorklist, type WorklistRow } from "@/lib/lab/api";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { todayIST } from "@/lib/staff";
+import { staffSupabase } from "@/lib/supabase/staffClient";
 
 type Stage = "pending" | "verify" | "publish" | "published" | "cancelled";
 type Filter = "all" | Stage;
@@ -106,8 +107,22 @@ export default function LabWorklistPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search all dates"
-            placeholder="Lab no., name or mobile (all dates)"
+            onKeyDown={(e) => {
+              // A barcode scanner types the lab number and presses Enter: open that visit.
+              if (e.key !== "Enter") return;
+              const code = search.trim();
+              if (!/^\d{6}-\d{3,}$/.test(code)) return;
+              e.preventDefault();
+              void (async () => {
+                const { data } = await staffSupabase.from("lab_visits").select("id").eq("lab_no", code).maybeSingle();
+                const hit = data as { id: string } | null;
+                if (hit) router.push(`/admin/lab/visit/?id=${hit.id}`);
+                else setError(`No visit with lab number ${code}.`);
+              })();
+            }}
+            autoFocus
+            aria-label="Search all dates, or scan a label"
+            placeholder="Scan a label, or type lab no., name or mobile"
             className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
           />
         </div>

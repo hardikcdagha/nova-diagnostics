@@ -37,6 +37,7 @@ import {
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { HomeCollectionRequest, Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
+import { LabTodayStrip } from "@/components/lab/LabTodayStrip";
 
 type OpenItem = { kind: QueueKind; id: string; name: string; status: string; created_at: string; note: string | null };
 
@@ -172,6 +173,8 @@ export default function AdminDashboardPage() {
           tone={followUps.length ? "danger" : "neutral"}
         />
       </div>
+
+      <LabTodayStrip />
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card padded={false} className="overflow-hidden">

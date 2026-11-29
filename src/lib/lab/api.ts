@@ -350,3 +350,68 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
   await updateVisit(v.id, { status: "published", report_id: reportId, published_at: new Date().toISOString() });
   return { reportId, reportNumber: number, token: raw };
 }
+
+/* ---------- Previous results (delta check) ---------- */
+
+export type PreviousResult = { value_num: number | null; value_text: string | null; date: string; lab_no: string };
+
+/**
+ * The patient's most recent verified value for each parameter, from earlier
+ * visits. Matches on the patient record, or on mobile and name when there is none.
+ */
+export async function loadPrevious(visit: LabVisit, parameterIds: string[]): Promise<Record<string, PreviousResult>> {
+  if (!parameterIds.length) return {};
+  let q = db.from("lab_visits").select("id, lab_no, created_at").neq("id", visit.id).neq("status", "cancelled").lt("created_at", visit.created_at).order("created_at", { ascending: false }).limit(20);
+  if (visit.patient_id) q = q.eq("patient_id", visit.patient_id);
+  else if (visit.mobile) q = q.eq("mobile", visit.mobile).ilike("patient_name", visit.patient_name);
+  else return {};
+  const visits = await q;
+  if (visits.error || !visits.data?.length) return {};
+  const byVisit = new Map((visits.data as Array<{ id: string; lab_no: string; created_at: string }>).map((v) => [v.id, v]));
+  const res = await db
+    .from("lab_results")
+    .select("visit_id, parameter_id, value_num, value_text, verified_at")
+    .in("visit_id", [...byVisit.keys()])
+    .in("parameter_id", parameterIds)
+    .eq("status", "verified");
+  if (res.error) return {};
+  const out: Record<string, PreviousResult> = {};
+  for (const r of res.data as Array<{ visit_id: string; parameter_id: string; value_num: number | null; value_text: string | null; verified_at: string | null }>) {
+    const v = byVisit.get(r.visit_id);
+    if (!v) continue;
+    const cur = out[r.parameter_id];
+    if (!cur || v.created_at > cur.date) out[r.parameter_id] = { value_num: r.value_num, value_text: r.value_text, date: v.created_at, lab_no: v.lab_no };
+  }
+  return out;
+}
+
+/** A change of more than half the previous value (and not a tiny absolute change) needs a second look. */
+export function bigChange(now: number | null, before: number | null): number | null {
+  if (now == null || before == null || before === 0) return null;
+  const pct = ((now - before) / Math.abs(before)) * 100;
+  return Math.abs(pct) >= 50 ? Math.round(pct) : null;
+}
+
+/* ---------- Critical-value calls ---------- */
+
+export type CriticalCall = {
+  id: string;
+  result_id: string;
+  informed_name: string;
+  informed_role: string;
+  phone: string | null;
+  method: string;
+  read_back: boolean;
+  note: string | null;
+  called_at: string;
+};
+
+export async function loadCriticalCalls(visitId: string): Promise<CriticalCall[]> {
+  const res = await db.from("lab_critical_calls").select("*").eq("visit_id", visitId).order("called_at");
+  if (res.error) return [];
+  return res.data as CriticalCall[];
+}
+
+export async function logCriticalCall(c: Omit<CriticalCall, "id" | "called_at"> & { visit_id: string }) {
+  must(await db.from("lab_critical_calls").insert(c), "Couldn't save the call record.");
+}

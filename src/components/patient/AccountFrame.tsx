@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { CalendarCheck, FileText, LineChart, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { CalendarCheck, CalendarClock, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
 import { Button, Skeleton, useFeedback } from "@/components/ds";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 import { displayName } from "@/lib/names";
@@ -13,6 +13,8 @@ import type { PatientUser } from "./usePatientSession";
 const NAV = [
   { href: "/patient/dashboard/", label: "Reports", icon: FileText },
   { href: "/patient/trends/", label: "Trends", icon: LineChart },
+  { href: "/patient/bookings/", label: "Bookings", icon: CalendarClock },
+  { href: "/patient/family/", label: "Family", icon: Users },
   { href: "/patient/profile/", label: "Profile and security", icon: UserRound },
   { href: "/patient/privacy/", label: "Privacy and data", icon: ShieldCheck },
 ];

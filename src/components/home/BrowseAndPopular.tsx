@@ -42,7 +42,7 @@ export function BrowseByConcern() {
 
 type Tab = "packages" | "tests";
 
-/** "Most booked" strip with Tests / Packages tabs. Prices appear only once published. */
+/** Popular tests and packages, with Tests / Packages tabs. Prices appear only once published. */
 export function MostBooked() {
   const [tab, setTab] = useState<Tab>("packages");
   const popularTests = siteConfig.popularTests
@@ -54,8 +54,8 @@ export function MostBooked() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Most booked</p>
-          <h2 className="mt-2 font-display text-display-md font-medium text-fg">Start with what most patients book</h2>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Popular choices</p>
+          <h2 className="mt-2 font-display text-display-md font-medium text-fg">Common tests and health packages</h2>
         </div>
         <Segmented<Tab>
           label="Show"
@@ -70,11 +70,8 @@ export function MostBooked() {
 
       {tab === "packages" ? (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {packages.slice(0, 8).map((p, i) => (
+          {packages.slice(0, 8).map((p) => (
             <li key={p.slug} className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs">
-              {i === 1 ? (
-                <span className="mb-3 self-start rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-800">Most booked</span>
-              ) : null}
               <h3 className="text-base font-semibold text-fg">
                 <Link href={`/packages/${p.slug}/`} className="hover:text-accent">
                   {p.name}

@@ -10,10 +10,11 @@ import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
+import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 
 type Sex = "female" | "male" | "other";
 type Picked = { test: LabTest; price: number };
-type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot };
+type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
 type Match = { source: "patient" | "visit"; id: string | null; name: string; age_years?: number | null; sex?: string | null; email?: string | null; address?: string | null };
 
@@ -220,6 +221,9 @@ export default function LabRegisterPage() {
         total,
         paid: paying,
         mode,
+        ageY: input.age_years ?? null,
+        ageM: input.age_months ?? null,
+        ageD: input.age_days ?? null,
         snapshot: {
           name: input.patient_name,
           age: [p.years && `${p.years} Y`, p.months && `${p.months} M`, p.days && `${p.days} D`].filter(Boolean).join(" "),
@@ -292,6 +296,11 @@ export default function LabRegisterPage() {
             <Button href={`/admin/lab/visit/?id=${done.visit_id}`} icon={<ClipboardList />}>
               Enter results
             </Button>
+            <SampleLabelsButton
+              size="md"
+              visit={{ lab_no: done.lab_no, patient_name: s.name, age_years: done.ageY, age_months: done.ageM, age_days: done.ageD, sex: s.sex, created_at: new Date().toISOString() }}
+              tests={s.tests.map((x) => ({ test_id: x.test.id, test_name: x.test.name }))}
+            />
             <Button variant="secondary" icon={<Printer />} onClick={printReceipt}>
               Print receipt
             </Button>

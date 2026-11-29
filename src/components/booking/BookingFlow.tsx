@@ -61,9 +61,16 @@ function uploadName(mobile: string, ext: string) {
   return `${Date.now()}_${mobile}.${ext}`;
 }
 
+/** Whole years from a date of birth to today. */
+function yearsSince(dob: string) {
+  return Math.max(0, Math.floor((Date.now() - Date.parse(dob)) / (365.25 * 86_400_000)));
+}
+
 /* ---------- Component ---------- */
 
 type Patient = { name: string; age: string; sex: string; mobile: string; email: string };
+type FamilyRow = { id: string; full_name: string; relation: string; date_of_birth: string | null; sex: string | null; mobile: string | null };
+type Account = { userId: string; email: string; name: string; phone: string; family: FamilyRow[] };
 type Address = { pincode: string; house: string; building: string; locality: string; landmark: string };
 
 export function BookingFlow() {
@@ -85,6 +92,62 @@ export function BookingFlow() {
   const [done, setDone] = useState(false);
   const [now, setNow] = useState(() => istParts());
   const clear = (key: string) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
+  // Signed-in patients: link the booking to their account and offer their family.
+  const [account, setAccount] = useState<Account | null>(null);
+  const [familyId, setFamilyId] = useState<string | null>(null);
+  const [forWho, setForWho] = useState<string>("");
+
+  useEffect(() => {
+    let signedIn = false;
+    try {
+      signedIn = Boolean(localStorage.getItem("nova-patient-auth"));
+    } catch {
+      signedIn = false;
+    }
+    if (!signedIn) return;
+    void (async () => {
+      const { patientSupabase } = await import("@/lib/supabase/patientClient");
+      const { data } = await patientSupabase.auth.getSession();
+      const u = data.session?.user;
+      if (!u) return;
+      const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+      const fam = await patientSupabase.from("family_members").select("id, full_name, relation, date_of_birth, sex, mobile").order("created_at");
+      setAccount({
+        userId: u.id,
+        email: u.email ?? "",
+        name: typeof meta.full_name === "string" ? meta.full_name : "",
+        phone: typeof meta.phone === "string" ? meta.phone : typeof meta.mobile_unverified === "string" ? meta.mobile_unverified : "",
+        family: (fam.data ?? []) as FamilyRow[],
+      });
+    })();
+  }, []);
+
+  const pickPerson = (key: string) => {
+    setForWho(key);
+    setErrors({});
+    if (!account) return;
+    if (key === "me") {
+      setFamilyId(null);
+      setPatient((p) => ({ ...p, name: account.name || p.name, mobile: account.phone || p.mobile, email: account.email || p.email }));
+      return;
+    }
+    if (key === "other") {
+      setFamilyId(null);
+      setPatient({ name: "", age: "", sex: "", mobile: account.phone || "", email: account.email || "" });
+      return;
+    }
+    const f = account.family.find((x) => x.id === key);
+    if (!f) return;
+    setFamilyId(f.id);
+    const age = f.date_of_birth ? String(yearsSince(f.date_of_birth)) : "";
+    setPatient({
+      name: f.full_name,
+      age,
+      sex: f.sex ? f.sex[0].toUpperCase() + f.sex.slice(1) : "",
+      mobile: f.mobile || account.phone || "",
+      email: account.email || "",
+    });
+  };
 
   // Prefill from links: /book/?item=cbc or ?pincode=400703
   useEffect(() => {
@@ -191,7 +254,7 @@ export function BookingFlow() {
         "Booked through the website booking flow.",
       ].filter(Boolean);
 
-      const { error: insertError } = await supabase.from("home_collection_requests").insert({
+      const row = {
         full_name: patient.name.trim(),
         mobile,
         email: patient.email.trim().toLowerCase() || null,
@@ -203,7 +266,24 @@ export function BookingFlow() {
         fasting_preference: fastingItems.length ? `Fasting required (${fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")})` : null,
         notes: noteLines.join("\n"),
         prescription_file_path: prescriptionFilePath,
-      });
+        pincode: address.pincode,
+        patient_age: Number(patient.age),
+        patient_sex: patient.sex.toLowerCase(),
+        items: mode === "items" ? items.map((i) => ({ slug: i.slug, kind: i.kind, name: i.name })) : [],
+        booking_source: account ? "website_account" : "website",
+      };
+      let insertError: { code?: string; message: string } | null = null;
+      if (account) {
+        // Linked to the account (the database only allows linking to your own account and family).
+        const { patientSupabase } = await import("@/lib/supabase/patientClient");
+        const linked = await patientSupabase.from("home_collection_requests").insert({ ...row, account_user_id: account.userId, family_member_id: familyId });
+        insertError = linked.error;
+        if (insertError) console.warn("[Booking] linked insert failed, sending unlinked:", insertError.message);
+      }
+      if (!account || insertError) {
+        const res = await supabase.from("home_collection_requests").insert(row);
+        insertError = res.error;
+      }
       if (insertError) {
         console.error("[Booking] insert failed:", insertError.code, insertError.message);
         if (prescriptionFilePath) await supabase.storage.from("home-collection-prescriptions").remove([prescriptionFilePath]);
@@ -477,6 +557,34 @@ export function BookingFlow() {
 
             {step === 2 ? (
               <>
+                {account ? (
+                  <div>
+                    <p className="text-sm font-medium text-fg">Who is this for?</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {[
+                        { key: "me", label: account.name ? `Me (${account.name.split(" ")[0]})` : "Me" },
+                        ...account.family.map((f) => ({ key: f.id, label: `${f.full_name.split(" ")[0]} · ${f.relation}` })),
+                        { key: "other", label: "Someone else" },
+                      ].map((o) => (
+                        <button
+                          key={o.key}
+                          type="button"
+                          aria-pressed={forWho === o.key}
+                          onClick={() => pickPerson(o.key)}
+                          className={cn(
+                            "rounded-full border px-3.5 py-1.5 text-sm transition-colors",
+                            forWho === o.key ? "border-primary bg-primary text-fg-inverse" : "border-line-strong bg-canvas text-fg hover:border-ink-300",
+                          )}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-1.5 text-xs text-fg-subtle">
+                      This booking will appear in your account. <a href="/patient/family/" className="font-medium text-accent hover:underline">Manage family</a>
+                    </p>
+                  </div>
+                ) : null}
                 <TextField clear={clear} id="name" label="Patient's full name" value={patient.name} error={errors.name} onChange={(v) => setPatient((p) => ({ ...p, name: v }))} autoComplete="name" />
                 <div className="grid gap-5 sm:grid-cols-2">
                   <TextField clear={clear} id="age" label="Age (years)" inputMode="numeric" value={patient.age} error={errors.age} onChange={(v) => setPatient((p) => ({ ...p, age: v.replace(/\D/g, "").slice(0, 3) }))} />
