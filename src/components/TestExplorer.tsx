@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ds";
 import { TestCard } from "@/components/TestCard";
@@ -11,6 +11,17 @@ export function TestExplorer({ tests }: { tests: LabTest[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof testCategories)[number]>("All");
   const inputId = useId();
+
+  // Links like /tests/?category=Thyroid or /tests/?q=vitamin open pre-filtered.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q0 = params.get("q");
+    const c0 = params.get("category");
+    void Promise.resolve().then(() => {
+      if (q0) setQuery(q0);
+      if (c0 && (testCategories as readonly string[]).includes(c0)) setCategory(c0 as (typeof testCategories)[number]);
+    });
+  }, []);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>([["All", tests.length]]);

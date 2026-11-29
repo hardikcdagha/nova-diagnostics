@@ -1,0 +1,775 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, CalendarCheck, Check, CheckCircle2, FileUp, MessageCircle, Phone, Search, X } from "lucide-react";
+import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { FileDrop } from "@/components/forms/FileDrop";
+import { bookingDaysAhead, collectionWindows, servicePincodes, siteConfig } from "@/config/site";
+import { packages } from "@/data/packages";
+import { tests } from "@/data/tests";
+import { cn, fastingLabel, getCallUrl, getWhatsappUrl, hasPrice, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+
+/* ---------- Catalogue ---------- */
+
+type Item = { slug: string; name: string; kind: "test" | "package"; fasting: string; price: string; meta: string };
+
+const packageSlugs = new Set(packages.map((p) => p.slug));
+// A package and a test can share a slug (full-body-checkup); the package wins.
+const CATALOGUE: Item[] = [
+  ...packages.map((p) => ({ slug: p.slug, name: p.name, kind: "package" as const, fasting: p.fasting, price: p.price, meta: `${p.includedTests.length} test groups` })),
+  ...tests.filter((t) => !packageSlugs.has(t.slug)).map((t) => ({ slug: t.slug, name: t.name, kind: "test" as const, fasting: t.fasting, price: t.price, meta: `${t.category} · ${t.sampleType}` })),
+];
+const bySlug = new Map(CATALOGUE.map((i) => [i.slug, i]));
+
+const STEPS = ["Tests", "Address", "Patient", "Date and time", "Review"] as const;
+type Mode = "items" | "prescription" | "unsure";
+
+/* ---------- Dates in India time ---------- */
+
+function istParts(d = new Date()) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+function nextDays(n: number) {
+  const { date } = istParts();
+  const base = new Date(`${date}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(base.getTime() + i * 86_400_000);
+    return {
+      value: d.toISOString().slice(0, 10),
+      weekday: d.toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" }),
+      day: d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
+    };
+  });
+}
+
+/** Start of a window like "7:30 to 8:30 am" in minutes after midnight. */
+function windowStart(w: string) {
+  const m = w.toLowerCase().match(/(\d{1,2})(?::(\d{2}))?/);
+  if (!m) return 0;
+  const meridiem = w.toLowerCase().match(/am|pm/)?.[0];
+  let h = Number(m[1]) % 12;
+  if (meridiem === "pm") h += 12;
+  return h * 60 + Number(m[2] ?? 0);
+}
+
+/** Storage path for an uploaded prescription. Kept outside the component so render stays pure. */
+function uploadName(mobile: string, ext: string) {
+  return `${Date.now()}_${mobile}.${ext}`;
+}
+
+/* ---------- Component ---------- */
+
+type Patient = { name: string; age: string; sex: string; mobile: string; email: string };
+type Address = { pincode: string; house: string; building: string; locality: string; landmark: string };
+
+export function BookingFlow() {
+  const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<Mode>("items");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState("");
+  const [address, setAddress] = useState<Address>({ pincode: "", house: "", building: "", locality: "", landmark: "" });
+  const [patient, setPatient] = useState<Patient>({ name: "", age: "", sex: "", mobile: "", email: "" });
+  const [date, setDate] = useState("");
+  const [slot, setSlot] = useState("");
+  const [notes, setNotes] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [done, setDone] = useState(false);
+  const [now, setNow] = useState(() => istParts());
+  const clear = (key: string) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
+
+  // Prefill from links: /book/?item=cbc or ?pincode=400703
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const item = params.get("item");
+    const pin = params.get("pincode");
+    void Promise.resolve().then(() => {
+      if (item && bySlug.has(item)) setSelected([item]);
+      if (pin && /^\d{6}$/.test(pin)) setAddress((a) => ({ ...a, pincode: pin }));
+      setNow(istParts());
+    });
+  }, []);
+
+  const days = useMemo(() => nextDays(bookingDaysAhead), []);
+  const area = servicePincodes[address.pincode];
+  const items = selected.map((s) => bySlug.get(s)!).filter(Boolean);
+  const fastingItems = items.filter((i) => !/^no$/i.test(i.fasting.trim()));
+  const allPriced = items.length > 0 && items.every((i) => hasPrice(i.price));
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const pool = CATALOGUE.filter((i) => !selected.includes(i.slug));
+    if (!q) return pool.filter((i) => i.kind === "package").slice(0, 4).concat(pool.filter((i) => siteConfig.popularTests.includes(i.slug)).slice(0, 4));
+    return pool.filter((i) => `${i.name} ${i.meta}`.toLowerCase().includes(q)).slice(0, 8);
+  }, [query, selected]);
+
+  const slotAvailable = (w: string) => date !== now.date || windowStart(w) > now.minutes + 90;
+
+  /* ---------- Validation per step ---------- */
+
+  const validate = (s: number) => {
+    const e: Record<string, string> = {};
+    if (s === 0) {
+      if (mode === "items" && selected.length === 0) e.items = "Add at least one test or package, or choose another option below.";
+      if (mode === "prescription" && !file) e.file = fileError || "Add a photo or PDF of the prescription.";
+    }
+    if (s === 1) {
+      if (!/^\d{6}$/.test(address.pincode)) e.pincode = "Enter your 6-digit pincode.";
+      else if (!area) e.pincode = "We don't collect at this pincode yet.";
+      if (!address.house.trim()) e.house = "Enter the flat or house number.";
+      if (!address.building.trim()) e.building = "Enter the building or society name.";
+      if (!address.locality.trim()) e.locality = "Enter the street, sector or area.";
+    }
+    if (s === 2) {
+      if (!patient.name.trim()) e.name = "Enter the patient's full name.";
+      const age = Number(patient.age);
+      if (!patient.age || !Number.isFinite(age) || age < 0 || age > 120) e.age = "Enter the age in years.";
+      if (!patient.sex) e.sex = "Choose one. Normal ranges differ by sex.";
+      if (!isValidIndianMobile(patient.mobile)) e.mobile = "Enter a 10-digit Indian mobile number.";
+      if (patient.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim())) e.email = "Check the email address, or leave it blank.";
+    }
+    if (s === 3) {
+      if (!date) e.date = "Choose a date.";
+      if (!slot) e.slot = "Choose a time window.";
+      else if (!slotAvailable(slot)) e.slot = "That window has passed. Choose a later one.";
+    }
+    if (s === 4 && !consent) e.consent = "Please tick this box so the lab can contact you about this booking.";
+    setErrors(e);
+    const first = Object.keys(e)[0];
+    if (first) document.getElementById(`bk-${first}`)?.focus();
+    return !first;
+  };
+
+  const next = () => {
+    if (!validate(step)) return;
+    setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const back = () => {
+    setErrors({});
+    setStep((s) => Math.max(s - 1, 0));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  /* ---------- Submit ---------- */
+
+  const whatLabel =
+    mode === "items" ? items.map((i) => i.name).join(", ") : mode === "prescription" ? "As per attached prescription" : "Not sure yet. Please call to advise";
+
+  const submit = async () => {
+    if (!validate(4)) return;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const { supabase } = await import("@/lib/supabase/client");
+      const mobile = normalizeIndianMobile(patient.mobile);
+      let prescriptionFilePath: string | null = null;
+      if (mode === "prescription" && file) {
+        const ext = file.name.split(".").pop() ?? "bin";
+        const { data, error } = await supabase.storage
+          .from("home-collection-prescriptions")
+          .upload(uploadName(mobile, ext), file, { contentType: file.type, upsert: false });
+        if (error) throw error;
+        prescriptionFilePath = data.path;
+      }
+      const fullAddress = [address.house, address.building, address.locality, address.landmark ? `Landmark: ${address.landmark}` : "", `${area} ${address.pincode}`]
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .join(", ");
+      const noteLines = [
+        `Patient: ${patient.age} y, ${patient.sex}.`,
+        fastingItems.length ? `Fasting needed for: ${fastingItems.map((i) => i.name).join(", ")}.` : "",
+        notes.trim() ? `Patient's note: ${notes.trim()}` : "",
+        "Booked through the website booking flow.",
+      ].filter(Boolean);
+
+      const { error: insertError } = await supabase.from("home_collection_requests").insert({
+        full_name: patient.name.trim(),
+        mobile,
+        email: patient.email.trim().toLowerCase() || null,
+        area_location: `${address.locality.trim()}, ${area} (${address.pincode})`,
+        full_address: fullAddress,
+        preferred_date: date,
+        preferred_time_slot: slot,
+        test_package_required: whatLabel,
+        fasting_preference: fastingItems.length ? `Fasting required (${fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")})` : null,
+        notes: noteLines.join("\n"),
+        prescription_file_path: prescriptionFilePath,
+      });
+      if (insertError) {
+        console.error("[Booking] insert failed:", insertError.code, insertError.message);
+        if (prescriptionFilePath) await supabase.storage.from("home-collection-prescriptions").remove([prescriptionFilePath]);
+        throw insertError;
+      }
+      setDone(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      setSubmitError(`We couldn't send your booking. Please try again, or call ${siteConfig.displayPhone}.`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const dayLabel = days.find((d) => d.value === date);
+
+  /* ---------- Done ---------- */
+
+  if (done) {
+    const waText = `Hello Nova Diagnostics, I just booked a home collection for ${patient.name.trim()} on ${dayLabel?.weekday} ${dayLabel?.day}, ${slot}.`;
+    return (
+      <Shell>
+        <div role="status" className="mx-auto flex max-w-xl flex-col items-center rounded-2xl border border-success-line bg-surface p-8 text-center shadow-sm sm:p-10">
+          <span className="grid size-14 place-items-center rounded-full bg-success-soft text-success">
+            <CheckCircle2 className="size-7" aria-hidden="true" />
+          </span>
+          <h1 className="mt-5 font-display text-display-md font-medium text-fg">Booking request received</h1>
+          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
+            We&apos;ll call or WhatsApp {patient.mobile ? <b className="text-fg">{normalizeIndianMobile(patient.mobile)}</b> : "you"} to confirm the slot, price and preparation.
+          </p>
+          <dl className="mt-6 w-full divide-y divide-line rounded-lg border border-line text-left text-sm">
+            <Row label="For">{patient.name.trim()}</Row>
+            <Row label="When">
+              {dayLabel?.weekday} {dayLabel?.day}, {slot}
+            </Row>
+            <Row label="Where">{area}</Row>
+            <Row label="Tests">{whatLabel}</Row>
+          </dl>
+          {fastingItems.length ? (
+            <Alert tone="warning" className="mt-4 w-full text-left">
+              Remember to fast for 10 to 12 hours before the collection. Water is fine.
+            </Alert>
+          ) : null}
+          <div className="mt-6 flex w-full flex-col gap-3 sm:flex-row">
+            <Button href={getWhatsappUrl(waText)} variant="secondary" block icon={<MessageCircle />}>
+              Message us on WhatsApp
+            </Button>
+            <Button href="/" block>
+              Back to home
+            </Button>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  /* ---------- Steps ---------- */
+
+  return (
+    <Shell>
+      <ol className="flex flex-wrap items-center gap-2" aria-label="Booking steps">
+        {STEPS.map((label, i) => (
+          <li key={label} className="flex items-center gap-2">
+            <span
+              aria-current={i === step ? "step" : undefined}
+              className={cn(
+                "inline-flex items-center gap-2 text-sm",
+                i === step ? "font-semibold text-fg" : i < step ? "text-fg-muted" : "text-fg-subtle",
+              )}
+            >
+              <span
+                className={cn(
+                  "grid size-6 place-items-center rounded-full text-xs font-semibold",
+                  i < step ? "bg-success text-fg-inverse" : i === step ? "bg-primary text-fg-inverse" : "bg-surface-sunken text-fg-muted",
+                )}
+              >
+                {i < step ? <Check className="size-3.5" aria-hidden="true" /> : i + 1}
+              </span>
+              <span className={cn(i !== step && "hidden sm:inline")}>{label}</span>
+            </span>
+            {i < STEPS.length - 1 ? <span className="h-px w-5 bg-line-strong" aria-hidden="true" /> : null}
+          </li>
+        ))}
+      </ol>
+
+      <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_20rem]">
+        <div className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-xs sm:p-8">
+          {step === 0 ? (
+            <StepTitle title="What would you like to test?" text="Add tests or packages, send your prescription, or let us advise you." />
+          ) : step === 1 ? (
+            <StepTitle title="Where should we collect?" text="Home collection in Vashi and nearby areas." />
+          ) : step === 2 ? (
+            <StepTitle title="Who is the test for?" text="Age and sex are needed to read results against the right normal ranges." />
+          ) : step === 3 ? (
+            <StepTitle title="Pick a date and time" text="Choose a window. We confirm the exact time by call or WhatsApp." />
+          ) : (
+            <StepTitle title="Review your booking" text="Check the details, then send your booking request." />
+          )}
+
+          <div className="mt-6 flex flex-col gap-6">
+            {step === 0 ? (
+              <>
+                <div role="radiogroup" aria-label="How would you like to book" className="grid gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      ["items", "Choose tests", "Search the catalogue"],
+                      ["prescription", "I have a prescription", "Upload a photo or PDF"],
+                      ["unsure", "Not sure", "We'll call and advise"],
+                    ] as const
+                  ).map(([value, title, text]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={mode === value}
+                      onClick={() => {
+                        setMode(value);
+                        setErrors({});
+                      }}
+                      className={cn(
+                        "rounded-xl border p-4 text-left transition-colors",
+                        mode === value ? "border-primary bg-surface shadow-[0_0_0_1px_var(--color-primary)]" : "border-line-strong bg-canvas hover:border-ink-300",
+                      )}
+                    >
+                      <span className="block font-semibold text-fg">{title}</span>
+                      <span className="block text-sm text-fg-subtle">{text}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {mode === "items" ? (
+                  <div className="flex flex-col gap-4">
+                    {items.length ? (
+                      <ul className="flex flex-col divide-y divide-line rounded-xl border border-line" aria-label="Selected">
+                        {items.map((i) => (
+                          <li key={i.slug} className="flex items-center justify-between gap-4 px-4 py-3">
+                            <span className="min-w-0">
+                              <span className="block font-medium text-fg">{i.name}</span>
+                              <span className="block text-sm text-fg-subtle">
+                                {i.kind === "package" ? "Package" : "Test"} · {fastingLabel(i.fasting)}
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-3">
+                              {hasPrice(i.price) ? <span className="tabular font-semibold text-fg">{i.price}</span> : null}
+                              <button
+                                type="button"
+                                onClick={() => setSelected((s) => s.filter((x) => x !== i.slug))}
+                                aria-label={`Remove ${i.name}`}
+                                className="grid size-9 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg"
+                              >
+                                <X className="size-4" />
+                              </button>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <div className="relative">
+                      <label htmlFor="bk-items" className="sr-only">
+                        Search tests and packages
+                      </label>
+                      <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+                      <input
+                        id="bk-items"
+                        type="search"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search to add, e.g. thyroid, CBC, vitamin D"
+                        aria-invalid={errors.items ? true : undefined}
+                        aria-describedby={errors.items ? "bk-items-error" : undefined}
+                        className="min-h-12 w-full rounded-lg border border-line-input bg-surface pl-11 pr-3 text-[0.9375rem] text-fg outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
+                      />
+                    </div>
+                    {errors.items ? (
+                      <p id="bk-items-error" className="text-sm font-medium text-danger">
+                        {errors.items}
+                      </p>
+                    ) : null}
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-fg-subtle">{query.trim() ? "Matches" : "Most booked"}</p>
+                      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {results.map((i) => (
+                          <li key={i.slug}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelected((s) => [...s, i.slug]);
+                                setErrors((e) => ({ ...e, items: "" }));
+                              }}
+                              className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-4 py-3 text-left transition-colors hover:border-line-strong hover:bg-surface"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate font-medium text-fg">{i.name}</span>
+                                <span className="block truncate text-sm text-fg-subtle">{i.meta}</span>
+                              </span>
+                              <span className="shrink-0 text-sm font-semibold text-accent">Add</span>
+                            </button>
+                          </li>
+                        ))}
+                        {results.length === 0 ? <li className="text-sm text-fg-muted">No match. Try another name, or upload your prescription instead.</li> : null}
+                      </ul>
+                    </div>
+                  </div>
+                ) : mode === "prescription" ? (
+                  <Field id="bk-file" label="Prescription" required error={errors.file}>
+                    <FileDrop
+                      id="bk-file"
+                      file={file}
+                      onChange={(f) => {
+                        setFile(f);
+                        setErrors((e) => ({ ...e, file: "" }));
+                      }}
+                      error={errors.file}
+                      onError={(m) => {
+                        setFileError(m);
+                        setErrors((e) => ({ ...e, file: m }));
+                      }}
+                      maxBytes={5 * 1024 * 1024}
+                    />
+                  </Field>
+                ) : (
+                  <Alert tone="info">No problem. Carry on with your address and time, and the lab team will call to suggest the right tests and confirm the price.</Alert>
+                )}
+              </>
+            ) : null}
+
+            {step === 1 ? (
+              <>
+                <div className="grid gap-5 sm:grid-cols-[12rem_1fr] sm:items-start">
+                  <Field id="bk-pincode" label="Pincode" required error={errors.pincode}>
+                    <Input
+                      id="bk-pincode"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={address.pincode}
+                      onChange={(e) => {
+                        setAddress((a) => ({ ...a, pincode: e.target.value.replace(/\D/g, "") }));
+                        setErrors((x) => ({ ...x, pincode: "" }));
+                      }}
+                      aria-invalid={errors.pincode ? true : undefined}
+                      aria-describedby={describedBy("bk-pincode", { error: errors.pincode })}
+                      className="tabular"
+                    />
+                  </Field>
+                  <div className="sm:pt-8">
+                    {/^\d{6}$/.test(address.pincode) ? (
+                      area ? (
+                        <p className="flex items-center gap-2 text-sm text-success">
+                          <CheckCircle2 className="size-4" aria-hidden="true" /> We collect in {area}.
+                        </p>
+                      ) : (
+                        <p className="text-sm text-fg-muted">
+                          Not in our regular area yet. You can{" "}
+                          <a href={getWhatsappUrl(`Hello Nova Diagnostics, do you collect at pincode ${address.pincode}?`)} className="font-semibold text-accent hover:underline">
+                            ask on WhatsApp
+                          </a>{" "}
+                          or visit the lab in Sector 14, Vashi.
+                        </p>
+                      )
+                    ) : null}
+                  </div>
+                </div>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField clear={clear} id="house" label="Flat or house no." value={address.house} error={errors.house} onChange={(v) => setAddress((a) => ({ ...a, house: v }))} autoComplete="address-line1" />
+                  <TextField clear={clear} id="building" label="Building or society" value={address.building} error={errors.building} onChange={(v) => setAddress((a) => ({ ...a, building: v }))} />
+                  <TextField clear={clear} id="locality" label="Street, sector or area" value={address.locality} error={errors.locality} onChange={(v) => setAddress((a) => ({ ...a, locality: v }))} autoComplete="address-line2" />
+                  <TextField clear={clear} id="landmark" label="Landmark" optional value={address.landmark} onChange={(v) => setAddress((a) => ({ ...a, landmark: v }))} />
+                </div>
+              </>
+            ) : null}
+
+            {step === 2 ? (
+              <>
+                <TextField clear={clear} id="name" label="Patient's full name" value={patient.name} error={errors.name} onChange={(v) => setPatient((p) => ({ ...p, name: v }))} autoComplete="name" />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField clear={clear} id="age" label="Age (years)" inputMode="numeric" value={patient.age} error={errors.age} onChange={(v) => setPatient((p) => ({ ...p, age: v.replace(/\D/g, "").slice(0, 3) }))} />
+                  <Field id="bk-sex" label="Sex" required error={errors.sex}>
+                    <Select
+                      id="bk-sex"
+                      value={patient.sex}
+                      onChange={(e) => {
+                        setPatient((p) => ({ ...p, sex: e.target.value }));
+                        setErrors((x) => ({ ...x, sex: "" }));
+                      }}
+                      aria-invalid={errors.sex ? true : undefined}
+                      aria-describedby={describedBy("bk-sex", { error: errors.sex })}
+                    >
+                      <option value="" disabled>
+                        Choose
+                      </option>
+                      <option>Female</option>
+                      <option>Male</option>
+                      <option>Other</option>
+                    </Select>
+                  </Field>
+                  <TextField clear={clear} id="mobile" label="Mobile number" inputMode="tel" placeholder="98765 43210" value={patient.mobile} error={errors.mobile} onChange={(v) => setPatient((p) => ({ ...p, mobile: v }))} autoComplete="tel-national" />
+                  <TextField clear={clear} id="email" label="Email" optional type="email" value={patient.email} error={errors.email} hint="For your confirmation and report." onChange={(v) => setPatient((p) => ({ ...p, email: v }))} autoComplete="email" />
+                </div>
+              </>
+            ) : null}
+
+            {step === 3 ? (
+              <>
+                <div>
+                  <p id="bk-date-label" className="text-sm font-medium text-fg">
+                    Date <span className="text-danger" aria-hidden="true">*</span>
+                  </p>
+                  <div role="radiogroup" aria-labelledby="bk-date-label" id="bk-date" tabIndex={-1} className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
+                    {days.map((d) => (
+                      <button
+                        key={d.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={date === d.value}
+                        aria-label={`${d.value === now.date ? "Today" : d.weekday} ${d.day}`}
+                        onClick={() => {
+                          setDate(d.value);
+                          setErrors((x) => ({ ...x, date: "" }));
+                          if (slot && d.value === now.date && windowStart(slot) <= now.minutes + 90) setSlot("");
+                        }}
+                        className={cn(
+                          "rounded-lg border px-2 py-2.5 text-center transition-colors",
+                          date === d.value ? "border-primary bg-surface shadow-[0_0_0_1px_var(--color-primary)]" : "border-line-strong bg-canvas hover:border-ink-300",
+                        )}
+                      >
+                        <span className="block text-xs text-fg-subtle">{d.value === now.date ? "Today" : d.weekday}</span>
+                        <span className="block font-semibold text-fg">{d.day}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {errors.date ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.date}</p> : null}
+                </div>
+                <div>
+                  <p id="bk-slot-label" className="text-sm font-medium text-fg">
+                    Time window <span className="text-danger" aria-hidden="true">*</span>
+                  </p>
+                  <div role="radiogroup" aria-labelledby="bk-slot-label" id="bk-slot" tabIndex={-1} className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {collectionWindows.map((w) => {
+                      const ok = !date || slotAvailable(w);
+                      return (
+                        <button
+                          key={w}
+                          type="button"
+                          role="radio"
+                          aria-checked={slot === w}
+                          disabled={!ok}
+                          onClick={() => {
+                            setSlot(w);
+                            setErrors((x) => ({ ...x, slot: "" }));
+                          }}
+                          className={cn(
+                            "rounded-lg border px-3 py-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                            slot === w ? "border-primary bg-surface font-semibold text-fg shadow-[0_0_0_1px_var(--color-primary)]" : "border-line-strong bg-canvas text-fg hover:border-ink-300",
+                          )}
+                        >
+                          {w}
+                          {!ok ? <span className="block text-xs text-fg-subtle">Not available today</span> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {errors.slot ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.slot}</p> : null}
+                </div>
+                {fastingItems.length ? (
+                  <Alert tone="warning" title="Fasting needed">
+                    {fastingItems.map((i) => i.name).join(", ")} {fastingItems.length === 1 ? "needs" : "need"} fasting ({fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")}). Water is fine. A morning window is easiest.
+                  </Alert>
+                ) : null}
+              </>
+            ) : null}
+
+            {step === 4 ? (
+              <>
+                <dl className="divide-y divide-line rounded-xl border border-line text-sm">
+                  <Row label="Tests" action={() => setStep(0)}>
+                    {whatLabel}
+                  </Row>
+                  <Row label="Address" action={() => setStep(1)}>
+                    {[address.house, address.building, address.locality, address.landmark && `near ${address.landmark}`, `${area} ${address.pincode}`].filter(Boolean).join(", ")}
+                  </Row>
+                  <Row label="Patient" action={() => setStep(2)}>
+                    {patient.name}, {patient.age} y, {patient.sex} · {normalizeIndianMobile(patient.mobile)}
+                    {patient.email ? ` · ${patient.email}` : ""}
+                  </Row>
+                  <Row label="When" action={() => setStep(3)}>
+                    {dayLabel?.weekday} {dayLabel?.day}, {slot}
+                  </Row>
+                  <Row label="Payment">Pay at collection{allPriced ? "" : ". The lab confirms the price when it calls."}</Row>
+                </dl>
+                <Field id="bk-notes" label="Anything we should know?" optional>
+                  <Textarea id="bk-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Building access, preferred language, elderly patient, etc." />
+                </Field>
+                <div>
+                  <Checkbox
+                    id="bk-consent"
+                    checked={consent}
+                    onChange={(e) => {
+                      setConsent(e.target.checked);
+                      setErrors((x) => ({ ...x, consent: "" }));
+                    }}
+                    aria-invalid={errors.consent ? true : undefined}
+                    aria-describedby={errors.consent ? "bk-consent-error" : undefined}
+                    label="Nova Diagnostics may contact me to confirm this booking."
+                    description="Your details are used only for this booking and your report."
+                  />
+                  {errors.consent ? (
+                    <p id="bk-consent-error" className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
+                      {errors.consent}
+                    </p>
+                  ) : null}
+                </div>
+                {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+              </>
+            ) : null}
+          </div>
+
+          <div className="mt-8 flex flex-col-reverse gap-3 border-t border-line pt-6 sm:flex-row sm:justify-between">
+            {step > 0 ? (
+              <Button variant="ghost" icon={<ArrowLeft />} onClick={back}>
+                Back
+              </Button>
+            ) : (
+              <span />
+            )}
+            {step < STEPS.length - 1 ? (
+              <Button size="lg" trailingIcon={<ArrowRight />} onClick={next}>
+                Continue
+              </Button>
+            ) : (
+              <Button size="lg" icon={<CalendarCheck />} loading={submitting} onClick={() => void submit()}>
+                {submitting ? "Sending…" : "Send booking request"}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
+          <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+            <h2 className="text-sm font-semibold text-fg">Your booking</h2>
+            <dl className="mt-3 flex flex-col gap-3 text-sm">
+              <div>
+                <dt className="text-fg-subtle">Tests</dt>
+                <dd className="text-fg">{mode === "items" ? (items.length ? items.map((i) => i.name).join(", ") : "None added yet") : whatLabel}</dd>
+              </div>
+              {area ? (
+                <div>
+                  <dt className="text-fg-subtle">Area</dt>
+                  <dd className="text-fg">
+                    {area} {address.pincode}
+                  </dd>
+                </div>
+              ) : null}
+              {dayLabel && slot ? (
+                <div>
+                  <dt className="text-fg-subtle">When</dt>
+                  <dd className="text-fg">
+                    {dayLabel.weekday} {dayLabel.day}, {slot}
+                  </dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="text-fg-subtle">Home collection</dt>
+                <dd className="text-fg">Pay at collection</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="rounded-2xl border border-line bg-canvas p-5 text-sm">
+            <p className="font-semibold text-fg">Prefer to talk?</p>
+            <p className="mt-1 text-fg-muted">Book in a minute on WhatsApp or by phone.</p>
+            <div className="mt-3 flex flex-col gap-2">
+              <Button href={getWhatsappUrl()} variant="secondary" size="sm" icon={<MessageCircle />}>
+                WhatsApp
+              </Button>
+              <Button href={getCallUrl()} variant="secondary" size="sm" icon={<Phone />}>
+                {siteConfig.displayPhone}
+              </Button>
+              <Link href="/upload-prescription/" className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
+                <FileUp className="size-4" aria-hidden="true" /> Just send a prescription
+              </Link>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </Shell>
+  );
+}
+
+/* ---------- Small pieces ---------- */
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="bg-canvas">
+      <div className="mx-auto w-full max-w-[1100px] px-4 pb-20 pt-8 sm:px-6 md:pt-12 lg:px-8">{children}</div>
+    </div>
+  );
+}
+
+function StepTitle({ title, text }: { title: string; text: string }) {
+  return (
+    <div>
+      <h1 className="font-display text-display-md font-medium text-fg">{title}</h1>
+      <p className="mt-1.5 text-[0.9375rem] text-fg-muted">{text}</p>
+    </div>
+  );
+}
+
+function Row({ label, children, action }: { label: string; children: ReactNode; action?: () => void }) {
+  return (
+    <div className="grid grid-cols-[6rem_1fr_auto] items-start gap-3 px-4 py-3">
+      <dt className="text-fg-subtle">{label}</dt>
+      <dd className="min-w-0 break-words text-fg">{children}</dd>
+      {action ? (
+        <button type="button" onClick={action} aria-label={`Edit ${label.toLowerCase()}`} className="text-sm font-semibold text-accent hover:underline">
+          Edit
+        </button>
+      ) : (
+        <span />
+      )}
+    </div>
+  );
+}
+
+function TextField({
+  clear,
+  id,
+  label,
+  value,
+  onChange,
+  error,
+  optional,
+  hint,
+  type = "text",
+  inputMode,
+  placeholder,
+  autoComplete,
+}: {
+  clear: (key: string) => void;
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  optional?: boolean;
+  hint?: string;
+  type?: string;
+  inputMode?: "text" | "numeric" | "tel" | "email";
+  placeholder?: string;
+  autoComplete?: string;
+}) {
+  const fid = `bk-${id}`;
+  return (
+    <Field id={fid} label={label} required={!optional} optional={optional} hint={hint} error={error}>
+      <Input
+        id={fid}
+        type={type}
+        inputMode={inputMode}
+        value={value}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        onChange={(e) => {
+          onChange(e.target.value);
+          clear(id);
+        }}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(fid, { hint, error })}
+      />
+    </Field>
+  );
+}

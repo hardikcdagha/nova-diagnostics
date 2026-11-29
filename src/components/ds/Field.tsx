@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const control =
@@ -65,15 +65,16 @@ export function Field({
   );
 }
 
-export function Input({ className, ...rest }: ComponentPropsWithoutRef<"input">) {
+/* React 19 passes ref as a normal prop, so these accept one for focus management. */
+export function Input({ className, ...rest }: ComponentProps<"input">) {
   return <input className={cn(control, "min-h-11 py-2.5", className)} {...rest} />;
 }
 
-export function Textarea({ className, rows = 4, ...rest }: ComponentPropsWithoutRef<"textarea">) {
+export function Textarea({ className, rows = 4, ...rest }: ComponentProps<"textarea">) {
   return <textarea rows={rows} className={cn(control, "min-h-24 resize-y py-2.5 leading-6", className)} {...rest} />;
 }
 
-export function Select({ className, children, ...rest }: ComponentPropsWithoutRef<"select">) {
+export function Select({ className, children, ...rest }: ComponentProps<"select">) {
   return (
     <div className="relative">
       <select className={cn(control, "min-h-11 appearance-none py-2.5 pr-10", className)} {...rest}>

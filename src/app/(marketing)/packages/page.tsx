@@ -26,7 +26,7 @@ export default function PackagesPage() {
         description="Routine, diabetes, thyroid, senior citizen and women's wellness checkups. Call or WhatsApp the lab for current prices and preparation."
         actions={
           <>
-            <Button href="/contact/?test=Health%20package#book">Ask about a package</Button>
+            <Button href="/book/">Book a package</Button>
             <Button
               href={getWhatsappUrl("Hello Nova Diagnostics, I would like to know about health packages.")}
               variant="secondary"

@@ -133,7 +133,7 @@ export function Header() {
           >
             {reportsLabel}
           </Button>
-          <Button href="/contact" size="sm">
+          <Button href="/book/" size="sm">
             Book a test
           </Button>
         </div>
@@ -182,7 +182,7 @@ export function Header() {
             </Link>
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              <Button href="/contact" size="lg" block>
+              <Button href="/book/" size="lg" block>
                 Book a test
               </Button>
               <Button href={getWhatsappUrl()} variant="secondary" size="lg" block icon={<MessageCircle />}>

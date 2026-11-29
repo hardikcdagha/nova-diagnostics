@@ -2,19 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
-  ClipboardList,
   FileText,
-  FileUp,
-  FlaskConical,
-  Home,
   Link2,
   MessageCircle,
   ShieldCheck,
   User,
 } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
-import { TestSearch } from "@/components/TestSearch";
-import { tests } from "@/data/tests";
+import { BrowseByConcern, MostBooked } from "@/components/home/BrowseAndPopular";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
@@ -69,37 +64,6 @@ const homeFaqs = [
   },
 ];
 
-const services = [
-  {
-    icon: FlaskConical,
-    title: "Blood Tests",
-    description: "Routine and specialised blood tests, with clear guidance on fasting and preparation.",
-    href: "/tests",
-    cta: "Browse tests",
-  },
-  {
-    icon: ClipboardList,
-    title: "Health Packages",
-    description: "Full-body checkups, diabetes, thyroid, senior citizen and wellness panels.",
-    href: "/packages",
-    cta: "View packages",
-  },
-  {
-    icon: Home,
-    title: "Home Collection",
-    description: "A collector from the lab visits your home in Vashi and nearby areas at a time that suits you.",
-    href: "/home-sample-collection",
-    cta: "Book a visit",
-  },
-  {
-    icon: FileUp,
-    title: "Upload Prescription",
-    description: "Send a photo of your doctor's prescription and we'll identify the tests and help you book.",
-    href: "/upload-prescription",
-    cta: "Upload now",
-  },
-];
-
 const homeSteps = [
   { title: "Choose a test or send your prescription", text: "Pick from the catalogue, or share a photo of your prescription and we'll identify the tests." },
   { title: "Pick a convenient slot", text: "The team confirms your time, address and any fasting instructions by phone or WhatsApp." },
@@ -142,51 +106,26 @@ export default function HomePage() {
 
       <HeroSection />
 
-      {/* Find a test */}
-      <Section tone="canvas" className="border-t border-line">
-        <Container>
-          <div className="grid gap-10 lg:grid-cols-[0.8fr_1.6fr] lg:items-start lg:gap-16">
-            <SectionHeader
-              eyebrow="Find a test"
-              title="Know what you need? Start here."
-              description="Search 20+ common tests to see sample type and preparation. Not sure which test? Upload your prescription and the team will tell you."
-            />
-            <TestSearch tests={tests} popular={siteConfig.popularTests} />
+      {/* Browse by concern */}
+      <Section tone="canvas" className="border-t border-line" spacing="md">
+        <Container className="flex flex-col gap-8">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Browse by concern</p>
+              <h2 className="mt-2 font-display text-display-md font-medium text-fg">What would you like to check?</h2>
+            </div>
+            <Link href="/tests/" className="text-sm font-semibold text-accent hover:underline">
+              All tests
+            </Link>
           </div>
+          <BrowseByConcern />
         </Container>
       </Section>
 
-      {/* Services */}
-      <Section tone="surface">
+      {/* Most booked */}
+      <Section tone="surface" spacing="md">
         <Container>
-          <SectionHeader
-            eyebrow="How we can help"
-            title="Testing that fits around your day"
-            description="Walk in to the lab, book a home visit, or send a prescription and let the team handle the rest."
-          />
-          <ul className="mt-12 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-            {services.map((s) => {
-              const Icon = s.icon;
-              return (
-                <li key={s.href} className="bg-surface">
-                  <Link
-                    href={s.href}
-                    className="group flex h-full flex-col p-6 transition-colors hover:bg-canvas sm:p-7"
-                  >
-                    <span className="grid size-11 place-items-center rounded-md bg-teal-50 text-accent">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <h3 className="mt-6 text-lg font-semibold text-fg">{s.title}</h3>
-                    <p className="mt-2 flex-1 text-[0.9375rem] leading-7 text-fg-muted">{s.description}</p>
-                    <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
-                      {s.cta}
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <MostBooked />
         </Container>
       </Section>
 

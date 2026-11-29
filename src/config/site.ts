@@ -97,3 +97,30 @@ export const bookingReasons = [
 export function hasValue(value: string | null | undefined): value is string {
   return Boolean(value && value.trim() && !value.trim().startsWith("["));
 }
+
+/**
+ * Home-collection service area by pincode. CONFIRM WITH THE OWNER before
+ * launch: which pincodes the lab covers and the area names shown to patients.
+ */
+export const servicePincodes: Record<string, string> = {
+  "400703": "Vashi",
+  "400705": "Sanpada, Turbhe, Juinagar",
+  "400706": "Nerul",
+  "400709": "Kopar Khairane",
+  "400701": "Ghansoli",
+};
+
+/**
+ * Collection time windows offered in the booking flow. CONFIRM WITH THE OWNER:
+ * the windows the collectors actually run and how many days ahead to offer.
+ */
+export const collectionWindows = [
+  "6:30 to 7:30 am",
+  "7:30 to 8:30 am",
+  "8:30 to 9:30 am",
+  "9:30 to 10:30 am",
+  "10:30 to 11:30 am",
+  "4:00 to 5:00 pm",
+  "5:00 to 6:00 pm",
+];
+export const bookingDaysAhead = 7;

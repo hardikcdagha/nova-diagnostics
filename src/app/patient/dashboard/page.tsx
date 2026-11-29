@@ -18,7 +18,6 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 import type { Report } from "@/lib/supabase/types";
 
@@ -28,9 +27,12 @@ type PatientReport = Pick<
   "id" | "report_number" | "patient_name" | "patient_mobile" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
 >;
 
-import { Download, ExternalLink, FileSearch, FileText, LogOut, Search } from "lucide-react";
+import { CalendarCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
+import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
+import { usePatientSession } from "@/components/patient/usePatientSession";
+import { loadLabHistory } from "@/lib/patientResults";
 import { formatDateOnly } from "@/lib/format";
 import { displayName } from "@/lib/names";
 
@@ -47,8 +49,7 @@ type DlState =
   | { phase: "error"; msg: string };
 
 export default function PatientDashboardPage() {
-  const router = useRouter();
-  const [user, setUser] = useState<{ email: string; name: string } | null>(null);
+  const { user } = usePatientSession();
   const [reports, setReports] = useState<PatientReport[]>([]);
   const [reportQuery, setReportQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -56,20 +57,20 @@ export default function PatientDashboardPage() {
   // Per-report download state keyed by report.id
   const [dlStates, setDlStates] = useState<Record<string, DlState>>({});
   const expiryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const email = user?.email ?? "";
+  // Reports made in Nova Lab can also be read on screen, with trends.
+  const [smart, setSmart] = useState<Record<string, { visitId: string; flagged: number; total: number }>>({});
+  useEffect(() => {
+    if (!email) return;
+    void loadLabHistory().then((visits) => {
+      if (!visits) return;
+      setSmart(Object.fromEntries(visits.map((v) => [v.report_number, { visitId: v.visit_id, flagged: v.results.filter((r) => r.flag).length, total: v.results.length }])));
+    });
+  }, [email]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!session) {
-        router.replace("/patient/login");
-        return;
-      }
-
-      const email = session.user.email ?? "";
-      const name =
-        session.user.user_metadata?.full_name ??
-        email.split("@")[0];
-      setUser({ email, name });
-
+    if (!email) return;
+    void (async () => {
       const { data, error } = await supabase
         .from("reports")
         .select("id, report_number, patient_name, patient_mobile, test_name, report_date, status, download_count, created_at")
@@ -80,12 +81,16 @@ export default function PatientDashboardPage() {
       setLoadFailed(Boolean(error));
       setReports(data ?? []);
       setLoading(false);
-    });
+    })();
+  }, [email]);
 
-    // Clear all expiry timers on unmount
+  // Clear all expiry timers on unmount
+  useEffect(() => {
     const timers = expiryTimers.current;
-    return () => { Object.values(timers).forEach(clearTimeout); };
-  }, [router]);
+    return () => {
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, []);
 
   const setDl = (id: string, state: DlState) =>
     setDlStates((prev) => ({ ...prev, [id]: state }));
@@ -133,43 +138,39 @@ export default function PatientDashboardPage() {
     }
   };
 
-  const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    router.replace("/patient/login");
-  };
-
-  const firstName = displayName(user?.name ?? "").split(" ")[0];
+  const firstName = user?.name ? displayName(user.name).split(" ")[0] : "";
+  const people = new Set(reports.map((r) => displayName(r.patient_name)));
   const q = reportQuery.trim().toLocaleLowerCase("en-IN");
   const filteredReports = reports.filter((r) =>
     [r.test_name, r.patient_name, r.report_number].some((v) => v.toLocaleLowerCase("en-IN").includes(q)),
   );
 
-  if (loading) {
-    return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-10" aria-busy="true" aria-label="Loading your reports">
-        <Skeleton className="h-9 w-56" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-        <Skeleton className="mt-6 h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
-      </div>
-    );
-  }
+  const busy = !user || loading;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:py-14">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-display-lg font-medium text-fg">{firstName && firstName !== "—" ? `Hello, ${firstName}` : "Your reports"}</h1>
-          <p className="mt-2 text-[0.9375rem] text-fg-muted">
-            Reports linked to <span className="font-medium text-fg">{user?.email}</span>
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" icon={<LogOut />} onClick={() => void handleSignOut()}>
-          Sign out
+    <AccountFrame
+      user={user}
+      title={firstName ? `Hello, ${firstName}` : "Your reports"}
+      description={
+        user ? (
+          <>
+            Reports linked to <span className="font-medium text-fg">{user.email}</span>
+          </>
+        ) : undefined
+      }
+      actions={
+        <Button href="/book/" variant="secondary" size="sm" icon={<CalendarCheck />} className="lg:hidden">
+          Book a test
         </Button>
-      </div>
-
-      {loadFailed ? (
+      }
+    >
+      {busy ? (
+        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading your reports">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      ) : loadFailed ? (
         <Alert
           tone="danger"
           title="We couldn't load your reports"
@@ -192,13 +193,29 @@ export default function PatientDashboardPage() {
                 <Button href="/reports" variant="secondary" icon={<FileSearch />}>
                   Find by report number
                 </Button>
-                <Button href="/contact/#book">Book a test</Button>
+                <Button href="/book/">Book a test</Button>
               </div>
             }
           />
         </Card>
       ) : (
         <section className="flex flex-col gap-4">
+          <dl className="grid grid-cols-3 divide-x divide-line rounded-lg border border-line bg-surface shadow-xs">
+            <div className="px-4 py-3">
+              <dt className="text-xs text-fg-subtle">Reports</dt>
+              <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{reports.length}</dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs text-fg-subtle">Latest</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-fg sm:text-base">
+                {formatDateOnly(reports[0].report_date, { day: "numeric", month: "short", year: "numeric" })}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs text-fg-subtle">People</dt>
+              <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{people.size}</dd>
+            </div>
+          </dl>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-sm font-semibold text-fg">
               {reports.length} report{reports.length === 1 ? "" : "s"}, newest first
@@ -242,6 +259,19 @@ export default function PatientDashboardPage() {
                           <span className="text-fg-subtle"> · {displayName(report.patient_name)}</span>
                         </p>
                         <p className="mt-0.5 font-mono text-xs text-fg-subtle">{report.report_number}</p>
+                        {smart[report.report_number] ? (
+                          <p className="mt-1.5 text-sm">
+                            <a href={`/patient/results/?visit=${smart[report.report_number].visitId}`} className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline">
+                              <LineChart className="size-4" aria-hidden="true" />
+                              View results on screen
+                            </a>
+                            <span className="ml-2 text-fg-subtle">
+                              {smart[report.report_number].flagged
+                                ? `${smart[report.report_number].flagged} of ${smart[report.report_number].total} outside normal`
+                                : "All within normal"}
+                            </span>
+                          </p>
+                        ) : null}
                         {dl.phase === "error" ? (
                           <p role="alert" className="mt-2 text-sm font-medium text-danger">
                             {dl.msg}
@@ -291,6 +321,6 @@ export default function PatientDashboardPage() {
       <p className="text-center text-xs leading-5 text-fg-subtle">
         Please discuss your results with your doctor. Reports are shown only for the email you signed in with.
       </p>
-    </div>
+    </AccountFrame>
   );
 }

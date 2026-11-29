@@ -1,0 +1,126 @@
+# Database migrations
+
+SQL files here are applied by hand to the production project (`ciljgpxxlbowiicopmdk`)
+by whoever holds Supabase CLI access. The website does not apply them.
+
+## 20261129120000_v10_phase1_accounts_bookings_catalogue.sql
+
+Additive only: new tables, new nullable columns, new policies. No existing row,
+column or policy is changed or removed. Safe to run more than once.
+
+| Adds | What for | Who can read | Who can write |
+| --- | --- | --- | --- |
+| `catalogue_items` | Tests and packages with owner-confirmed prices (`price_inr` stays empty until confirmed) | Everyone, active items only; staff see all | Staff |
+| `service_areas` | Pincodes served for home collection | Everyone, active only; staff see all | Staff |
+| `collection_windows` | Collection time windows, weekdays and capacity | Everyone, active only; staff see all | Staff |
+| `family_members` | People a patient books and keeps reports for | The account owner; staff | The account owner |
+| `home_collection_requests` + 7 columns | Link a booking to the patient's account and family member; pincode, age, sex, items, source | Existing staff rules unchanged; a signed-in patient sees only bookings made from their own account | Existing public insert unchanged |
+
+A trigger (`nova_guard_booking_link`) makes sure a booking can only ever be
+linked to the caller's own account and family members. Visitors who are not
+signed in always create unlinked bookings, whatever they send.
+
+### Apply
+
+```bash
+supabase link --project-ref ciljgpxxlbowiicopmdk
+supabase db push
+```
+
+Or paste the file into the SQL editor and run it once. It depends on the
+existing `public.is_staff_or_admin()` function and `public.home_collection_requests`
+table.
+
+### Verified locally (Postgres 16 in Docker, 29 Nov 2026)
+
+With stand-ins for `auth.uid()`, `auth.role()`, `is_staff_or_admin()` and an
+existing public insert policy:
+
+- Applies cleanly, and a second run changes nothing.
+- The existing booking row is untouched.
+- Visitors see active catalogue items only and cannot write to it.
+- A visitor's booking that claims someone's account is stored unlinked.
+- Bad pincodes are rejected.
+- Patient A sees only their own family members and bookings.
+- Patient B cannot see A's rows, add family to A, link a booking to A, or use A's family member ID.
+- Staff see everything.
+
+### After applying
+
+1. Tell the developer, so the booking flow starts saving pincode, age, sex and
+   items into the new columns (it holds back until then so inserts don't fail).
+2. Fill `service_areas` and `collection_windows` only with values the owner
+   has confirmed. The website's current list is in `src/config/site.ts` and is
+   marked unconfirmed.
+3. Fill `catalogue_items.price_inr` only with owner-confirmed prices.
+
+## Supabase Auth settings for the patient account (dashboard, not SQL)
+
+- **Sign-in code in the email.** Authentication, Email Templates, "Magic Link":
+  add `{{ .Token }}` to the template so the email shows a 6-digit code as well
+  as the link. The sign-in page already accepts the code.
+- **Password sign-in.** Authentication, Providers, Email: keep the provider on.
+  Patients can set an optional password from Profile and security.
+- **Secure password change.** If it is on, the profile page emails a code
+  before saving a new password. That works with either setting.
+- **Redirect URLs.** `https://novadiagnosticslab.com/**` is already allowed;
+  email-change confirmations return through `/auth/callback/`.
+
+## 20261129140000_nova_lab_core.sql (Nova Lab, the lab's own reporting system)
+
+Additive: new `lab_*` tables, functions and one view. Nothing existing changes.
+Apply after the phase 1 file. Depends on `is_staff_or_admin()`, `staff_users`,
+`patients`, `reports` and `home_collection_requests`.
+
+- **Test master:** parameters with normal ranges by sex and age (in days, so
+  newborn to adult), panels, billable tests made of panels and parameters,
+  price lists, referring doctors, collection centres.
+- **Daily work:** visits with daily lab numbers (`YYMMDD-001`), ordered tests,
+  one result row per parameter, result change history.
+- **Money:** bills (`BYYMM-0001`) with discount and on-account billing, and a
+  payments ledger (refunds are negative rows; nothing can be edited or deleted).
+- `lab_register_visit(jsonb)` saves visit, tests, result rows, bill and first
+  payment in one transaction, and links or creates the `patients` record.
+- Staff only on every table. Only staff with role `admin` in `staff_users`
+  (the pathologists) can verify results or change a verified result. Verified
+  results can't be deleted.
+
+Verified locally on Postgres 16 (29 Nov 2026): applies cleanly and re-runs
+safely; visitors and patients are blocked; numbering counts up; a technician
+can't verify, change or delete verified results, a pathologist can, and every
+change is in `lab_result_history`; payments are append-only; balances are
+correct; registration either saves fully or not at all (no lab number used).
+
+**Check before applying:** confirm which staff accounts should verify reports.
+Today that is every `staff_users` row with role `admin`.
+
+## 20261129150000_nova_lab_inventory_insights.sql (inventory and insights)
+
+Apply after the Nova Lab core file. Additive; staff only.
+
+- `lab_inventory_items` (pack size, QC allowance %, reorder level, delivery
+  days, count-usage-from date), `lab_inventory_rules` (which panel, parameter
+  or billable test uses the item), `lab_inventory_receipts` (packs, lot,
+  expiry, cost; opening stock too), `lab_inventory_adjustments` (wastage,
+  expiry, count corrections), `lab_inventory_orders`.
+- Views `lab_inventory_daily_usage` and `lab_inventory_stock`: usage is worked
+  out from results actually entered, so nobody records consumption by hand.
+- `lab_insights(from, to)`: patients, visits, tests, billed, collected, dues,
+  report time, per-day, top tests, doctors, payment modes, departments.
+
+Verified locally with 200 demo CBC visits: a 200-test packet with 10 packs
+received shows 9 left (8.98 after logging 5 wasted); a visit with no results
+entered is not counted; a 10% QC allowance turns 50 TSH runs into 55 units;
+insights totals match; outsiders see nothing.
+
+## 20261129160000_patient_smart_report.sql (smart report in the patient account)
+
+Apply after the Nova Lab core file. Adds one function, `patient_lab_history()`.
+The lab tables stay staff-only. The function returns, for the signed-in patient
+only, verified results from visits that are published and linked to a ready
+(not revoked) report whose `patient_email` matches their sign-in email, the same
+rule the Reports list uses. No billing, notes or staff ids are returned.
+
+Verified locally: a patient sees only their own results; revoked reports and
+blank values are hidden; email matching ignores case; no email returns nothing;
+patients still can't read the lab tables directly; visitors are refused.

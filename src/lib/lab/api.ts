@@ -1,0 +1,352 @@
+/**
+ * Nova Lab data access for the staff portal. Everything goes through the
+ * signed-in staff session; row security in the database allows staff only.
+ */
+import { staffSupabase as db } from "@/lib/supabase/staffClient";
+import type {
+  LabCentre,
+  LabDoctor,
+  LabInvoice,
+  LabPanel,
+  LabParameter,
+  LabPayment,
+  LabPriceList,
+  LabResult,
+  LabTest,
+  LabVisit,
+  LabVisitTest,
+  PaymentMode,
+} from "./types";
+
+export class LabError extends Error {}
+
+/** Turn a database error into a sentence staff can act on. */
+export function explain(error: { message?: string; code?: string } | null | undefined, fallback: string): string {
+  const m = error?.message ?? "";
+  if (/relation .* does not exist|schema cache|Could not find the (table|function)/i.test(m)) {
+    return "Nova Lab isn't set up in the database yet. Ask for the Nova Lab migration to be applied.";
+  }
+  if (/pathologist/i.test(m)) return m;
+  if (/cannot be (changed|deleted)|Add a refund/i.test(m)) return m;
+  if (/duplicate key/i.test(m)) return "That code is already used. Choose another.";
+  if (/violates foreign key/i.test(m)) return "This is still used elsewhere, so it can't be removed. Mark it inactive instead.";
+  if (/Staff only|row-level security/i.test(m)) return "Your account isn't allowed to do this.";
+  return fallback;
+}
+
+function must<T>(res: { data: T | null; error: { message?: string; code?: string } | null }, fallback: string): T {
+  if (res.error) {
+    console.error("[lab]", res.error.message);
+    throw new LabError(explain(res.error, fallback));
+  }
+  return res.data as T;
+}
+
+/* ---------- Master ---------- */
+
+export type Master = {
+  parameters: LabParameter[];
+  panels: LabPanel[];
+  tests: LabTest[];
+  doctors: LabDoctor[];
+  priceLists: LabPriceList[];
+  centres: LabCentre[];
+};
+
+export async function loadMaster(): Promise<Master> {
+  const [parameters, panels, tests, doctors, priceLists, centres] = await Promise.all([
+    db.from("lab_parameters").select("*, lab_reference_ranges(*)").order("sort_order").order("name"),
+    db.from("lab_panels").select("*, lab_panel_parameters(parameter_id, position, subheading)").order("sort_order").order("name"),
+    db.from("lab_tests").select("*, lab_test_components(id, panel_id, parameter_id, position), lab_test_prices(price_list_id, price_inr)").order("sort_order").order("name"),
+    db.from("lab_doctors").select("*").order("name"),
+    db.from("lab_price_lists").select("*").order("is_default", { ascending: false }).order("name"),
+    db.from("lab_centres").select("*").order("name"),
+  ]);
+  return {
+    parameters: must(parameters, "Couldn't load parameters."),
+    panels: must(panels, "Couldn't load panels."),
+    tests: must(tests, "Couldn't load tests."),
+    doctors: must(doctors, "Couldn't load doctors."),
+    priceLists: must(priceLists, "Couldn't load price lists."),
+    centres: must(centres, "Couldn't load centres."),
+  };
+}
+
+export async function saveParameter(p: Partial<LabParameter> & { code: string; name: string }, ranges: Array<Omit<import("./types").LabRange, "id" | "parameter_id">>) {
+  const { lab_reference_ranges: _ignored, ...row } = p;
+  void _ignored;
+  const saved = must(
+    await db.from("lab_parameters").upsert(row, { onConflict: "id" }).select("id").single(),
+    "Couldn't save the parameter.",
+  ) as { id: string };
+  must(await db.from("lab_reference_ranges").delete().eq("parameter_id", saved.id), "Couldn't update the normal ranges.");
+  if (ranges.length) {
+    must(
+      await db.from("lab_reference_ranges").insert(ranges.map((r) => ({ ...r, parameter_id: saved.id }))),
+      "Couldn't save the normal ranges.",
+    );
+  }
+  return saved.id;
+}
+
+export async function savePanel(p: Partial<LabPanel> & { code: string; name: string }, items: Array<{ parameter_id: string; subheading: string | null }>) {
+  const { lab_panel_parameters: _ignored, ...row } = p;
+  void _ignored;
+  const saved = must(await db.from("lab_panels").upsert(row, { onConflict: "id" }).select("id").single(), "Couldn't save the panel.") as { id: string };
+  must(await db.from("lab_panel_parameters").delete().eq("panel_id", saved.id), "Couldn't update the panel's parameters.");
+  if (items.length) {
+    must(
+      await db.from("lab_panel_parameters").insert(items.map((it, i) => ({ panel_id: saved.id, parameter_id: it.parameter_id, position: i + 1, subheading: it.subheading }))),
+      "Couldn't save the panel's parameters.",
+    );
+  }
+  return saved.id;
+}
+
+export async function saveTest(
+  t: Partial<LabTest> & { code: string; name: string },
+  components: Array<{ panel_id: string | null; parameter_id: string | null }>,
+  prices: Array<{ price_list_id: string; price_inr: number }>,
+) {
+  const { lab_test_components: _c, lab_test_prices: _p, ...row } = t;
+  void _c;
+  void _p;
+  const saved = must(await db.from("lab_tests").upsert(row, { onConflict: "id" }).select("id").single(), "Couldn't save the test.") as { id: string };
+  must(await db.from("lab_test_components").delete().eq("test_id", saved.id), "Couldn't update what the test includes.");
+  if (components.length) {
+    must(
+      await db.from("lab_test_components").insert(components.map((c, i) => ({ ...c, test_id: saved.id, position: i + 1 }))),
+      "Couldn't save what the test includes.",
+    );
+  }
+  must(await db.from("lab_test_prices").delete().eq("test_id", saved.id), "Couldn't update the price lists.");
+  if (prices.length) {
+    must(await db.from("lab_test_prices").insert(prices.map((p) => ({ ...p, test_id: saved.id }))), "Couldn't save the price lists.");
+  }
+  return saved.id;
+}
+
+export async function saveDoctor(d: Partial<LabDoctor> & { name: string }) {
+  return (must(await db.from("lab_doctors").upsert(d, { onConflict: "id" }).select("*").single(), "Couldn't save the doctor.") as LabDoctor);
+}
+
+export async function savePriceList(p: Partial<LabPriceList> & { name: string }) {
+  return must(await db.from("lab_price_lists").upsert(p, { onConflict: "id" }).select("*").single(), "Couldn't save the price list.") as LabPriceList;
+}
+
+export async function saveCentre(c: Partial<LabCentre> & { name: string }) {
+  return must(await db.from("lab_centres").upsert(c, { onConflict: "id" }).select("*").single(), "Couldn't save the centre.") as LabCentre;
+}
+
+/* ---------- Registration ---------- */
+
+export type RegisterInput = {
+  patient_id?: string | null;
+  patient_name: string;
+  age_years?: number | null;
+  age_months?: number | null;
+  age_days?: number | null;
+  sex: string;
+  mobile?: string | null;
+  email?: string | null;
+  address?: string | null;
+  doctor_id?: string | null;
+  doctor_name?: string | null;
+  centre_id?: string | null;
+  sample_source: "lab" | "home" | "outside";
+  home_collection_id?: string | null;
+  priority: "routine" | "urgent";
+  clinical_notes?: string | null;
+  collected: boolean;
+  price_list_id?: string | null;
+  tests: Array<{ test_id: string; price_inr: number }>;
+  discount_inr: number;
+  discount_note?: string | null;
+  bill_to: "patient" | "account";
+  account_name?: string | null;
+  payment?: { amount_inr: number; mode: PaymentMode; reference?: string | null } | null;
+};
+
+export async function registerVisit(input: RegisterInput) {
+  return must(await db.rpc("lab_register_visit", { p: input }), "Couldn't save the registration. Nothing was saved, so you can try again.") as {
+    visit_id: string;
+    lab_no: string;
+    bill_no: string;
+  };
+}
+
+/* ---------- Worklist ---------- */
+
+export type WorklistRow = LabVisit & {
+  lab_visit_tests: Array<Pick<LabVisitTest, "test_name" | "status">>;
+  lab_results: Array<Pick<LabResult, "status">>;
+  lab_invoices: Array<Pick<LabInvoice, "id" | "total_inr">> | Pick<LabInvoice, "id" | "total_inr"> | null;
+};
+
+export async function loadWorklist(opts: { from: string; to: string; search?: string }) {
+  let q = db
+    .from("lab_visits")
+    .select("*, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  const s = opts.search?.replace(/[,()"\\%*:]/g, " ").trim();
+  if (s) {
+    q = q.or(`lab_no.ilike.%${s}%,patient_name.ilike.%${s}%,mobile.ilike.%${s}%`);
+  } else {
+    q = q.gte("visit_date", opts.from).lte("visit_date", opts.to);
+  }
+  const rows = must(await q, "Couldn't load the worklist.") as WorklistRow[];
+  const invoiceIds = rows.flatMap((r) => (Array.isArray(r.lab_invoices) ? r.lab_invoices : r.lab_invoices ? [r.lab_invoices] : [])).map((i) => i.id);
+  let balances: Record<string, number> = {};
+  if (invoiceIds.length) {
+    const b = must(await db.from("lab_invoice_balances").select("invoice_id, balance_inr").in("invoice_id", invoiceIds), "Couldn't load balances.") as Array<{
+      invoice_id: string;
+      balance_inr: number;
+    }>;
+    balances = Object.fromEntries(b.map((x) => [x.invoice_id, Number(x.balance_inr)]));
+  }
+  return { rows, balances };
+}
+
+/* ---------- Visit ---------- */
+
+export type VisitBundle = {
+  visit: LabVisit;
+  tests: LabVisitTest[];
+  results: LabResult[];
+  parameters: Record<string, LabParameter>;
+  panels: Record<string, LabPanel>;
+  invoice: LabInvoice | null;
+  payments: LabPayment[];
+  balance: number;
+};
+
+export async function loadVisit(id: string): Promise<VisitBundle> {
+  const visit = must(await db.from("lab_visits").select("*").eq("id", id).maybeSingle(), "Couldn't load this visit.") as LabVisit | null;
+  if (!visit) throw new LabError("This visit wasn't found. It may have been removed.");
+  const [tests, results, invoice] = await Promise.all([
+    db.from("lab_visit_tests").select("*").eq("visit_id", id).order("position"),
+    db.from("lab_results").select("*").eq("visit_id", id).order("position"),
+    db.from("lab_invoices").select("*").eq("visit_id", id).maybeSingle(),
+  ]);
+  const resultRows = must(results, "Couldn't load results.") as LabResult[];
+  const paramIds = [...new Set(resultRows.map((r) => r.parameter_id))];
+  const panelIds = [...new Set(resultRows.map((r) => r.panel_id).filter(Boolean))] as string[];
+  const [params, panels] = await Promise.all([
+    paramIds.length ? db.from("lab_parameters").select("*, lab_reference_ranges(*)").in("id", paramIds) : Promise.resolve({ data: [], error: null }),
+    panelIds.length ? db.from("lab_panels").select("*, lab_panel_parameters(parameter_id, position, subheading)").in("id", panelIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  const inv = must(invoice, "Couldn't load the bill.") as LabInvoice | null;
+  let payments: LabPayment[] = [];
+  let balance = 0;
+  if (inv) {
+    payments = must(await db.from("lab_payments").select("*").eq("invoice_id", inv.id).order("received_at"), "Couldn't load payments.") as LabPayment[];
+    balance = Number(inv.total_inr) - payments.reduce((s, p) => s + Number(p.amount_inr), 0);
+  }
+  return {
+    visit,
+    tests: must(tests, "Couldn't load tests.") as LabVisitTest[],
+    results: resultRows,
+    parameters: Object.fromEntries((must(params, "Couldn't load parameters.") as LabParameter[]).map((p) => [p.id, p])),
+    panels: Object.fromEntries((must(panels, "Couldn't load panels.") as LabPanel[]).map((p) => [p.id, p])),
+    invoice: inv,
+    payments,
+    balance,
+  };
+}
+
+export async function saveResults(rows: Array<Pick<LabResult, "id" | "value_text" | "value_num" | "unit" | "ref_low" | "ref_high" | "ref_text" | "flag" | "comment" | "status">>) {
+  for (const r of rows) {
+    const { id, ...rest } = r;
+    must(await db.from("lab_results").update(rest).eq("id", id), "Couldn't save a result. Your other changes may have been saved; reload to check.");
+  }
+}
+
+export async function setResultStatus(ids: string[], status: "entered" | "verified") {
+  if (!ids.length) return;
+  must(await db.from("lab_results").update({ status }).in("id", ids), status === "verified" ? "Couldn't verify the results." : "Couldn't update the results.");
+}
+
+export async function updateVisit(id: string, patch: Partial<LabVisit>) {
+  must(await db.from("lab_visits").update(patch).eq("id", id), "Couldn't update the visit.");
+}
+
+export async function addPayment(invoiceId: string, amount: number, mode: PaymentMode, reference: string | null) {
+  must(await db.from("lab_payments").insert({ invoice_id: invoiceId, amount_inr: amount, mode, reference }), "Couldn't record the payment.");
+}
+
+export async function updateInvoice(id: string, patch: Partial<Pick<LabInvoice, "discount_inr" | "discount_note" | "bill_to" | "account_name">>) {
+  must(await db.from("lab_invoices").update(patch).eq("id", id), "Couldn't update the bill.");
+}
+
+export async function isPathologist(): Promise<boolean> {
+  const res = await db.rpc("lab_is_pathologist");
+  return !res.error && res.data === true;
+}
+
+/* ---------- Publishing ---------- */
+
+function reportNumber() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const buf = new Uint8Array(6);
+  crypto.getRandomValues(buf);
+  return `NOVA-${new Date().getFullYear()}-${Array.from(buf, (b) => chars[b % chars.length]).join("")}`;
+}
+
+async function linkToken() {
+  const buf = new Uint8Array(40);
+  crypto.getRandomValues(buf);
+  const raw = btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  const hash = Array.from(new Uint8Array(hashBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { raw, hash };
+}
+
+/**
+ * Publish a finished report the same way the Upload report page does: PDF in
+ * the private "reports" bucket, a reports row with a secure link token, then
+ * the visit is marked published. Returns what the WhatsApp message needs.
+ */
+export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLabel: string) {
+  const { data: sessionData } = await db.auth.getSession();
+  const session = sessionData.session;
+  if (!session) throw new LabError("Your session has ended. Sign in again and retry.");
+  const v = bundle.visit;
+  if (!v.mobile) throw new LabError("Add the patient's mobile number before publishing, so the report link can be sent.");
+
+  const number = reportNumber();
+  const { raw, hash } = await linkToken();
+  const filePath = `${number}/${v.lab_no}.pdf`;
+  const blob = new Blob([pdf as BlobPart], { type: "application/pdf" });
+  const up = await db.storage.from("reports").upload(filePath, blob, { contentType: "application/pdf", upsert: false });
+  if (up.error) {
+    console.error("[lab] upload", up.error.message);
+    throw new LabError("The PDF couldn't be uploaded. Check your connection and try again.");
+  }
+  const inserted = await db
+    .from("reports")
+    .insert({
+      report_number: number,
+      patient_id: v.patient_id,
+      patient_name: v.patient_name,
+      patient_mobile: v.mobile,
+      patient_email: v.email,
+      test_name: testLabel,
+      report_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+      file_path: filePath,
+      token_hash: hash,
+      token: raw,
+      status: "ready",
+      uploaded_by: session.user.id,
+    })
+    .select("id")
+    .single();
+  if (inserted.error) {
+    await db.storage.from("reports").remove([filePath]);
+    console.error("[lab] report insert", inserted.error.message);
+    throw new LabError("The report couldn't be saved, so nothing was published. Please try again.");
+  }
+  const reportId = (inserted.data as { id: string }).id;
+  await updateVisit(v.id, { status: "published", report_id: reportId, published_at: new Date().toISOString() });
+  return { reportId, reportNumber: number, token: raw };
+}
