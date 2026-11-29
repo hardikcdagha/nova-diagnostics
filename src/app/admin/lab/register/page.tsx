@@ -625,7 +625,14 @@ export default function LabRegisterPage() {
                 <Field id="rg-name" label="Full name" required error={err("name")}>
                   <Input
                     id="rg-name"
+                    // Chrome ignores autocomplete="off" for name fields but never autofills search boxes,
+                    // so its saved-address popup can't cover our patient suggestions.
+                    type="search"
                     autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={nameHits.length > 0}
+                    className="[&::-webkit-search-cancel-button]:hidden"
                     value={p.name}
                     onChange={(e) => {
                       set("name", e.target.value);

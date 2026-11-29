@@ -151,6 +151,7 @@ function NewOrderDialog({ onClose }: { onClose: () => void }) {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
           <input
             id="new-order-search"
+            type="search"
             autoComplete="off"
             role="combobox"
             aria-expanded={options.length > 0}
