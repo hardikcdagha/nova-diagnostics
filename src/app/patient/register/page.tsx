@@ -13,9 +13,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Mail } from "lucide-react";
 import { Alert, Button, Field, Input, describedBy } from "@/components/ds";
-import { PatientHelp } from "@/components/patient/PatientShell";
+import { AuthLayout } from "@/components/patient/AuthLayout";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
-import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { getWhatsappUrl, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
 type Key = "fullName" | "email" | "mobile";
 const ids: Record<Key, string> = { fullName: "reg-name", email: "reg-email", mobile: "reg-mobile" };
@@ -80,34 +80,35 @@ export default function PatientRegisterPage() {
 
   if (sent) {
     return (
-      <div className="mx-auto w-full max-w-md px-4 py-10 sm:py-16">
-        <div role="status" className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
-          <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-50 text-accent">
-            <Mail className="size-7" aria-hidden="true" />
+      <AuthLayout>
+        <div role="status">
+          <span className="grid size-12 place-items-center rounded-full bg-teal-50 text-accent">
+            <Mail className="size-6" aria-hidden="true" />
           </span>
           <h1 className="mt-5 font-display text-display-md font-medium text-fg">Confirm your email</h1>
-          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">We sent a confirmation link to</p>
-          <p className="mt-1 break-all font-semibold text-fg">{form.email.trim().toLowerCase()}</p>
-          <p className="mt-4 text-sm leading-6 text-fg-muted">Tap the link in that email and your account is ready. Your reports will open straight away.</p>
-          <p className="mt-6 rounded-md bg-surface-muted px-4 py-3 text-sm text-fg-muted">Not there after a minute? Check your spam or junk folder.</p>
-          <button type="button" onClick={() => setSent(false)} className="mt-5 text-sm font-semibold text-accent underline-offset-4 hover:underline">
+          <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+            We sent a link to <b className="break-all font-semibold text-fg">{form.email.trim().toLowerCase()}</b>. Tap it and your account is ready, with your reports waiting.
+          </p>
+          <p className="mt-5 text-sm text-fg-muted">Not there after a minute? Check spam or junk.</p>
+          <button type="button" onClick={() => setSent(false)} className="mt-2 text-sm font-semibold text-accent underline-offset-4 hover:underline">
             Use a different email
           </button>
         </div>
-      </div>
+      </AuthLayout>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 py-10 sm:py-16">
-      <div className="text-center">
-        <h1 className="font-display text-display-lg font-medium text-fg">Create your account</h1>
-        <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
-          See all your Nova reports in one place. Use the same email you give the lab when you book.
-        </p>
-      </div>
+    <AuthLayout>
+      <h1 className="font-display text-display-md font-medium text-fg">Create your account</h1>
+      <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+        Use the same email you give the lab when you book, so your reports find you. Already registered?{" "}
+        <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
+          Sign in
+        </Link>
+      </p>
 
-      <form onSubmit={handleRegister} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm sm:p-8">
+      <form onSubmit={handleRegister} noValidate className="mt-7 flex flex-col gap-5">
         <Field id={ids.fullName} label="Full name" required error={errors.fullName}>
           <Input
             id={ids.fullName}
@@ -131,7 +132,7 @@ export default function PatientRegisterPage() {
             aria-describedby={describedBy(ids.email, { error: errors.email })}
           />
         </Field>
-        <Field id={ids.mobile} label="Mobile number" optional hint="Kept on your account so the lab can reach you." error={errors.mobile}>
+        <Field id={ids.mobile} label="Mobile number" optional hint="So the lab can reach you about bookings." error={errors.mobile}>
           <Input
             id={ids.mobile}
             value={form.mobile}
@@ -147,15 +148,18 @@ export default function PatientRegisterPage() {
         <Button type="submit" size="lg" block loading={loading} trailingIcon={loading ? undefined : <ArrowRight />}>
           {loading ? "Sending link…" : "Create account"}
         </Button>
+        <p className="text-sm leading-6 text-fg-subtle">
+          No password needed. We&apos;ll email you a link to confirm. By continuing you agree to our{" "}
+          <Link href="/privacy-policy/" className="font-medium text-accent hover:underline">
+            privacy policy
+          </Link>
+          .
+        </p>
       </form>
 
-      <p className="text-center text-sm text-fg-subtle">
-        Already have an account?{" "}
-        <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
-          Sign in
-        </Link>
+      <p className="mt-8 text-sm text-fg-muted">
+        Need help? <a href={getWhatsappUrl("Hello Nova Diagnostics, I need help creating my patient account.")} className="font-semibold text-accent hover:underline">WhatsApp the lab</a>.
       </p>
-      <PatientHelp message="Hello Nova Diagnostics, I need help creating my patient account." />
-    </div>
+    </AuthLayout>
   );
 }

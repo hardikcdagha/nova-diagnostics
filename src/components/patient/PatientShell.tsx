@@ -10,7 +10,7 @@ import { siteConfig } from "@/config/site";
 export function PatientShell({ children, label = "Patient portal" }: { children: React.ReactNode; label?: string }) {
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-fg">
-      <header className="border-b border-line bg-surface">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/90">
         <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-4">
             <Link href="/" aria-label="Nova Diagnostics home" className="shrink-0">

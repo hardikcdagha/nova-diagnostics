@@ -153,9 +153,12 @@ export function BookingFlow() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const item = params.get("item");
+    // Several at once, e.g. from the prescription reader: ?items=cbc,lipid-profile
+    const many = (params.get("items") ?? "").split(",").map((x) => x.trim()).filter((x) => bySlug.has(x));
     const pin = params.get("pincode");
     void Promise.resolve().then(() => {
-      if (item && bySlug.has(item)) setSelected([item]);
+      if (many.length) setSelected([...new Set(many)]);
+      else if (item && bySlug.has(item)) setSelected([item]);
       if (pin && /^\d{6}$/.test(pin)) setAddress((a) => ({ ...a, pincode: pin }));
       setNow(istParts());
     });
