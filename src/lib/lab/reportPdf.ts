@@ -1,13 +1,16 @@
 /**
  * Builds the patient report PDF (A4) from the results.
  *
- * Everything is drawn as text and lines, so nothing overlaps: a header with
- * the Nova logo and contact details, a patient box, then each test as a
- * table (Investigation | Result | Unit | Biological reference interval) with
- * every column wrapping inside its own width. Each page ends with both
- * doctors' signature blocks and the lab's address. Signature images are kept
- * privately in storage (uploaded by an admin on Test catalogue → Report
- * signatures) and drawn above each name.
+ * A plain, business-style layout drawn entirely as vector text and lines, so
+ * it prints sharp at any zoom: the Nova logo and contact details, a patient
+ * block (name, age / sex, referred by, Sample ID, date), then each test as a
+ * table (Test | Result | Unit | Bio. Ref. Interval) where every column wraps
+ * inside its own width. Every page ends with both doctors' signatures and the
+ * lab's address. Signature images are kept privately in storage (uploaded by
+ * an admin on Test catalogue → Report signatures) and drawn above each name.
+ *
+ * The Sample ID is the order's lab number (date + that day's running count,
+ * e.g. 261130-078), the same number printed on the tube labels.
  */
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFEmbeddedPage, type PDFFont, type PDFPage } from "pdf-lib";
 import { formatAge, formatNumber } from "./logic";
@@ -16,27 +19,31 @@ import { staffSupabase } from "@/lib/supabase/staffClient";
 
 const W = 595.28;
 const H = 841.89;
-const M = 40; // page margin
+const M = 36; // side margin
 const RIGHT = W - M;
+const CW = RIGHT - M; // content width
 
 // Results table columns: x and width of each.
 const C = {
-  name: { x: M + 8, w: 196 },
-  result: { x: M + 212, w: 92 },
-  unit: { x: M + 308, w: 66 },
-  range: { x: M + 378, w: RIGHT - (M + 378) - 6 },
+  name: { x: M + 4, w: 212 },
+  result: { x: M + 224, w: 84 },
+  unit: { x: M + 314, w: 76 },
+  range: { x: M + 396, w: RIGHT - (M + 396) - 4 },
 };
 
-const INK = rgb(0.09, 0.11, 0.15);
-const MUTED = rgb(0.4, 0.43, 0.48);
-const LINE = rgb(0.84, 0.86, 0.89);
-const ACCENT = rgb(0.05, 0.37, 0.4); // Nova teal
-const TINT = rgb(0.94, 0.97, 0.97);
-const BAND = rgb(0.96, 0.97, 0.98);
-const HIGH = rgb(0.75, 0.13, 0.15);
+// Neutral, print-friendly palette. Colour is used only for the logo and for
+// results outside the reference interval.
+const INK = rgb(0.1, 0.1, 0.1);
+const TEXT2 = rgb(0.27, 0.27, 0.27);
+const MUTED = rgb(0.42, 0.42, 0.42);
+const RULE_STRONG = rgb(0.17, 0.17, 0.17);
+const RULE = rgb(0.72, 0.72, 0.72);
+const RULE_LIGHT = rgb(0.86, 0.86, 0.86);
+const ABNORMAL = rgb(0.65, 0.1, 0.1);
 
-const HEADER_BOTTOM = H - 100; // header ends here on every page
-const FOOTER_TOP = 168; // signatures and address live below this
+const LH = 12.5; // line height of result rows
+const HEADER_BOTTOM = H - 98; // the logo block ends here on every page
+const CONTENT_FLOOR = 170; // results stay above this; signatures and footer sit below
 
 export const SIGNATURE_PATHS = {
   microbiologist: "_branding/signature-microbiologist.pdf",
@@ -45,14 +52,12 @@ export const SIGNATURE_PATHS = {
 
 const DOCTORS = {
   microbiologist: { name: "Chandresh Dagha", lines: ["MSc Microbiology", "Microbiologist"] },
-  pathologist: { name: "Dr. Sujeet N. Singh", lines: ["MBBS, DDR, AFIH, MBA", "Pathologist · Reg. No. 2003/05/2155"] },
+  pathologist: { name: "Dr. Sujeet N. Singh", lines: ["MBBS, DDR, AFIH, MBA", "Pathologist, Reg. No. 2003/05/2155"] },
 };
 
 const LAB = {
-  address: "Shop No. 27, Daffodils CHS, Plot No 1-1 & 1-2, Sector-14, Vashi, Navi Mumbai - 400703",
-  addressLines: ["Shop No. 27, Daffodils CHS, Plot No 1-1 & 1-2,", "Sector-14, Vashi, Navi Mumbai - 400703"],
-  contact: "+91 84337 06778  ·  +91 88989 89096",
-  web: "contact@novadiagnosticslab.com  ·  novadiagnosticslab.com",
+  address: "Shop No. 27, Daffodils CHS, Plot No 1-1 & 1-2, Sector-14, Vashi, Navi Mumbai - 400703, Maharashtra, India",
+  contactLine: "Tel: +91 8433706778  /  Call: +91 8898989096   \u2022   Email: contact@novadiagnosticslab.com",
 };
 
 /**
@@ -83,9 +88,15 @@ export type ReportInput = {
 
 const REPLACE: Record<string, string> = { "≤": "<=", "≥": ">=", "₹": "Rs ", "′": "'", "″": '"', " ": " ", "→": "->", "×": "x", "–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"' };
 
-function fmtDateTime(iso: string | null | undefined) {
-  if (!iso) return "-";
-  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(new Date(iso));
+function fmtDate(isoDate: string | null | undefined) {
+  if (!isoDate) return "-";
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? new Date(`${isoDate}T12:00:00+05:30`) : new Date(isoDate);
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(d);
+}
+
+function ageText(v: LabVisit) {
+  if (v.age_years != null && !v.age_months && !v.age_days) return `${v.age_years} ${v.age_years === 1 ? "Year" : "Years"}`;
+  return formatAge(v.age_years, v.age_months, v.age_days);
 }
 
 async function signatureBytes(path: string) {
@@ -99,7 +110,7 @@ async function signatureBytes(path: string) {
 
 export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`Report ${input.visit.lab_no}`);
+  doc.setTitle(`Report ${input.visit.lab_no} - ${input.visit.patient_name}`);
   doc.setAuthor("Nova Diagnostics");
   doc.setCreator("Nova Lab");
 
@@ -107,10 +118,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const italic = await doc.embedFont(StandardFonts.HelveticaOblique);
 
-  const [sigMicro, sigPath] = await Promise.all([
-    signatureBytes(SIGNATURE_PATHS.microbiologist),
-    signatureBytes(SIGNATURE_PATHS.pathologist),
-  ]);
+  const [sigMicro, sigPath] = await Promise.all([signatureBytes(SIGNATURE_PATHS.microbiologist), signatureBytes(SIGNATURE_PATHS.pathologist)]);
   // Each signature is stored as a one-page PDF; its page is placed on the report as is.
   const embedSignature = async (bytes: ArrayBuffer | null) => {
     if (!bytes) return null;
@@ -176,7 +184,6 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   };
 
   const v = input.visit;
-  const reported = input.verifiedAt ?? new Date().toISOString();
   const pages: PDFPage[] = [];
   let page!: PDFPage;
   let y = 0;
@@ -186,10 +193,11 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     const t = safe(font, s);
     page.drawText(t, { x: xr - font.widthOfTextAtSize(t, size), y: yy, size, font, color });
   };
-  const textCenter = (s: string, yy: number, size = 9, font = regular, color = INK) => {
+  const textCenter = (s: string, yy: number, size = 9, font = regular, color = INK, cx = W / 2) => {
     const t = safe(font, s);
-    page.drawText(t, { x: (W - font.widthOfTextAtSize(t, size)) / 2, y: yy, size, font, color });
+    page.drawText(t, { x: cx - font.widthOfTextAtSize(t, size) / 2, y: yy, size, font, color });
   };
+  const hline = (yy: number, thickness: number, color = RULE, x1 = M, x2 = RIGHT) => page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
 
   /** Letters spread evenly across a width (like the logo's "D I A G N O S T I C S"). */
   const spaced = (str: string, x: number, yy: number, width: number, size: number, font: PDFFont, color = INK) => {
@@ -210,96 +218,129 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     page.drawSvgPath(LOGO.A.counter, { ...at, color: rgb(1, 1, 1), borderWidth: 0 });
     page.drawEllipse({ x: x + (LOGO.O.cx - LOGO.ox) * k, y: top - (LOGO.O.cy - LOGO.oy) * k, xScale: LOGO.O.r * k, yScale: LOGO.O.r * k, borderColor: LOGO.O.color, borderWidth: LOGO.O.stroke * k });
     const below = top - LOGO.height * k;
-    spaced("DIAGNOSTICS", x + 1, below - 13, width - 2, 10.5, regular, rgb(0.33, 0.36, 0.4));
+    spaced("DIAGNOSTICS", x + 0.5, below - 12, width - 1, 9.5, regular, TEXT2);
     const slogan = "Committed to Care!";
-    const sw = italic.widthOfTextAtSize(slogan, 7.5);
+    const sw = italic.widthOfTextAtSize(slogan, 7);
     const sx = x + (width - sw) / 2;
-    page.drawText(slogan, { x: sx, y: below - 25, size: 7.5, font: italic, color: MUTED });
-    page.drawLine({ start: { x: x + 4, y: below - 22.5 }, end: { x: sx - 5, y: below - 22.5 }, thickness: 0.5, color: MUTED });
-    page.drawLine({ start: { x: sx + sw + 5, y: below - 22.5 }, end: { x: x + width - 4, y: below - 22.5 }, thickness: 0.5, color: MUTED });
+    page.drawText(slogan, { x: sx, y: below - 22.5, size: 7, font: italic, color: MUTED });
+    const ly = below - 20.2;
+    page.drawLine({ start: { x: x + 2, y: ly }, end: { x: sx - 5, y: ly }, thickness: 0.45, color: MUTED });
+    page.drawLine({ start: { x: sx + sw + 5, y: ly }, end: { x: x + width - 2, y: ly }, thickness: 0.45, color: MUTED });
   }
 
   function header() {
-    logo(M + 2, H - 26, 128);
-    let yy = H - 34;
-    text("NOVA DIAGNOSTICS", RIGHT - bold.widthOfTextAtSize("NOVA DIAGNOSTICS", 10.5), yy, 10.5, bold, ACCENT);
-    yy -= 14;
-    for (const ln of LAB.addressLines) {
-      textRight(ln, RIGHT, yy, 8.5, regular, MUTED);
-      yy -= 11.5;
-    }
-    textRight(LAB.contact, RIGHT, yy, 8.5, regular, MUTED);
-    yy -= 11.5;
-    textRight(LAB.web, RIGHT, yy, 8.5, regular, MUTED);
-    page.drawLine({ start: { x: M, y: HEADER_BOTTOM + 8 }, end: { x: RIGHT, y: HEADER_BOTTOM + 8 }, thickness: 1.6, color: ACCENT });
+    const lw = 150;
+    logo((W - lw) / 2, H - 26, lw);
   }
 
-  function patientBox() {
-    const top = HEADER_BOTTOM - 4;
+  /** Rectangle with rounded corners, outline only. */
+  const roundedBox = (x: number, top: number, w: number, h: number, r: number, color = RULE, thickness = 0.7) =>
+    page.drawSvgPath(`M${r} 0 H${w - r} A${r} ${r} 0 0 1 ${w} ${r} V${h - r} A${r} ${r} 0 0 1 ${w - r} ${h} H${r} A${r} ${r} 0 0 1 0 ${h - r} V${r} A${r} ${r} 0 0 1 ${r} 0 Z`, {
+      x,
+      y: top,
+      borderColor: color,
+      borderWidth: thickness,
+    });
+
+  function patientBlock() {
+    const top = HEADER_BOTTOM - 6;
     const sex = v.sex ? `${v.sex[0].toUpperCase()}${v.sex.slice(1)}` : "";
+    const doctor = (v.doctor_name ?? "").split(",")[0].trim();
     const left: Array<[string, string]> = [
-      ["Patient", v.patient_name],
-      ["Age / Sex", `${formatAge(v.age_years, v.age_months, v.age_days)}${sex ? ` / ${sex}` : ""}`],
-      ["Referred by", (v.doctor_name || "Self").split(",")[0]],
-      ["Sample", input.centreName || (v.sample_source === "home" ? "Home collection" : "Lab")],
+      ["Patient Name", v.patient_name],
+      ["Age / Sex", `${ageText(v)}${sex ? ` / ${sex}` : ""}`],
+      ["Referred By", doctor || "Self"],
     ];
     const right: Array<[string, string]> = [
-      ["Lab No.", v.lab_no],
-      ["Registered", fmtDateTime(v.created_at)],
-      ["Collected", fmtDateTime(v.collected_at ?? v.created_at)],
-      ["Reported", fmtDateTime(reported)],
+      ["Sample ID", v.lab_no],
+      ["Date", fmtDate(v.visit_date)],
     ];
     const rowH = 16;
-    const h = 12 + left.length * rowH;
-    page.drawRectangle({ x: M, y: top - h, width: RIGHT - M, height: h, color: TINT, borderColor: LINE, borderWidth: 0.6 });
-    const mid = M + (RIGHT - M) / 2 + 14;
+    const h = 14 + left.length * rowH;
+    roundedBox(M, top, CW, h, 7, rgb(0.55, 0.55, 0.55), 0.7);
+    const divider = M + CW * 0.64;
+    page.drawLine({ start: { x: divider, y: top - 7 }, end: { x: divider, y: top - h + 7 }, thickness: 0.4, color: RULE_LIGHT });
+
+    const lx = M + 10;
+    const lv = M + 88;
+    const rx = divider + 12;
+    const rv = divider + 82;
     left.forEach(([label, value], i) => {
-      const yy = top - 17 - i * rowH;
-      text(label, M + 10, yy, 8, regular, MUTED);
+      const yy = top - 18 - i * rowH;
+      text(label, lx, yy, 8, regular, MUTED);
+      text(":", lv - 9, yy, 8, regular, MUTED);
       const vf = i === 0 ? bold : regular;
-      const room = mid - (M + 76) - 12;
-      let vs = i === 0 ? 12 : 10;
+      const room = divider - lv - 10;
+      let vs = i === 0 ? 10.5 : 9.5;
       while (vs > 8 && vf.widthOfTextAtSize(safe(vf, value), vs) > room) vs -= 0.5;
-      text(fit(vf, value, vs, room), M + 76, yy, vs, vf);
+      text(fit(vf, value, vs, room), lv, yy, vs, vf);
     });
     right.forEach(([label, value], i) => {
-      const yy = top - 17 - i * rowH;
-      text(label, mid, yy, 8, regular, MUTED);
-      text(fit(i === 0 ? bold : regular, value, 10, RIGHT - (mid + 62) - 8), mid + 62, yy, 10, i === 0 ? bold : regular);
+      const yy = top - 18 - i * rowH;
+      text(label, rx, yy, 8, regular, MUTED);
+      text(":", rv - 9, yy, 8, regular, MUTED);
+      const vf = i === 0 ? bold : regular;
+      text(fit(vf, value, 9.5, RIGHT - rv - 8), rv, yy, 9.5, vf);
     });
-    y = top - h - 18;
+    y = top - h - 26;
   }
 
+  const resultCentre = C.result.x + C.result.w / 2;
+
   function columnHeader() {
-    page.drawRectangle({ x: M, y: y - 6, width: RIGHT - M, height: 19, color: ACCENT });
-    const white = rgb(1, 1, 1);
-    text("INVESTIGATION", C.name.x, y, 8, bold, white);
-    text("RESULT", C.result.x, y, 8, bold, white);
-    text("UNIT", C.unit.x, y, 8, bold, white);
-    text("BIOLOGICAL REF. INTERVAL", C.range.x, y, 8, bold, white);
+    hline(y + 13, 0.8, RULE_STRONG);
+    text("TEST", C.name.x, y, 8, bold);
+    textCenter("RESULT", y, 8, bold, INK, resultCentre);
+    text("UNIT", C.unit.x, y, 8, bold);
+    text("BIOLOGICAL REF. INTERVAL", C.range.x, y, 8, bold);
+    hline(y - 6, 0.5, RULE_STRONG);
+    y -= 25;
+  }
+
+  /** The test being printed, so a page break repeats its title and column headings. */
+  let current: string | null = null;
+
+  function testTitle(title: string) {
+    textCenter(fit(bold, title, 11, CW - 20), y, 11, bold);
     y -= 22;
+    columnHeader();
   }
 
   function newPage() {
     page = doc.addPage([W, H]);
     pages.push(page);
     header();
-    patientBox();
-    columnHeader();
+    patientBlock();
+    if (current) testTitle(`${current} (contd.)`);
   }
 
   const ensure = (space: number) => {
-    if (y - space < FOOTER_TOP + 14) newPage();
+    if (y - space < CONTENT_FLOOR) newPage();
+  };
+
+  /** A labelled paragraph (Method, Note, Interpretation) across the table width. */
+  const note = (label: string, body: string, size = 7.5, indent = 0) => {
+    const x = C.name.x + indent;
+    const width = RIGHT - 4 - x;
+    const lw = bold.widthOfTextAtSize(`${label} `, size);
+    const lines = wrap(regular, body, size, width - lw);
+    lines.forEach((ln, i) => {
+      ensure(size + 4);
+      if (i === 0) text(label, x, y, size, bold, TEXT2);
+      text(ln, x + lw, y, size, regular, TEXT2);
+      y -= size + 3.5;
+    });
   };
 
   newPage();
+  y += 4;
 
   const byTest = input.tests
     .filter((t) => t.status !== "cancelled")
     .map((t) => ({ test: t, rows: input.results.filter((r) => r.visit_test_id === t.id).sort((a, b) => a.position - b.position) }))
     .filter((g) => g.rows.some((r) => (r.value_text != null && r.value_text !== "") || r.value_num != null));
 
-  for (const { test, rows } of byTest) {
+  byTest.forEach(({ test, rows }, testIndex) => {
     const groups: Array<{ panel: LabPanel | null; rows: LabResult[] }> = [];
     for (const r of rows) {
       const panel = r.panel_id ? (input.panels[r.panel_id] ?? null) : null;
@@ -308,32 +349,36 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
       else groups.push({ panel, rows: [r] });
     }
 
-    // Test heading band.
-    ensure(48);
-    page.drawRectangle({ x: M, y: y - 6, width: RIGHT - M, height: 19, color: BAND });
-    text(fit(bold, test.test_name.toUpperCase(), 10, RIGHT - M - 16), M + 8, y, 10, bold, ACCENT);
-    y -= 22;
+    // Each test: centred title, its own column headings, then the rows.
+    current = null;
+    ensure(testIndex > 0 ? 92 : 80);
+    if (testIndex > 0) y -= 12;
+    testTitle(test.test_name);
+    current = test.test_name;
 
     for (const g of groups) {
-      if (g.panel?.new_page && y < HEADER_BOTTOM - 160) newPage();
+      if (g.panel?.new_page && y < HEADER_BOTTOM - 220) newPage();
       if (g.panel && groups.length > 1) {
-        ensure(30);
-        text(g.panel.name, M + 8, y, 8.5, bold, INK);
-        y -= 14;
+        ensure(34);
+        text(g.panel.name, C.name.x, y, 9.5, bold);
+        hline(y - 2.4, 0.5, INK, C.name.x, C.name.x + bold.widthOfTextAtSize(safe(bold, g.panel.name), 9.5));
+        y -= 17;
       }
       const subByParam = new Map((g.panel?.lab_panel_parameters ?? []).map((pp) => [pp.parameter_id, pp.subheading]));
+      const shown = g.rows.filter((r) => input.parameters[r.parameter_id] && ((r.value_text != null && r.value_text !== "") || r.value_num != null));
+      // One method shared by the whole group prints once, under it; otherwise under each row.
+      const methods = [...new Set(shown.map((r) => input.parameters[r.parameter_id].method?.trim()).filter(Boolean) as string[])];
+      const groupMethod = methods.length === 1 && shown.every((r) => input.parameters[r.parameter_id].method?.trim() === methods[0]) && shown.length > 1 ? methods[0] : null;
 
-      for (const r of g.rows) {
+      for (const r of shown) {
         const p = input.parameters[r.parameter_id];
-        if (!p) continue;
-        const hasValue = (r.value_text != null && r.value_text !== "") || r.value_num != null;
-        if (!hasValue) continue;
         const sub = subByParam.get(r.parameter_id);
         if (sub) {
-          ensure(34);
-          y -= 2;
-          text(sub, C.name.x, y, 8, italic, MUTED);
-          y -= 13;
+          ensure(36);
+          y -= 3;
+          text(sub, C.name.x, y, 9, bold);
+          hline(y - 2.2, 0.5, INK, C.name.x, C.name.x + bold.widthOfTextAtSize(safe(bold, sub), 9));
+          y -= 16;
         }
 
         const name = p.print_name || p.name;
@@ -341,112 +386,110 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
           r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? "");
 
         if (p.result_type === "memo") {
-          const lines = wrap(regular, display, 9, RIGHT - C.name.x - 8);
-          ensure(16 + Math.min(lines.length, 4) * 12);
-          text(name, C.name.x, y, 9, bold);
-          y -= 13;
+          const lines = wrap(regular, display, 9, RIGHT - 4 - C.name.x);
+          ensure(18 + Math.min(lines.length, 3) * LH);
+          text(name, C.name.x, y, 9.5, bold);
+          y -= 14;
           for (const ln of lines) {
-            ensure(12);
+            ensure(LH);
             text(ln, C.name.x, y, 9);
-            y -= 12;
+            y -= LH;
           }
           y -= 6;
           continue;
         }
 
         const flagged = Boolean(r.flag) && r.flag !== "A";
-        const abnormalText = r.flag === "A";
-        const nameLines = wrap(regular, name, 9.5, C.name.w);
-        const resultFont = flagged || abnormalText ? bold : regular;
+        const abnormal = flagged || r.flag === "A";
         const flagTag = r.flag === "HH" ? "H" : r.flag === "LL" ? "L" : r.flag === "A" ? "" : (r.flag ?? "");
+        const resultFont = abnormal ? bold : regular;
+        const nameLines = wrap(regular, name, 9.5, C.name.w);
         const resultLines = wrap(resultFont, display, 9.5, C.result.w - (flagTag ? 14 : 0));
         const unitLines = wrap(regular, r.unit ?? "", 9, C.unit.w);
         const rangeLines = wrap(regular, r.ref_text ?? "", 9, C.range.w);
         const lines = Math.max(nameLines.length, resultLines.length, unitLines.length, rangeLines.length, 1);
-        const rowH = lines * 12 + 7;
-        ensure(rowH);
-        nameLines.forEach((ln, i) => text(ln, C.name.x, y - i * 12, 9.5));
-        resultLines.forEach((ln, i) => text(ln, C.result.x, y - i * 12, 9.5, resultFont, flagged || abnormalText ? HIGH : INK));
-        if (flagTag) {
-          const w0 = resultFont.widthOfTextAtSize(resultLines[0], 9.5);
-          text(flagTag, C.result.x + w0 + 4, y, 8.5, bold, HIGH);
-        }
-        unitLines.forEach((ln, i) => text(ln, C.unit.x, y - i * 12, 9, regular, MUTED));
-        rangeLines.forEach((ln, i) => text(ln, C.range.x, y - i * 12, 9, regular, MUTED));
-        // Hairline under the row's last line, clear of the text above and below it.
-        const sepY = y - (lines - 1) * 12 - 5;
-        page.drawLine({ start: { x: M + 4, y: sepY }, end: { x: RIGHT - 4, y: sepY }, thickness: 0.3, color: LINE });
-        y -= rowH;
-        if (r.comment) {
-          for (const ln of wrap(italic, r.comment, 8, RIGHT - C.name.x - 18)) {
-            ensure(11);
-            text(ln, C.name.x + 10, y, 8, italic, MUTED);
-            y -= 10;
-          }
-          y -= 2;
-        }
-        if (p.interpretation) {
-          for (const ln of wrap(regular, p.interpretation, 7.5, RIGHT - C.name.x - 8)) {
-            ensure(10);
-            text(ln, C.name.x, y, 7.5, regular, MUTED);
-            y -= 9.5;
-          }
+        ensure(lines * LH + 6);
+        nameLines.forEach((ln, i) => text(ln, C.name.x, y - i * LH, 9.5));
+        resultLines.forEach((ln, i) => {
+          const lw = resultFont.widthOfTextAtSize(ln, 9.5);
+          const tagW = i === 0 && flagTag ? bold.widthOfTextAtSize(flagTag, 8.5) + 5 : 0;
+          const x0 = resultCentre - (lw + tagW) / 2;
+          text(ln, x0, y - i * LH, 9.5, resultFont, abnormal ? ABNORMAL : INK);
+          if (tagW) text(flagTag, x0 + lw + 5, y, 8.5, bold, ABNORMAL);
+        });
+        unitLines.forEach((ln, i) => text(ln, C.unit.x, y - i * LH, 9, regular, TEXT2));
+        rangeLines.forEach((ln, i) => text(ln, C.range.x, y - i * LH, 9, regular, TEXT2));
+        y -= (lines - 1) * LH + 16;
+
+        if (!groupMethod && p.method?.trim()) {
+          y += 3;
+          note("Method:", p.method.trim(), 7.5, 0);
           y -= 3;
         }
-      }
-
-      if (g.panel?.interpretation) {
-        y -= 2;
-        for (const ln of wrap(regular, g.panel.interpretation, 7.5, RIGHT - M - 16)) {
-          ensure(10);
-          text(ln, M + 8, y, 7.5, regular, MUTED);
-          y -= 9.5;
+        if (r.comment) {
+          y += 2;
+          note("Note:", r.comment, 8, 0);
+          y -= 3;
+        }
+        if (p.interpretation) {
+          y += 2;
+          note("Interpretation:", p.interpretation, 7.5, 0);
+          y -= 4;
         }
       }
+
+      if (groupMethod) {
+        y -= 1;
+        note("Method:", groupMethod);
+        y -= 3;
+      }
+      if (g.panel?.interpretation) {
+        y -= 2;
+        note("Interpretation:", g.panel.interpretation);
+        y -= 3;
+      }
     }
-    y -= 10;
-  }
+    y -= 6;
+  });
+  current = null;
 
-  ensure(34);
-  text("H / L: above or below the reference interval.  Results in red are outside the interval.", M + 8, y, 7.5, regular, MUTED);
-  y -= 16;
-  textCenter("-- End of report --", y, 8.5, bold, MUTED);
+  ensure(30);
+  y -= 4;
+  textCenter("*** End of Report ***", y, 8, bold, MUTED);
 
-  // Footer on every page: both signature blocks, the address and page numbers.
+  // Every page: signatures, address footer and page number.
   pages.forEach((pg, i) => {
     page = pg;
     if (input.draft) {
-      pg.drawText("DRAFT - NOT RELEASED", { x: 105, y: 400, size: 46, font: bold, color: rgb(0.85, 0.2, 0.2), opacity: 0.14, rotate: degrees(35) });
+      pg.drawText("DRAFT - NOT RELEASED", { x: 105, y: 400, size: 46, font: bold, color: rgb(0.8, 0.15, 0.15), opacity: 0.12, rotate: degrees(35) });
     }
-    const lineY = 96;
-    const blockW = 190;
-    const blocks: Array<{ key: keyof typeof DOCTORS; x: number; align: "left" | "right" }> = [
-      { key: "microbiologist", x: M + 6, align: "left" },
-      { key: "pathologist", x: RIGHT - 6 - blockW, align: "right" },
+    const nameY = 98;
+    const blocks: Array<{ key: keyof typeof DOCTORS; align: "left" | "right" }> = [
+      { key: "microbiologist", align: "left" },
+      { key: "pathologist", align: "right" },
     ];
     for (const b of blocks) {
+      const d = DOCTORS[b.key];
+      const blockW = Math.max(bold.widthOfTextAtSize(d.name, 10), ...d.lines.map((ln) => regular.widthOfTextAtSize(ln, 8)));
+      const x0 = b.align === "left" ? M + 4 : RIGHT - 4 - blockW;
       const sig = signatures[b.key];
       if (sig) {
-        const maxW = 150;
-        const maxH = 50;
-        const scale = Math.min(maxW / sig.width, maxH / sig.height);
+        const scale = Math.min(140 / sig.width, 46 / sig.height);
         const sw = sig.width * scale;
         const sh = sig.height * scale;
-        const sx = b.align === "left" ? b.x : b.x + blockW - sw;
-        pg.drawPage(sig, { x: sx, y: lineY + 3, width: sw, height: sh });
+        const sx = b.align === "left" ? x0 : RIGHT - 4 - sw;
+        pg.drawPage(sig, { x: sx, y: nameY + 13, width: sw, height: sh });
       }
-      pg.drawLine({ start: { x: b.x, y: lineY }, end: { x: b.x + blockW, y: lineY }, thickness: 0.8, color: INK });
-      const d = DOCTORS[b.key];
-      const put = (s: string, yy: number, size: number, font: PDFFont, color = INK) => (b.align === "left" ? text(s, b.x, yy, size, font, color) : textRight(s, b.x + blockW, yy, size, font, color));
-      put(d.name, lineY - 14, 10.5, bold);
-      d.lines.forEach((ln, j) => put(ln, lineY - 26 - j * 10.5, 8, regular, MUTED));
+      const put = (s: string, yy: number, size: number, font: PDFFont, color = INK) => (b.align === "left" ? text(s, x0, yy, size, font, color) : textRight(s, RIGHT - 4, yy, size, font, color));
+      put(d.name, nameY, 10, bold);
+      d.lines.forEach((ln, j) => put(ln, nameY - 12 - j * 10.5, 8, regular, TEXT2));
     }
-    pg.drawLine({ start: { x: M, y: 44 }, end: { x: RIGHT, y: 44 }, thickness: 0.8, color: ACCENT });
-    textCenter(`Nova Diagnostics  ·  ${LAB.address}`, 32, 7, regular, MUTED);
-    textCenter("Results relate only to the sample tested. Please correlate clinically.", 21, 6.5, italic, MUTED);
-    const label = `Page ${i + 1} of ${pages.length}`;
-    textRight(label, RIGHT, 32, 7, regular, MUTED);
-    text(v.lab_no, M, 32, 7, regular, MUTED);
+
+    // Footer as on the lab's letterhead: address, then phone and email.
+    hline(56, 0.6, RULE_STRONG);
+    textCenter(LAB.address, 41, 8, regular, TEXT2);
+    textCenter(LAB.contactLine, 29, 8, regular, TEXT2);
+    if (pages.length > 1) textRight(`Page ${i + 1} of ${pages.length}`, RIGHT, 14, 7, regular, MUTED);
   });
 
   return doc.save();
