@@ -30,6 +30,7 @@ import {
   Upload,
   X,
   type LucideIcon,
+  HandCoins,
 } from "lucide-react";
 import { FeedbackProvider } from "@/components/ds";
 import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/AdminEmailComposer";
@@ -64,7 +65,7 @@ export function useStaff() {
 
 /* ---------- Navigation ---------- */
 
-type NavItem = { href: string; label: string; icon: LucideIcon; countKey?: QueueKind };
+type NavItem = { href: string; label: string; icon: LucideIcon; countKey?: QueueKind; adminOnly?: boolean };
 
 // Spec section 2: Today · Patients · Orders · Lab · Reports · Inventory · Doctors · Finance · Admin
 const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
@@ -108,6 +109,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
       { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
+      { href: "/admin/lab/payouts", label: "Doctor payouts", icon: HandCoins, adminOnly: true },
       { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
     ],
   },
@@ -278,7 +280,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
         <div key={group.label}>
           <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">{group.label}</p>
           <ul className="flex flex-col gap-0.5">
-            {group.items.map(({ href, label, icon: Icon, countKey }) => {
+            {group.items.filter((item) => !item.adminOnly || contextValue.isAdmin).map(({ href, label, icon: Icon, countKey }) => {
               const active = isActiveLink(href, activePath);
               const count = countKey ? counts[countKey] : 0;
               return (

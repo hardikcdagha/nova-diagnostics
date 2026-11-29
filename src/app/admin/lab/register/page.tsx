@@ -15,6 +15,7 @@ import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
 import { properName } from "@/lib/lab/people";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
 type Picked = { test: LabTest; price: number };
@@ -52,6 +53,9 @@ const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as S
 
 export default function LabRegisterPage() {
   const { toast } = useFeedback();
+  const { isAdmin } = useStaff();
+  // Doctor's referral fee: worked out from their rate unless an admin types an amount.
+  const [feeTyped, setFeeTyped] = useState<string | null>(null);
   const router = useRouter();
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -247,6 +251,9 @@ export default function LabRegisterPage() {
   };
 
   const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
+  const feeRate = doctorMatch?.referral_pct != null ? Number(doctorMatch.referral_pct) : null;
+  const feeAuto = feeRate != null ? Math.round((total * feeRate) / 100) : null;
+  const fee = !doctorMatch ? null : feeTyped !== null ? (feeTyped.trim() === "" ? null : Math.max(0, Number(feeTyped) || 0)) : feeAuto;
 
   const addDoctor = async (name: string) => {
     try {
@@ -313,6 +320,8 @@ export default function LabRegisterPage() {
     };
     try {
       const res = await registerVisit(input);
+      // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
+      if (fee != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: fee }).eq("id", res.visit_id);
       if (enterResults) {
         toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
         router.push(`/admin/lab/visit/?id=${res.visit_id}`);
@@ -348,6 +357,7 @@ export default function LabRegisterPage() {
 
   const reset = () => {
     setDone(null);
+    setFeeTyped(null);
     setP(blank);
     setPatientId(null);
     setPicked([]);
@@ -635,7 +645,10 @@ export default function LabRegisterPage() {
                   Referred by
                 </label>
                 <div className="mt-1.5">
-                  <ReferrerPicker id="rg-doctor" doctors={master.doctors} value={p.doctor} onChange={(name) => set("doctor", name)} onAdd={addDoctor} />
+                  <ReferrerPicker id="rg-doctor" doctors={master.doctors} value={p.doctor} onChange={(name) => {
+                      set("doctor", name);
+                      setFeeTyped(null);
+                    }} onAdd={addDoctor} />
                 </div>
               </div>
               <div className="sm:col-span-2">
@@ -819,6 +832,35 @@ export default function LabRegisterPage() {
               <span className="font-semibold text-fg">Total</span>
               <span className="tabular text-2xl font-semibold text-fg">{rupees(total)}</span>
             </div>
+            {doctorMatch && isAdmin ? (
+              <div className="mt-3 rounded-md border border-dashed border-line-strong bg-surface-muted/50 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="rg-fee" className="text-sm font-medium text-fg">
+                    Doctor&apos;s fee
+                  </label>
+                  <div className="relative w-28">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">₹</span>
+                    <Input id="rg-fee" inputMode="decimal" value={feeTyped ?? (feeAuto != null ? String(feeAuto) : "")} placeholder="0" onChange={(e) => setFeeTyped(e.target.value.replace(/[^\d.]/g, ""))} className="h-9 pl-6 text-right tabular" />
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-fg-subtle">
+                  {feeTyped !== null ? (
+                    <>
+                      Typed by you.{" "}
+                      {feeAuto != null ? (
+                        <button type="button" className="text-accent hover:underline" onClick={() => setFeeTyped(null)}>
+                          Use {feeRate}% ({rupees(feeAuto)})
+                        </button>
+                      ) : null}
+                    </>
+                  ) : feeRate != null ? (
+                    `${feeRate}% of ${rupees(total)} for ${doctorMatch.name}. Not on the patient's bill.`
+                  ) : (
+                    <>No rate set for {doctorMatch.name}. Type an amount, or set their % in Referring doctors.</>
+                  )}
+                </p>
+              </div>
+            ) : null}
 
             <div className="mt-4">
               <Segmented

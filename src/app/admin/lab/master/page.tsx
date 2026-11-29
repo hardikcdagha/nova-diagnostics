@@ -1003,7 +1003,7 @@ function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; o
           <Field id="dr-mobile" label="Mobile" optional>
             <Input id="dr-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
           </Field>
-          <Field id="dr-pct" label="Referral %" optional>
+          <Field id="dr-pct" label="Referral fee %" optional hint="Of the bill after discount. Filled in on each order.">
             <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>
         </div>
