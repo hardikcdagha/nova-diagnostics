@@ -8,8 +8,12 @@ import {
   Activity,
   ClipboardList,
   FileText,
+  BadgeCheck,
   BarChart3,
   Boxes,
+  PhoneCall,
+  ScanLine,
+  TestTube2,
   ClipboardCheck,
   NotebookText,
   ShieldCheck,
@@ -23,7 +27,6 @@ import {
   LogOut,
   Menu,
   ScrollText,
-  Search,
   Upload,
   X,
   type LucideIcon,
@@ -33,6 +36,8 @@ import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { ADMIN_EMAILS, QUEUES, doneFilter, type QueueKind } from "@/lib/staff";
 import { cn } from "@/lib/utils";
+import { NewOrderButton } from "@/components/lab/NewOrderDialog";
+import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
 /* ---------- Staff context ---------- */
 
@@ -61,41 +66,57 @@ export function useStaff() {
 
 type NavItem = { href: string; label: string; icon: LucideIcon; countKey?: QueueKind };
 
+// Spec section 2: Today · Patients · Orders · Lab · Reports · Inventory · Doctors · Finance · Admin
 const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: "Workspace",
     items: [
-      { href: "/admin/dashboard", label: "Today", icon: LayoutDashboard },
-      { href: "/admin/reports", label: "Reports", icon: FileText },
-      { href: "/admin/reports/upload", label: "Upload report", icon: Upload },
-    ],
-  },
-  {
-    label: "Nova Lab",
-    items: [
+      { href: "/admin/dashboard", label: "Home", icon: LayoutDashboard },
       { href: "/admin/lab/patients", label: "Patients", icon: Users },
-      { href: "/admin/lab", label: "Worklist", icon: ListChecks },
-      { href: "/admin/lab/register", label: "New registration", icon: UserPlus },
-      { href: "/admin/lab/worksheet", label: "Worksheets", icon: ClipboardCheck },
-      { href: "/admin/lab/qc", label: "Quality control", icon: ShieldCheck },
-      { href: "/admin/lab/insights", label: "Insights", icon: BarChart3 },
-      { href: "/admin/lab/daybook", label: "Day book", icon: NotebookText },
-      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
-      { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
-      { href: "/admin/lab/master", label: "Test master", icon: FlaskConical },
     ],
   },
   {
-    label: "Patient requests",
+    label: "Orders",
     items: [
+      { href: "/admin/lab/register", label: "New order", icon: UserPlus },
+      { href: "/admin/lab", label: "Worklist", icon: ListChecks },
+      { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
       { href: QUEUES.prescription.path, label: "Prescriptions", icon: ScrollText, countKey: "prescription" },
       { href: QUEUES.enquiry.path, label: "Enquiries", icon: ClipboardList, countKey: "enquiry" },
     ],
   },
   {
-    label: "Records",
-    items: [{ href: "/admin/activity", label: "Activity", icon: Activity }],
+    label: "Lab",
+    items: [
+      { href: "/admin/lab/worksheet", label: "Bench worksheets", icon: ClipboardCheck },
+      { href: "/admin/lab/review", label: "Review and sign-off", icon: BadgeCheck },
+      { href: "/admin/lab/critical", label: "Critical calls", icon: PhoneCall },
+      { href: "/admin/lab/qc", label: "Quality control", icon: ShieldCheck },
+    ],
+  },
+  {
+    label: "Reports",
+    items: [
+      { href: "/admin/reports", label: "Released reports", icon: FileText },
+      { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
+      { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
+      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
+      { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
+    ],
+  },
+  {
+    label: "Admin",
+    items: [
+      { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
+      { href: "/admin/activity", label: "Activity", icon: Activity },
+    ],
   },
 ];
 
@@ -336,12 +357,13 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
         <AdminEmailProvider>
           <div className="min-h-screen bg-canvas text-fg">
             <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
-              <div className="px-6 pb-5 pt-6">
+              <div className="shrink-0 px-6 pb-5 pt-6">
                 {logo}
                 <p className="mt-3 text-xs font-medium text-fg-subtle">Staff workspace</p>
               </div>
-              {navigation}
-              <div className="mt-auto border-t border-line px-3 py-4">{account}</div>
+              {/* The menu scrolls on its own; the account row stays put at the bottom. */}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">{navigation}</div>
+              <div className="shrink-0 border-t border-line px-3 py-4">{account}</div>
             </aside>
 
             {menuOpen ? (
@@ -353,7 +375,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                   onClick={() => setMenuOpen(false)}
                 />
                 <aside className="absolute inset-y-0 left-0 flex w-[min(84vw,300px)] flex-col bg-surface shadow-lg animate-fade-in">
-                  <div className="flex items-start justify-between px-5 pb-5 pt-5">
+                  <div className="flex shrink-0 items-start justify-between px-5 pb-5 pt-5">
                     <div>
                       {logo}
                       <p className="mt-3 text-xs font-medium text-fg-subtle">Staff workspace</p>
@@ -367,8 +389,8 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                       <X className="size-5" aria-hidden="true" />
                     </button>
                   </div>
-                  {navigation}
-                  <div className="mt-auto border-t border-line px-3 py-4">{account}</div>
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">{navigation}</div>
+                  <div className="shrink-0 border-t border-line px-3 py-4">{account}</div>
                 </aside>
               </div>
             ) : null}
@@ -386,16 +408,16 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                     <Menu className="size-5" aria-hidden="true" />
                   </button>
 
-                  <form action="/admin/reports/" method="get" role="search" className="relative min-w-0 max-w-xl flex-1">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
-                    <input
-                      type="search"
-                      name="q"
-                      aria-label="Search reports by patient, mobile, report number or test"
-                      placeholder="Search reports: name, mobile, report no."
-                      className="h-10 w-full rounded-md border border-line-input bg-canvas pl-10 pr-3 text-sm text-fg outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-focus focus:bg-surface focus:shadow-focus"
-                    />
-                  </form>
+                  <GlobalSearch />
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById("staff-global-search")?.focus()}
+                    className="hidden h-10 shrink-0 items-center gap-2 rounded-md border border-line-strong px-3 text-sm font-medium text-fg hover:bg-surface-muted md:inline-flex"
+                    title="Scan a sample barcode into the search box"
+                  >
+                    <ScanLine className="size-4 text-accent" aria-hidden="true" /> Scan
+                  </button>
+                  <NewOrderButton className="hidden h-10 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-fg-inverse hover:bg-primary-hover sm:inline-flex" />
 
                   <div className="ml-auto flex items-center gap-3">
                     <span className="hidden whitespace-nowrap text-sm text-fg-subtle xl:inline">{businessDate}</span>

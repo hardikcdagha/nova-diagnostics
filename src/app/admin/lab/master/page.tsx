@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, FlaskConical, LayoutTemplate, Library, Plus, Search, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Drawer, EmptyState, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
-import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, savePriceList, saveTest, type Master } from "@/lib/lab/api";
+import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, saveTest, type Master } from "@/lib/lab/api";
 import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
-import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, loadStarterCatalogue } from "@/lib/lab/starterCatalogue";
+import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
 
 type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists";
@@ -92,7 +92,7 @@ export default function LabMasterPage() {
               { value: "panels", label: "Panels", count: master?.panels.length },
               { value: "parameters", label: "Parameters", count: master?.parameters.length },
               { value: "doctors", label: "Doctors", count: master?.doctors.length },
-              { value: "lists", label: "Price lists and centres" },
+              { value: "lists", label: "Collection centres" },
             ]}
           />
         </div>
@@ -392,7 +392,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
     if (!CODE_RE.test(code)) return setErr("Code: capital letters, numbers or _ only, up to 24.");
     if (!f.name.trim()) return setErr("Enter the name.");
     if (f.result_type === "option" && !f.options.trim()) return setErr("List the choices for this picklist.");
-    if (f.result_type === "calculated") {
+    if (f.result_type === "calculated" || (f.result_type === "numeric" && f.formula.trim())) {
       try {
         const refs = checkFormula(f.formula);
         const known = new Set(master.parameters.map((p) => p.code));
@@ -436,7 +436,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
           decimals: Math.max(0, Math.min(4, Number(f.decimals) || 0)),
           options: f.options.split(",").map((x) => x.trim()).filter(Boolean),
           default_value: f.default_value.trim() || null,
-          formula: f.result_type === "calculated" ? f.formula.trim() : null,
+          formula: f.result_type === "calculated" || f.result_type === "numeric" ? f.formula.trim() || null : null,
           method: f.method.trim() || null,
           specimen: f.specimen.trim() || null,
           interpretation: f.interpretation.trim() || null,
@@ -506,8 +506,17 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
             <Input id="pm-options" value={f.options} onChange={(e) => set("options", e.target.value)} />
           </Field>
         ) : null}
-        {f.result_type === "calculated" ? (
-          <Field id="pm-formula" label="Formula" hint="Use other parameters' codes in braces. + - * / ^ and brackets, e.g. {TCHOL} - {HDL} - {TG} / 5">
+        {f.result_type === "calculated" || f.result_type === "numeric" ? (
+          <Field
+            id="pm-formula"
+            label={f.result_type === "calculated" ? "Formula" : "Auto-fill formula"}
+            optional={f.result_type === "numeric"}
+            hint={
+              f.result_type === "calculated"
+                ? "Codes in braces with + - * / ^ and brackets, e.g. {TCHOL} - {HDL} - {TG} / 5. Also if(), min(), max(), {AGE} in years and {FEMALE} or {MALE} as 1 or 0."
+                : "Fills the value from other results, and staff can still type the analyser's value over it, e.g. {PCV} / {RBC} * 10 for MCV."
+            }
+          >
             <Input id="pm-formula" value={f.formula} onChange={(e) => set("formula", e.target.value)} className="font-mono" />
           </Field>
         ) : null}
@@ -795,7 +804,6 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
   const [comps, setComps] = useState<Array<{ panel_id: string | null; parameter_id: string | null }>>(
     (init?.lab_test_components ?? []).sort((a, b) => a.position - b.position).map((c) => ({ panel_id: c.panel_id, parameter_id: c.parameter_id })),
   );
-  const [prices, setPrices] = useState<Record<string, string>>(Object.fromEntries((init?.lab_test_prices ?? []).map((p) => [p.price_list_id, String(Number(p.price_inr))])));
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -811,7 +819,6 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
     if (!comps.some((c) => c.panel_id === o.panel_id && c.parameter_id === o.parameter_id)) setComps((l) => [...l, { panel_id: o.panel_id, parameter_id: o.parameter_id }]);
     setPick("");
   };
-  const otherLists = master.priceLists.filter((l) => !l.is_default);
 
   const save = async () => {
     setErr("");
@@ -837,9 +844,7 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
           is_active: f.is_active,
         },
         comps,
-        Object.entries(prices)
-          .filter(([, v]) => v.trim() !== "" && !Number.isNaN(Number(v)))
-          .map(([price_list_id, v]) => ({ price_list_id, price_inr: Number(v) })),
+        [],
       );
       await onSaved();
       toast({ tone: "success", title: "Test saved", description: f.name.trim() });
@@ -913,19 +918,6 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
             <Input id="ts-cont" value={f.container} onChange={(e) => set("container", e.target.value)} placeholder="EDTA, plain, fluoride…" />
           </Field>
         </div>
-        {otherLists.length ? (
-          <div className="rounded-lg border border-line p-4">
-            <p className="text-sm font-semibold text-fg">Other price lists</p>
-            <p className="text-xs text-fg-subtle">Leave blank to use the standard price.</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              {otherLists.map((l) => (
-                <Field key={l.id} id={`ts-pl-${l.id}`} label={l.name}>
-                  <Input id={`ts-pl-${l.id}`} inputMode="decimal" value={prices[l.id] ?? ""} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value.replace(/[^\d.]/g, "") }))} />
-                </Field>
-              ))}
-            </div>
-          </div>
-        ) : null}
         <Checkbox id="ts-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown at registration)" />
       </div>
     </Drawer>
@@ -1004,18 +996,7 @@ function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; o
 
 function ListsAndCentres({ master, onChanged }: { master: Master; onChanged: () => Promise<void> }) {
   const { toast } = useFeedback();
-  const [listName, setListName] = useState("");
   const [centre, setCentre] = useState({ name: "", price_list_id: "" });
-  const addList = async () => {
-    if (!listName.trim()) return;
-    try {
-      await savePriceList({ name: listName.trim() });
-      setListName("");
-      await onChanged();
-    } catch (e) {
-      toast({ tone: "danger", title: "Couldn't add", description: e instanceof Error ? e.message : undefined });
-    }
-  };
   const addCentre = async () => {
     if (!centre.name.trim()) return;
     try {
@@ -1027,50 +1008,23 @@ function ListsAndCentres({ master, onChanged }: { master: Master; onChanged: () 
     }
   };
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <h2 className="font-semibold text-fg">Price lists</h2>
-        <p className="mt-1 text-sm text-fg-subtle">For collection centres, corporate panels or camps. Set each test&apos;s price per list in the test.</p>
-        <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
-          {master.priceLists.map((l) => (
-            <li key={l.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-              {l.name}
-              {l.is_default ? <Badge tone="accent">Standard</Badge> : null}
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex gap-2">
-          <Input aria-label="New price list" placeholder="New price list name" value={listName} onChange={(e) => setListName(e.target.value)} />
-          <Button variant="secondary" icon={<Plus />} onClick={() => void addList()}>
-            Add
-          </Button>
-        </div>
-      </Card>
+    <div className="grid max-w-2xl gap-6">
       <Card>
         <h2 className="font-semibold text-fg">Collection centres</h2>
-        <p className="mt-1 text-sm text-fg-subtle">Choosing a centre at registration applies its price list.</p>
+        <p className="mt-1 text-sm text-fg-subtle">Places where samples are collected. Every test is billed at its standard price.</p>
         {master.centres.length ? (
           <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
             {master.centres.map((c) => (
               <li key={c.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 {c.name}
-                <span className="text-fg-subtle">{master.priceLists.find((l) => l.id === c.price_list_id)?.name ?? "Standard"}</span>
               </li>
             ))}
           </ul>
         ) : (
           <p className="mt-4 text-sm text-fg-subtle">No centres yet. Everything is billed at the main lab.</p>
         )}
-        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
           <Input aria-label="Centre name" placeholder="Centre name" value={centre.name} onChange={(e) => setCentre((c) => ({ ...c, name: e.target.value }))} />
-          <Select aria-label="Price list" value={centre.price_list_id} onChange={(e) => setCentre((c) => ({ ...c, price_list_id: e.target.value }))}>
-            <option value="">Standard</option>
-            {master.priceLists.filter((l) => !l.is_default).map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </Select>
           <Button variant="secondary" icon={<Plus />} onClick={() => void addCentre()}>
             Add
           </Button>
@@ -1133,6 +1087,24 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
   const [error, setError] = useState("");
   const have = new Set(master.parameters.map((p) => p.code));
   const missing = STARTER_PARAMETERS.filter((p) => !have.has(p.code)).length;
+  // Once loaded, offer the newer calculations and ranges without touching anything the lab edited.
+  const loadedBefore = master.panels.some((p) => STARTER_PANELS.some((sp) => sp.code === p.code));
+  const updates = loadedBefore ? planCatalogueUpdate(master) : [];
+  const runUpdate = async () => {
+    setError("");
+    setProgress({ done: 0, total: updates.length, label: "Starting" });
+    try {
+      await applyCatalogueUpdate(master, (done, total, label) => setProgress({ done, total, label }));
+      await onSaved();
+      toast({ tone: "success", title: "Catalogue updated", description: "New visits get the added values. Visits already registered keep their rows." });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong. What was saved is kept; run it again to finish.");
+      await onSaved();
+    } finally {
+      setProgress(null);
+    }
+  };
   const run = async () => {
     setError("");
     setProgress({ done: 0, total: 1, label: "Starting" });
@@ -1160,17 +1132,37 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
           <Button variant="ghost" onClick={onClose} disabled={Boolean(progress)}>
             Close
           </Button>
-          <Button loading={Boolean(progress)} disabled={missing === 0} onClick={() => void run()}>
-            {missing === 0 ? "Already loaded" : `Load ${missing} parameters`}
-          </Button>
+          {updates.length ? (
+            <Button loading={Boolean(progress)} onClick={() => void runUpdate()}>
+              Apply {updates.length} update{updates.length === 1 ? "" : "s"}
+            </Button>
+          ) : (
+            <Button loading={Boolean(progress)} disabled={missing === 0 || loadedBefore} onClick={() => void run()}>
+              {missing === 0 || loadedBefore ? "Up to date" : `Load ${missing} parameters`}
+            </Button>
+          )}
         </div>
       }
     >
       <div className="flex flex-col gap-4 text-sm">
         {error ? <Alert tone="danger">{error}</Alert> : null}
+        {updates.length ? (
+          <div className="rounded-md border border-line">
+            <p className="border-b border-line px-3 py-2 font-semibold text-fg">Updates for the catalogue you loaded</p>
+            <ul className="max-h-72 divide-y divide-line overflow-y-auto">
+              {updates.map((u, i) => (
+                <li key={i} className="px-3 py-2">
+                  <span className="font-medium text-fg">{u.label}</span>
+                  <span className="block text-xs text-fg-subtle">{u.kind === "ranges" ? "Fills in children's ranges and updates to commonly printed Indian lab intervals" : u.detail}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="border-t border-line px-3 py-2 text-xs text-fg-subtle">Only values still exactly as first loaded are changed. Anything your pathologist edited stays as it is.</p>
+          </div>
+        ) : null}
         <p className="text-fg-muted">
           Adds {STARTER_PARAMETERS.length} parameters with units and typical adult reference ranges (by sex where they differ), critical limits for key values, calculated
-          results (LDL, VLDL, indirect bilirubin, globulin, A/G ratio, BUN, eAG, transferrin saturation), {STARTER_PANELS.length} panels and{" "}
+          results (red cell indices, absolute counts, LDL, VLDL, non-HDL, lipid ratios, indirect bilirubin, globulin, A/G ratio, BUN, eGFR, eAG, UIBC, transferrin saturation), {STARTER_PANELS.length} panels and{" "}
           {STARTER_PANELS.length + STARTER_SINGLE_TESTS.length} billable tests at ₹0.
         </p>
         <div className="grid gap-2 sm:grid-cols-2">

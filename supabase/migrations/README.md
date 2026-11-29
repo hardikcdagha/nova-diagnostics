@@ -139,3 +139,15 @@ Apply after the Nova Lab core file. Additive; staff only.
 Verified locally: applies and re-runs cleanly; critical calls can't be edited
 or deleted; SD must be above 0; a QC value can't be changed or deleted, but
 its action note can be added; outsiders see nothing.
+
+## 20261130120000_lab_visit_birthdate.sql (date of birth on orders)
+
+Apply after the Nova Lab core file. Additive; staff only.
+
+- Adds a nullable `date_of_birth` to `lab_visits` (1900 to today).
+- Re-creates `lab_register_visit` with one change: it stores
+  `p->>'date_of_birth'` when the order form sends it. Everything else in the
+  function is unchanged.
+
+Until it is applied, the order form still works: it works out the age from
+the birthdate and saves the age; the birthdate itself isn't kept.
