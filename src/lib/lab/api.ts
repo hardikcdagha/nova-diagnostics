@@ -31,7 +31,9 @@ export function explain(error: { message?: string; code?: string } | null | unde
   if (/duplicate key/i.test(m)) return "That code is already used. Choose another.";
   if (/violates foreign key/i.test(m)) return "This is still used elsewhere, so it can't be removed. Mark it inactive instead.";
   if (/Staff only|row-level security/i.test(m)) return "Your account isn't allowed to do this.";
-  return fallback;
+  if (/JWT expired|invalid JWT|refresh token|not authenticated|PGRST301|PGRST303/i.test(`${m} ${error?.code ?? ""}`)) return `${fallback} Your sign-in has expired. Sign out, sign in again, then reload this page.`;
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed|timed? ?out/i.test(m)) return `${fallback} The database couldn't be reached. Check the internet connection and try again.`;
+  return m ? `${fallback} (${m})` : fallback;
 }
 
 function must<T>(res: { data: T | null; error: { message?: string; code?: string } | null }, fallback: string): T {
@@ -146,6 +148,8 @@ export type RegisterInput = {
   age_years?: number | null;
   age_months?: number | null;
   age_days?: number | null;
+  /** Saved once the birthdate migration is applied; ignored before that. */
+  date_of_birth?: string | null;
   sex: string;
   mobile?: string | null;
   email?: string | null;

@@ -17,19 +17,33 @@ type Visit = {
   doctor_name: string | null;
   status: string;
   lab_visit_tests: Array<{ test_name: string; status: string }>;
-  lab_invoices: { total_inr: number } | Array<{ total_inr: number }> | null;
+  patient_id: string | null;
+  mobile: string | null;
+  lab_invoices: Inv | Inv[] | null;
 };
+type Pay = { amount_inr: number; received_at: string };
+type Inv = { subtotal_inr: number; discount_inr: number; total_inr: number; lab_payments: Pay[] };
 
 const monthBounds = (m: string) => {
   const [y, mo] = m.split("-").map(Number);
   const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   return { from: `${m}-01`, to: `${m}-${String(last).padStart(2, "0")}` };
 };
-const total = (v: Visit) => {
-  const inv = Array.isArray(v.lab_invoices) ? v.lab_invoices[0] : v.lab_invoices;
-  return inv ? Number(inv.total_inr) : 0;
+const invOf = (v: Visit) => (Array.isArray(v.lab_invoices) ? v.lab_invoices[0] : v.lab_invoices) ?? null;
+const total = (v: Visit) => Number(invOf(v)?.total_inr ?? 0);
+// Spec section 7: receipts and refunds as of now; outstanding = net billed - net paid.
+const money = (v: Visit) => {
+  const inv = invOf(v);
+  const pays = inv?.lab_payments ?? [];
+  const receipts = pays.filter((p) => Number(p.amount_inr) > 0).reduce((n, p) => n + Number(p.amount_inr), 0);
+  const refunds = -pays.filter((p) => Number(p.amount_inr) < 0).reduce((n, p) => n + Number(p.amount_inr), 0);
+  const gross = Number(inv?.subtotal_inr ?? 0);
+  const discount = Number(inv?.discount_inr ?? 0);
+  const net = Number(inv?.total_inr ?? 0);
+  return { gross, discount, net, receipts, refunds, paid: receipts - refunds, due: net - (receipts - refunds) };
 };
-const who = (v: Visit) => v.doctor_name?.trim() || "Self (no doctor)";
+const patientKey = (v: Visit) => v.patient_id ?? `${v.mobile ?? v.id}|${v.patient_name.trim().toLowerCase()}`;
+const who = (v: Visit) => v.doctor_name?.split(",")[0].trim() || "Walk-in / no referrer";
 
 export default function ReferralsPage() {
   const [month, setMonth] = useState(todayIST().slice(0, 7));
@@ -45,7 +59,7 @@ export default function ReferralsPage() {
       const { from, to } = monthBounds(month);
       const res = await staffSupabase
         .from("lab_visits")
-        .select("id, lab_no, visit_date, patient_name, doctor_name, status, lab_visit_tests(test_name, status), lab_invoices(total_inr)")
+        .select("id, lab_no, visit_date, patient_name, patient_id, mobile, doctor_name, status, lab_visit_tests(test_name, status), lab_invoices(subtotal_inr, discount_inr, total_inr, lab_payments(amount_inr, received_at))")
         .gte("visit_date", from)
         .lte("visit_date", to)
         .neq("status", "cancelled")
@@ -64,17 +78,26 @@ export default function ReferralsPage() {
   }, [load]);
 
   const summary = useMemo(() => {
-    const m = new Map<string, { name: string; visits: number; tests: number; billed: number }>();
+    type S = { name: string; patients: Set<string>; visits: number; tests: number; gross: number; discount: number; net: number; receipts: number; refunds: number; due: number };
+    const m = new Map<string, S>();
     for (const v of visits) {
       const k = who(v);
-      const row = m.get(k) ?? { name: k, visits: 0, tests: 0, billed: 0 };
+      const row = m.get(k) ?? { name: k, patients: new Set<string>(), visits: 0, tests: 0, gross: 0, discount: 0, net: 0, receipts: 0, refunds: 0, due: 0 };
+      const mo = money(v);
+      row.patients.add(patientKey(v));
       row.visits += 1;
       row.tests += v.lab_visit_tests.filter((t) => t.status !== "cancelled").length;
-      row.billed += total(v);
+      row.gross += mo.gross;
+      row.discount += mo.discount;
+      row.net += mo.net;
+      row.receipts += mo.receipts;
+      row.refunds += mo.refunds;
+      row.due += mo.due;
       m.set(k, row);
     }
     return [...m.values()].sort((a, b) => b.visits - a.visits);
   }, [visits]);
+  const overallPatients = useMemo(() => new Set(visits.map(patientKey)).size, [visits]);
 
   const mine = doctor ? visits.filter((v) => who(v) === doctor) : [];
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -87,8 +110,11 @@ export default function ReferralsPage() {
 
   const download = () => {
     const rows = doctor
-      ? [["Date", "Lab no.", "Patient", "Tests", "Billed (INR)"], ...mine.map((v) => [v.visit_date, v.lab_no, v.patient_name, v.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join("; "), total(v)])]
-      : [["Referred by", "Patients", "Tests", "Billed (INR)"], ...summary.map((s) => [s.name, s.visits, s.tests, s.billed])];
+      ? [["Date", "Lab no.", "Patient", "Tests", "Billed (INR)", "Paid (INR)", "Due (INR)"], ...mine.map((v) => [v.visit_date, v.lab_no, v.patient_name, v.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join("; "), total(v), money(v).paid, money(v).due])]
+      : [
+          ["Referred by", "Unique patients", "Orders", "Tests", "Gross (INR)", "Discounts (INR)", "Net billed (INR)", "Received (INR)", "Refunds (INR)", "Outstanding (INR)"],
+          ...summary.map((s) => [s.name, s.patients.size, s.visits, s.tests, s.gross, s.discount, s.net, s.receipts, s.refunds, s.due]),
+        ];
     const text = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
     const a = document.createElement("a");
@@ -103,7 +129,7 @@ export default function ReferralsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Doctor statements</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Patients and tests referred by each doctor in a month.</p>
+          <p className="mt-1 text-sm text-fg-subtle">Patients, tests, billing and dues by referring doctor for orders registered in the month (India time). Received and outstanding are as of now.</p>
         </div>
         <div className="flex gap-2">
           <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); setDoctor(null); }} className="w-44" />
@@ -147,6 +173,8 @@ export default function ReferralsPage() {
                     <TH>Patient</TH>
                     <TH>Tests</TH>
                     <TH className="text-right">Billed</TH>
+                    <TH className="text-right">Paid</TH>
+                    <TH className="text-right">Due</TH>
                   </tr>
                 </THead>
                 <TBody>
@@ -161,13 +189,17 @@ export default function ReferralsPage() {
                       <TD className="text-sm">{v.patient_name}</TD>
                       <TD className="max-w-xs text-sm text-fg-muted">{v.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ")}</TD>
                       <TD className="text-right tabular">{rupees(total(v))}</TD>
+                      <TD className="text-right tabular">{rupees(money(v).paid)}</TD>
+                      <TD className={`text-right tabular ${money(v).due > 0 ? "text-danger" : ""}`}>{rupees(money(v).due)}</TD>
                     </TR>
                   ))}
                   <TR>
                     <TD colSpan={4} className="font-semibold">
-                      {mine.length} patient{mine.length === 1 ? "" : "s"}
+                      {new Set(mine.map(patientKey)).size} patients · {mine.length} orders
                     </TD>
                     <TD className="text-right font-semibold tabular">{rupees(mine.reduce((n, v) => n + total(v), 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(mine.reduce((n, v) => n + money(v).paid, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(mine.reduce((n, v) => n + money(v).due, 0))}</TD>
                   </TR>
                 </TBody>
               </Table>
@@ -179,8 +211,13 @@ export default function ReferralsPage() {
                   <tr>
                     <TH>Referred by</TH>
                     <TH className="text-right">Patients</TH>
+                    <TH className="text-right">Orders</TH>
                     <TH className="text-right">Tests</TH>
-                    <TH className="text-right">Billed</TH>
+                    <TH className="text-right">Gross</TH>
+                    <TH className="text-right">Discounts</TH>
+                    <TH className="text-right">Net billed</TH>
+                    <TH className="text-right">Received</TH>
+                    <TH className="text-right">Outstanding</TH>
                     <TH className="text-right print:hidden">Statement</TH>
                   </tr>
                 </THead>
@@ -188,9 +225,17 @@ export default function ReferralsPage() {
                   {summary.map((s) => (
                     <TR key={s.name}>
                       <TD className="font-medium">{s.name}</TD>
+                      <TD className="text-right tabular">{s.patients.size}</TD>
                       <TD className="text-right tabular">{s.visits}</TD>
                       <TD className="text-right tabular">{s.tests}</TD>
-                      <TD className="text-right tabular">{rupees(s.billed)}</TD>
+                      <TD className="text-right tabular">{rupees(s.gross)}</TD>
+                      <TD className="text-right tabular">{s.discount ? `-${rupees(s.discount)}` : "-"}</TD>
+                      <TD className="text-right tabular font-medium">{rupees(s.net)}</TD>
+                      <TD className="text-right tabular">
+                        {rupees(s.receipts - s.refunds)}
+                        {s.refunds ? <span className="block text-xs text-fg-subtle">after {rupees(s.refunds)} refunds</span> : null}
+                      </TD>
+                      <TD className={`text-right tabular ${s.due > 0 ? "font-semibold text-danger" : s.due < 0 ? "text-success" : ""}`}>{s.due < 0 ? `${rupees(-s.due)} credit` : rupees(s.due)}</TD>
                       <TD className="text-right print:hidden">
                         <Button size="sm" variant="ghost" onClick={() => setDoctor(s.name)}>
                           Open
@@ -200,9 +245,14 @@ export default function ReferralsPage() {
                   ))}
                   <TR>
                     <TD className="font-semibold">Total</TD>
+                    <TD className="text-right font-semibold tabular" title="Each patient counted once across all doctors">{overallPatients}</TD>
                     <TD className="text-right font-semibold tabular">{visits.length}</TD>
                     <TD className="text-right font-semibold tabular">{summary.reduce((n, s) => n + s.tests, 0)}</TD>
-                    <TD className="text-right font-semibold tabular">{rupees(summary.reduce((n, s) => n + s.billed, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(summary.reduce((n, s) => n + s.gross, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">-{rupees(summary.reduce((n, s) => n + s.discount, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(summary.reduce((n, s) => n + s.net, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(summary.reduce((n, s) => n + s.receipts - s.refunds, 0))}</TD>
+                    <TD className="text-right font-semibold tabular">{rupees(summary.reduce((n, s) => n + s.due, 0))}</TD>
                     <TD className="print:hidden" />
                   </TR>
                 </TBody>

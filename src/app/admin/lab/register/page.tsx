@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardList, FlaskConical, Printer, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
 import { loadMaster, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
+import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
+import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
 
 type Sex = "female" | "male" | "other";
 type Picked = { test: LabTest; price: number };
@@ -18,10 +21,37 @@ type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; 
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
 type Match = { source: "patient" | "visit"; id: string | null; name: string; age_years?: number | null; sex?: string | null; email?: string | null; address?: string | null };
 
-const blank = { name: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
+/**
+ * Age in years from the birthdate. Under a year, months and days are kept
+ * too (not shown) so a baby gets the right normal ranges.
+ */
+function ageFromDob(dob: string, today: string) {
+  const [by, bm, bd] = dob.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  if (!by || !bm || !bd) return null;
+  let y = ty - by;
+  let m = tm - bm;
+  let d = td - bd;
+  if (d < 0) {
+    m -= 1;
+    d += new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
+  }
+  if (m < 0) {
+    y -= 1;
+    m += 12;
+  }
+  if (y < 0 || y > 130) return null;
+  if (y >= 1) return { years: String(y), months: "", days: "" };
+  return { years: "0", months: m ? String(m) : "", days: String(d) };
+}
+
+const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "Clinical pathology"];
+
+const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
 
 export default function LabRegisterPage() {
   const { toast } = useFeedback();
+  const router = useRouter();
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
   const [p, setP] = useState(blank);
@@ -65,17 +95,18 @@ export default function LabRegisterPage() {
     const from = new URLSearchParams(window.location.search).get("from");
     if (!from) return;
     void (async () => {
-      const { data } = await staffSupabase
-        .from("lab_visits")
-        .select("patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name")
-        .eq("id", from)
-        .maybeSingle();
+      const cols = "patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name";
+      // The birthdate column exists once its migration is applied; fall back without it.
+      let res = await staffSupabase.from("lab_visits").select(`${cols}, date_of_birth`).eq("id", from).maybeSingle();
+      if (res.error) res = await staffSupabase.from("lab_visits").select(cols).eq("id", from).maybeSingle();
+      const data = res.data;
       if (!data) return;
       const v = data as Record<string, string | number | null>;
       setPatientId((v.patient_id as string) ?? null);
       setP((x) => ({
         ...x,
         name: String(v.patient_name ?? ""),
+        dob: v.date_of_birth ? String(v.date_of_birth) : "",
         years: v.age_years != null ? String(v.age_years) : "",
         months: v.age_months != null ? String(v.age_months) : "",
         days: v.age_days != null ? String(v.age_days) : "",
@@ -83,7 +114,32 @@ export default function LabRegisterPage() {
         mobile: String(v.mobile ?? ""),
         email: String(v.email ?? ""),
         address: String(v.address ?? ""),
-        doctor: String(v.doctor_name ?? "").split(",")[0],
+        // The referrer belongs to each order, so a repeat patient starts as walk-in again.
+        doctor: "",
+      }));
+    })();
+  }, []);
+
+  // From the New order popup: ?name= or ?mobile= for a new patient, ?patient=<account id> for a patient account.
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const name = qs.get("name")?.trim();
+    const mobile = qs.get("mobile")?.replace(/\D/g, "");
+    const account = qs.get("patient");
+    void (async () => {
+      if (name || mobile) setP((x) => ({ ...x, name: name ?? x.name, mobile: mobile ?? x.mobile }));
+      if (!account) return;
+      const { data } = await staffSupabase.from("patients").select("id, full_name, age, gender, mobile, email").eq("id", account).maybeSingle();
+      if (!data) return;
+      const a = data as { id: string; full_name: string; age: number | null; gender: string | null; mobile: string | null; email: string | null };
+      setPatientId(a.id);
+      setP((x) => ({
+        ...x,
+        name: a.full_name,
+        years: a.age != null ? String(a.age) : x.years,
+        sex: (["female", "male", "other"].includes(String(a.gender)) ? a.gender : x.sex) as Sex | "",
+        mobile: a.mobile ?? x.mobile,
+        email: a.email ?? x.email,
       }));
     })();
   }, []);
@@ -111,33 +167,40 @@ export default function LabRegisterPage() {
     })();
   }, []);
 
-  const priceFor = (t: LabTest, listId = priceListId) => {
-    const custom = t.lab_test_prices?.find((x) => x.price_list_id === listId);
-    return Number(custom ? custom.price_inr : t.price_inr);
-  };
+  // One standard rate per test, set on the Test prices page.
+  const priceFor = (t: LabTest) => Number(t.price_inr);
 
-  // Changing the centre or price list re-prices what's already picked.
-  const applyPriceList = (listId: string) => {
-    setPriceListId(listId);
-    setPicked((list) => list.map((x) => ({ ...x, price: priceFor(x.test, listId) })));
-  };
-
-  const results = useMemo(() => {
+  // Every active test, grouped like the report, filtered by what's typed.
+  const groups = useMemo(() => {
     if (!master) return [];
     const s = q.trim().toLowerCase();
-    const pool = master.tests.filter((t) => t.is_active && !picked.some((x) => x.test.id === t.id));
-    if (!s) return [];
-    return pool
-      .filter((t) => t.code.toLowerCase().startsWith(s) || t.name.toLowerCase().includes(s))
-      .sort((a, b) => Number(b.code.toLowerCase() === s) - Number(a.code.toLowerCase() === s))
-      .slice(0, 8);
-  }, [master, q, picked]);
+    const pool = master.tests
+      .filter((t) => t.is_active && (s ? t.code.toLowerCase().startsWith(s) || t.name.toLowerCase().includes(s) : !t.code.startsWith("DEMO")))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    // Single tests have no category; use their parameter's (or panel's) department.
+    const dept = (t: LabTest) => {
+      const c = t.lab_test_components?.[0];
+      return (
+        t.category ||
+        (c?.parameter_id ? master.parameters.find((x) => x.id === c.parameter_id)?.department : null) ||
+        (c?.panel_id ? master.panels.find((x) => x.id === c.panel_id)?.department : null) ||
+        "Other tests"
+      );
+    };
+    const by = new Map<string, LabTest[]>();
+    for (const t of pool) {
+      const g = dept(t);
+      by.set(g, [...(by.get(g) ?? []), t]);
+    }
+    return [...by.entries()]
+      .sort(([a], [b]) => (GROUP_ORDER.indexOf(a) + 1 || 99) - (GROUP_ORDER.indexOf(b) + 1 || 99))
+      .map(([name, tests]) => ({ name, tests }));
+  }, [master, q]);
+  const firstMatch = q.trim() ? groups[0]?.tests[0] : undefined;
 
-  const add = (t: LabTest) => {
-    setPicked((list) => [...list, { test: t, price: priceFor(t) }]);
-    setQ("");
+  const toggle = (t: LabTest) => {
+    setPicked((list) => (list.some((x) => x.test.id === t.id) ? list.filter((x) => x.test.id !== t.id) : [...list, { test: t, price: priceFor(t) }]));
     setErrors((e) => ({ ...e, tests: "" }));
-    searchRef.current?.focus();
   };
 
   const subtotal = picked.reduce((s, x) => s + x.price, 0);
@@ -184,27 +247,31 @@ export default function LabRegisterPage() {
 
   const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
 
-  const addDoctor = async () => {
-    if (!p.doctor.trim()) return;
+  const addDoctor = async (name: string) => {
     try {
-      const d = await saveDoctor({ name: p.doctor.trim() });
+      const d = await saveDoctor({ name, is_active: true });
       setMaster((m) => (m ? { ...m, doctors: [...m.doctors, d] } : m));
-      toast({ tone: "success", title: "Doctor added", description: d.name });
+      toast({ tone: "success", title: "Referring doctor added", description: d.name });
+      return d;
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't add the doctor", description: e instanceof Error ? e.message : undefined });
+      return null;
     }
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // "Create and enter results" goes straight to result entry for the new order.
+    const enterResults = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "results";
     const found: Record<string, string> = {};
     if (p.name.trim().length < 2) found.name = "Enter the patient's name.";
-    if (!p.years && !p.months && !p.days) found.age = "Enter the age.";
-    if (Number(p.years) > 130 || Number(p.months) > 11 || Number(p.days) > 31) found.age = "Check the age.";
+    if (p.dob && (p.dob > todayIST() || p.dob < "1900-01-01" || !ageFromDob(p.dob, todayIST()))) found.dob = "Check the date of birth, or leave it blank.";
+    if (!p.years && !p.months && !p.days) found.age = "Enter the age in years.";
+    else if (Number(p.years) > 130) found.age = "Check the age.";
     if (!p.sex) found.sex = "Choose the sex. Normal ranges depend on it.";
     if (p.mobile && !isValidIndianMobile(p.mobile)) found.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
-    if (!picked.length) found.tests = "Add at least one test.";
+    if (!picked.length) found.tests = "Tick at least one test.";
     if (billTo === "account" && !account.trim()) found.account = "Enter the company or panel name.";
     if (paying > total) found.pay = "Payment is more than the bill.";
     setErrors(found);
@@ -222,6 +289,7 @@ export default function LabRegisterPage() {
       age_years: p.years ? Number(p.years) : null,
       age_months: p.months ? Number(p.months) : null,
       age_days: p.days ? Number(p.days) : null,
+      date_of_birth: p.dob || null,
       sex: p.sex,
       mobile: p.mobile ? normalizeIndianMobile(p.mobile) : null,
       email: p.email.trim() || null,
@@ -244,6 +312,11 @@ export default function LabRegisterPage() {
     };
     try {
       const res = await registerVisit(input);
+      if (enterResults) {
+        toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
+        router.push(`/admin/lab/visit/?id=${res.visit_id}`);
+        return;
+      }
       setDone({
         ...res,
         total,
@@ -257,7 +330,7 @@ export default function LabRegisterPage() {
           age: [p.years && `${p.years} Y`, p.months && `${p.months} M`, p.days && `${p.days} D`].filter(Boolean).join(" "),
           sex: p.sex,
           mobile: input.mobile ?? "",
-          doctor: input.doctor_name ?? "Self",
+          doctor: input.doctor_name ?? WALK_IN,
           tests: picked,
           subtotal,
           discount: disc,
@@ -452,7 +525,7 @@ export default function LabRegisterPage() {
         <div className="flex min-w-0 flex-col gap-6">
           {/* Patient */}
           <Card>
-            <h2 className="font-semibold text-fg">Patient</h2>
+            <h2 className="font-semibold text-fg">Patient and referrer</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
               <Field id="rg-mobile" label="Mobile" optional hint="Look up to reuse an earlier patient's details." error={err("mobile")}>
                 <Input
@@ -499,17 +572,42 @@ export default function LabRegisterPage() {
               <Field id="rg-name" label="Full name" required error={err("name")}>
                 <Input id="rg-name" value={p.name} onChange={(e) => { set("name", e.target.value); setPatientId(null); }} aria-invalid={errors.name ? true : undefined} aria-describedby={describedBy("rg-name", { error: errors.name })} />
               </Field>
-              <div>
-                <p className="text-sm font-medium text-fg">
-                  Age <span className="text-danger" aria-hidden="true">*</span>
-                </p>
-                <div className="mt-1.5 grid grid-cols-3 gap-2">
-                  <Input id="rg-age" inputMode="numeric" aria-label="Years" placeholder="Years" value={p.years} onChange={(e) => set("years", e.target.value.replace(/\D/g, "").slice(0, 3))} aria-invalid={errors.age ? true : undefined} />
-                  <Input inputMode="numeric" aria-label="Months" placeholder="Months" value={p.months} onChange={(e) => set("months", e.target.value.replace(/\D/g, "").slice(0, 2))} />
-                  <Input inputMode="numeric" aria-label="Days" placeholder="Days" value={p.days} onChange={(e) => set("days", e.target.value.replace(/\D/g, "").slice(0, 2))} />
+                <Field id="rg-dob" label="Date of birth" optional hint="Fills in the age." error={err("dob")}>
+                  <Input
+                    id="rg-dob"
+                    type="date"
+                    min="1900-01-01"
+                    max={todayIST()}
+                    value={p.dob}
+                    onChange={(e) => {
+                      const dob = e.target.value;
+                      const age = dob ? ageFromDob(dob, todayIST()) : null;
+                      setP((x) => ({ ...x, dob, ...(age ?? {}) }));
+                    }}
+                    aria-invalid={errors.dob ? true : undefined}
+                    aria-describedby={describedBy("rg-dob", { hint: !errors.dob, error: errors.dob })}
+                  />
+                </Field>
+                <div>
+                  <p id="rg-age-label" className="text-sm font-medium text-fg">
+                    Age <span className="text-danger" aria-hidden="true">*</span>
+                  </p>
+                  <div className="relative mt-1.5">
+                    <Input
+                      id="rg-age"
+                      inputMode="numeric"
+                      aria-labelledby="rg-age-label"
+                      aria-required="true"
+                      aria-invalid={errors.age ? true : undefined}
+                      value={p.years}
+                      placeholder="-"
+                      onChange={(e) => setP((x) => ({ ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" }))}
+                      className="pr-14 tabular"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">years</span>
+                  </div>
+                  {errors.age ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.age}</p> : null}
                 </div>
-                {errors.age ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.age}</p> : null}
-              </div>
               <div>
                 <p id="rg-sex-label" className="text-sm font-medium text-fg">
                   Sex <span className="text-danger" aria-hidden="true">*</span>
@@ -531,6 +629,14 @@ export default function LabRegisterPage() {
               <Field id="rg-email" label="Email" optional hint="Report also reaches their patient account." error={err("email")}>
                 <Input id="rg-email" type="email" value={p.email} onChange={(e) => set("email", e.target.value)} aria-invalid={errors.email ? true : undefined} aria-describedby={describedBy("rg-email", { hint: !errors.email, error: errors.email })} />
               </Field>
+              <div>
+                <label htmlFor="rg-doctor" className="text-sm font-medium text-fg">
+                  Referred by
+                </label>
+                <div className="mt-1.5">
+                  <ReferrerPicker id="rg-doctor" doctors={master.doctors} value={p.doctor} onChange={(name) => set("doctor", name)} onAdd={addDoctor} />
+                </div>
+              </div>
               <div className="sm:col-span-2">
                 <Field id="rg-address" label="Address" optional>
                   <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
@@ -539,29 +645,70 @@ export default function LabRegisterPage() {
             </div>
           </Card>
 
-          {/* Referral and sample */}
+          {/* Tests: every test with its price; tick the ones ordered */}
+          <Card padded={false} className="overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-semibold text-fg">Tests</h2>
+                <p className="text-sm text-fg-subtle" aria-live="polite">
+                  {picked.length ? `${picked.length} selected · ${rupees(subtotal)}` : "Tick each test to order. Type to filter the list."}
+                </p>
+              </div>
+              <div className="relative sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+                <input
+                  ref={searchRef}
+                  id="rg-tests"
+                  type="search"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (firstMatch) {
+                        toggle(firstMatch);
+                        setQ("");
+                      }
+                    }
+                  }}
+                  placeholder="Filter: CBC, thyroid, sugar…"
+                  aria-label="Filter tests"
+                  aria-invalid={errors.tests ? true : undefined}
+                  className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
+                />
+              </div>
+            </div>
+            {errors.tests ? <p className="px-5 pt-3 text-sm font-medium text-danger">{errors.tests}</p> : null}
+            <div className="max-h-[34rem] overflow-y-auto">
+              {groups.map((g) => (
+                <section key={g.name} aria-label={g.name}>
+                  <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3>
+                  <ul className="divide-y divide-line">
+                    {g.tests.map((t) => {
+                      const on = picked.some((x) => x.test.id === t.id);
+                      return (
+                        <li key={t.id}>
+                          <label className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${on ? "bg-teal-50" : "hover:bg-surface-muted"}`}>
+                            <input type="checkbox" checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
+                            <span className="min-w-0 flex-1">
+                              <span className={`text-sm ${on ? "font-semibold" : "font-medium"} text-fg`}>{t.name}</span> <span className="font-mono text-[11px] text-fg-subtle">{t.code}</span>
+                              {t.sample_type ? <span className="block text-xs text-fg-subtle">{[t.sample_type, t.container].filter(Boolean).join(" · ")}</span> : null}
+                            </span>
+                            <span className="tabular text-sm font-medium text-fg">{rupees(priceFor(t))}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+              {!groups.length ? <p className="px-5 py-6 text-sm text-fg-subtle">No test matches &ldquo;{q}&rdquo;.</p> : null}
+            </div>
+          </Card>
+          {/* Sample */}
           <Card>
-            <h2 className="font-semibold text-fg">Referral and sample</h2>
+            <h2 className="font-semibold text-fg">Sample</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field id="rg-doctor" label="Referred by" optional hint={p.doctor && !doctorMatch ? "Not in the doctors list yet." : "Leave blank for self."}>
-                <Input id="rg-doctor" list="rg-doctors" value={p.doctor} onChange={(e) => set("doctor", e.target.value)} aria-describedby="rg-doctor-hint" />
-              </Field>
-              <datalist id="rg-doctors">
-                {master.doctors.filter((d) => d.is_active).map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {[d.qualification, d.clinic].filter(Boolean).join(", ")}
-                  </option>
-                ))}
-              </datalist>
-              {p.doctor.trim() && !doctorMatch ? (
-                <div className="sm:pt-7">
-                  <Button variant="ghost" size="sm" onClick={() => void addDoctor()}>
-                    Save &quot;{p.doctor.trim()}&quot; to doctors
-                  </Button>
-                </div>
-              ) : (
-                <span className="hidden sm:block" />
-              )}
               {master.centres.length ? (
                 <Field id="rg-centre" label="Collection centre" optional>
                   <Select
@@ -569,8 +716,6 @@ export default function LabRegisterPage() {
                     value={centreId}
                     onChange={(e) => {
                       setCentreId(e.target.value);
-                      const c = master.centres.find((x) => x.id === e.target.value);
-                      if (c?.price_list_id) applyPriceList(c.price_list_id);
                     }}
                   >
                     <option value="">Main lab</option>
@@ -592,7 +737,6 @@ export default function LabRegisterPage() {
                     options={[
                       { value: "lab", label: "Lab" },
                       { value: "home", label: "Home" },
-                      { value: "outside", label: "Outside" },
                     ]}
                   />
                 </div>
@@ -622,96 +766,33 @@ export default function LabRegisterPage() {
             </div>
           </Card>
 
-          {/* Tests */}
-          <Card>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-fg">Tests</h2>
-              <span className="text-sm text-fg-subtle">Type a code or name, press Enter to add</span>
-            </div>
-            <div className="relative mt-4">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
-              <input
-                ref={searchRef}
-                id="rg-tests"
-                type="search"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    if (results[0]) add(results[0]);
-                  }
-                }}
-                placeholder="e.g. CBC, TSH, lipid"
-                aria-label="Add a test"
-                aria-invalid={errors.tests ? true : undefined}
-                className="h-11 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
-              />
-              {results.length ? (
-                <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-md border border-line bg-surface shadow-lg">
-                  {results.map((t, i) => (
-                    <li key={t.id}>
-                      <button
-                        type="button"
-                        onClick={() => add(t)}
-                        className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-surface-muted ${i === 0 ? "bg-surface-muted/60" : ""}`}
-                      >
-                        <span className="min-w-0">
-                          <span className="font-mono text-xs text-fg-subtle">{t.code}</span> <span className="font-medium text-fg">{t.name}</span>
-                        </span>
-                        <span className="tabular text-fg-muted">{rupees(priceFor(t))}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-            {errors.tests ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.tests}</p> : null}
-            {picked.length ? (
-              <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
-                {picked.map((x) => (
-                  <li key={x.test.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                    <span className="min-w-0">
-                      <span className="font-mono text-xs text-fg-subtle">{x.test.code}</span> <span className="font-medium text-fg">{x.test.name}</span>
-                      {x.test.sample_type ? <span className="block text-xs text-fg-subtle">{[x.test.sample_type, x.test.container].filter(Boolean).join(" · ")}</span> : null}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <span className="tabular font-medium">{rupees(x.price)}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${x.test.name}`}
-                        onClick={() => setPicked((l) => l.filter((y) => y.test.id !== x.test.id))}
-                        className="grid size-8 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg"
-                      >
-                        <X className="size-4" />
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </Card>
         </div>
 
         {/* Bill */}
         <aside className="flex flex-col gap-4 xl:sticky xl:top-6 xl:self-start">
           <Card>
             <h2 className="font-semibold text-fg">Bill</h2>
-            {master.priceLists.length > 1 ? (
-              <Field id="rg-pricelist" label="Price list" className="mt-4">
-                <Select id="rg-pricelist" value={priceListId} onChange={(e) => applyPriceList(e.target.value)}>
-                  {master.priceLists.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            ) : null}
-            <dl className="mt-4 flex flex-col gap-2 text-sm">
+            {picked.length ? (
+              <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line text-sm">
+                {picked.map((x) => (
+                  <li key={x.test.id} className="flex items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 truncate text-fg">{x.test.name}</span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <span className="tabular">{rupees(x.price)}</span>
+                      <button type="button" aria-label={`Remove ${x.test.name}`} onClick={() => toggle(x.test)} className="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 rounded-md border border-dashed border-line-strong px-3 py-4 text-center text-sm text-fg-subtle">No tests selected yet</p>
+            )}
+            <dl className="mt-3 flex flex-col gap-2 text-sm">
               <div className="flex justify-between">
                 <dt className="text-fg-muted">
-                  {picked.length} test{picked.length === 1 ? "" : "s"}
+                  Subtotal · {picked.length} test{picked.length === 1 ? "" : "s"}
                 </dt>
                 <dd className="tabular">{rupees(subtotal)}</dd>
               </div>
@@ -787,12 +868,17 @@ export default function LabRegisterPage() {
                 {saveError}
               </Alert>
             ) : null}
-            <Button type="submit" size="lg" block className="mt-5" loading={saving}>
-              {saving ? "Saving…" : "Register and bill"}
-            </Button>
+            <div className="mt-5 flex flex-col gap-2">
+              <Button type="submit" name="intent" value="results" size="lg" block loading={saving}>
+                {saving ? "Saving…" : "Create order and enter results"}
+              </Button>
+              <Button type="submit" name="intent" value="receipt" variant="secondary" block disabled={saving}>
+                Create order and print receipt
+              </Button>
+            </div>
           </Card>
           <p className="px-1 text-xs text-fg-subtle">
-            Results for every parameter are created automatically. Enter them from the <Link href="/admin/lab" className="font-medium text-accent hover:underline">worklist</Link>.
+            Results for every parameter are created automatically. You can also enter them later from the <Link href="/admin/lab" className="font-medium text-accent hover:underline">worklist</Link>.
           </p>
         </aside>
       </div>

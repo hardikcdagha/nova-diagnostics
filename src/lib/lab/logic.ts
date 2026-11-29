@@ -107,7 +107,16 @@ export function formatNumber(n: number, decimals: number) {
 
 /* ---------- Calculated values ---------- */
 
-type Token = { t: "num"; v: number } | { t: "ref"; v: string } | { t: "op"; v: string };
+type Token = { t: "num"; v: number } | { t: "ref"; v: string } | { t: "op"; v: string } | { t: "fn"; v: string };
+
+/** Functions a formula may call. if(test, then[, else]) leaves the value blank when there is no else. */
+const FUNCTIONS = new Set(["IF", "MIN", "MAX", "ABS", "ROUND"]);
+
+/**
+ * Values every formula can read besides parameter codes: the patient's age in
+ * years and sex as 1 or 0, for formulas such as eGFR.
+ */
+export const FORMULA_CONTEXT = ["AGE", "FEMALE", "MALE"] as const;
 
 function tokenize(src: string): Token[] {
   const out: Token[] = [];
@@ -126,7 +135,17 @@ function tokenize(src: string): Token[] {
       while (j < src.length && /[0-9.]/.test(src[j])) j++;
       out.push({ t: "num", v: Number(src.slice(i, j)) });
       i = j;
-    } else if ("+-*/()^".includes(c)) {
+    } else if (/[A-Za-z]/.test(c)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+      const name = src.slice(i, j).toUpperCase();
+      if (!FUNCTIONS.has(name)) throw new Error(`Unknown function "${src.slice(i, j)}". Put parameter codes in braces, like {HB}`);
+      out.push({ t: "fn", v: name });
+      i = j;
+    } else if ((c === "<" || c === ">") && src[i + 1] === "=") {
+      out.push({ t: "op", v: c + "=" });
+      i += 2;
+    } else if ("+-*/()^,<>".includes(c)) {
       out.push({ t: "op", v: c });
       i++;
     } else {
@@ -144,28 +163,64 @@ export function formulaRefs(formula: string): string[] {
 }
 
 /**
- * Evaluate a formula such as "{TCHOL} - {HDL} - {TG} / 5" with + - * / ^ and
- * brackets. No eval. Returns null if a value is missing or the result is not
- * a finite number (for example, division by zero).
+ * Evaluate a formula such as "{TCHOL} - {HDL} - {TG} / 5" with + - * / ^,
+ * brackets, comparisons (< > <= >=) and if/min/max/abs/round. No eval.
+ * Returns null if a value is missing or the result is not a finite number
+ * (for example, division by zero).
  */
 export function evaluateFormula(formula: string, values: Record<string, number | null | undefined>): number | null {
   const tokens = tokenize(formula);
   let pos = 0;
   const peek = () => tokens[pos];
   const take = () => tokens[pos++];
+  const isOp = (v: string) => {
+    const p = peek();
+    return Boolean(p && p.t === "op" && p.v === v);
+  };
+  const expect = (v: string) => {
+    const tok = take();
+    if (!tok || tok.t !== "op" || tok.v !== v) throw new Error(`Missing ${v}`);
+  };
 
+  function call(name: string): number | null {
+    expect("(");
+    const args: Array<number | null> = [];
+    if (!isOp(")")) {
+      args.push(compare());
+      while (isOp(",")) {
+        take();
+        args.push(compare());
+      }
+    }
+    expect(")");
+    const need = (n: number, m = n) => {
+      if (args.length < n || args.length > m) throw new Error(`${name.toLowerCase()}() takes ${n === m ? n : `${n} or ${m}`} values`);
+    };
+    if (name === "IF") {
+      need(2, 3);
+      if (args[0] == null) return null;
+      return args[0] !== 0 ? args[1] : (args[2] ?? null);
+    }
+    if (name === "ABS" || name === "ROUND") {
+      need(1);
+      return args[0] == null ? null : name === "ABS" ? Math.abs(args[0]) : Math.round(args[0]);
+    }
+    if (args.length < 2) throw new Error(`${name.toLowerCase()}() takes 2 or more values`);
+    if (args.some((a) => a == null)) return null;
+    return name === "MIN" ? Math.min(...(args as number[])) : Math.max(...(args as number[]));
+  }
   function primary(): number | null {
     const tok = take();
     if (!tok) throw new Error("Formula ends early");
     if (tok.t === "num") return tok.v;
+    if (tok.t === "fn") return call(tok.v);
     if (tok.t === "ref") {
       const v = values[tok.v];
       return v == null || Number.isNaN(v) ? null : v;
     }
     if (tok.v === "(") {
-      const v = expr();
-      const close = take();
-      if (!close || close.v !== ")") throw new Error("Missing )");
+      const v = compare();
+      expect(")");
       return v;
     }
     if (tok.v === "-") {
@@ -176,8 +231,7 @@ export function evaluateFormula(formula: string, values: Record<string, number |
   }
   function power(): number | null {
     const base = primary();
-    const p = peek();
-    if (p && p.t === "op" && p.v === "^") {
+    if (isOp("^")) {
       take();
       const exp = power();
       return base == null || exp == null ? null : base ** exp;
@@ -202,18 +256,62 @@ export function evaluateFormula(formula: string, values: Record<string, number |
     }
     return v;
   }
+  function compare(): number | null {
+    const v = expr();
+    const p = peek();
+    if (p && p.t === "op" && ["<", ">", "<=", ">="].includes(p.v)) {
+      take();
+      const r = expr();
+      if (v == null || r == null) return null;
+      return Number(p.v === "<" ? v < r : p.v === ">" ? v > r : p.v === "<=" ? v <= r : v >= r);
+    }
+    return v;
+  }
 
-  const result = expr();
+  const result = compare();
   if (pos !== tokens.length) throw new Error("Unexpected text at the end");
   return result != null && Number.isFinite(result) ? result : null;
 }
 
-/** Throws a readable message if the formula is malformed. */
+/** Throws a readable message if the formula is malformed. Returns the parameter codes it reads. */
 export function checkFormula(formula: string) {
   const refs = formulaRefs(formula);
   const sample = Object.fromEntries(refs.map((r) => [r, 1]));
   evaluateFormula(formula, sample);
-  return refs;
+  return refs.filter((r) => !(FORMULA_CONTEXT as readonly string[]).includes(r));
+}
+
+/** Formula values for the patient: age in years and sex flags. */
+export function formulaContext(ageDays: number, sex: string): Record<string, number> {
+  return { AGE: ageDays / 365.25, FEMALE: sex === "female" ? 1 : 0, MALE: sex === "male" ? 1 : 0 };
+}
+
+/* ---------- Differential count ---------- */
+
+/** Parameters that make up a differential leucocyte count, which must add up to 100%. */
+export const DIFFERENTIAL_CODES = ["NEUT", "LYMPH", "MONO", "EOS", "BASO", "BAND", "MYELO", "META", "BLAST", "ATYP"];
+
+/**
+ * Checks a differential count. Returns null when fewer than three parts are
+ * entered (nothing to check), otherwise the total and whether it is 100.
+ */
+export function differentialTotal(values: Array<{ code: string; value: number | null }>) {
+  const parts = values.filter((x) => DIFFERENTIAL_CODES.includes(x.code));
+  const entered = parts.filter((x) => x.value != null);
+  if (parts.length < 3 || entered.length < 3) return null;
+  const total = Math.round(entered.reduce((n, x) => n + (x.value as number), 0) * 10) / 10;
+  // The five usual cells must be entered; bands, blasts and the like are optional.
+  const missing = parts.filter((x) => x.value == null && DIFFERENTIAL_CODES.indexOf(x.code) < 5).length;
+  const complete = missing === 0;
+  return { total, complete, ok: complete && Math.abs(total - 100) < 0.05, missing };
+}
+
+export function differentialMessage(d: { total: number; complete: boolean; ok: boolean; missing: number }) {
+  const t = formatNumber(d.total, d.total % 1 ? 1 : 0);
+  if (d.ok) return `${t}% · adds up`;
+  const gap = Math.round(Math.abs(100 - d.total) * 10) / 10;
+  const diff = d.total < 100 ? `${formatNumber(gap, gap % 1 ? 1 : 0)}% short` : `${formatNumber(gap, gap % 1 ? 1 : 0)}% over`;
+  return d.complete ? `${t}% · ${diff}` : `${t}% so far · ${d.missing} still blank`;
 }
 
 /* ---------- Money ---------- */

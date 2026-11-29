@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BadgeCheck, Ban, Copy, PhoneCall, Eye, FileCheck2, History, MessageCircle, Pencil, Printer, RotateCcw, Save, TestTube2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
@@ -21,7 +21,7 @@ import {
   type PreviousResult,
   type VisitBundle,
 } from "@/lib/lab/api";
-import { ageInDays, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
+import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -40,14 +40,66 @@ type Row = {
   refLow: number | null;
   refHigh: number | null;
   dirty: boolean;
+  /** Filled by its auto-fill formula (staff can type over it). */
+  auto: boolean;
   prev: PreviousResult | null;
   delta: number | null;
 };
 
 function initialRaw(r: LabResult, p: LabParameter | undefined) {
   if (r.value_text != null && r.value_text !== "") return r.value_text;
+  // Formula values are shown to their printed decimals (BUN 14.0), so compare them the same way.
+  if (r.value_num != null && p?.formula && (p.result_type === "calculated" || p.result_type === "numeric")) return formatNumber(Number(r.value_num), p.decimals).replace(/,/g, "");
   if (r.value_num != null) return p && p.result_type === "numeric" ? String(Number(r.value_num)) : String(r.value_num);
   return "";
+}
+
+type Pair = { r: LabResult; p: LabParameter };
+
+/**
+ * Works out every calculated and auto-filled value. Typed values feed the
+ * formulas; calculated values can feed other formulas (for example LDL into
+ * the LDL/HDL ratio), so it runs a few passes. Values are rounded to the
+ * printed decimals before they feed anything else, as on the report.
+ */
+function deriveValues(base: Pair[], text: Record<string, string>, autoFill: (id: string) => boolean, ctx: Record<string, number>) {
+  const byCode: Record<string, number | null> = { ...ctx };
+  const formulaRows = base.filter(({ r, p }) => p.formula && (p.result_type === "calculated" || (p.result_type === "numeric" && autoFill(r.id))));
+  const ids = new Set(formulaRows.map((x) => x.r.id));
+  for (const { r, p } of base) {
+    if (!ids.has(r.id) && p.result_type !== "calculated") byCode[p.code] = parseNumeric(text[r.id] ?? "");
+  }
+  const out: Record<string, number | null> = {};
+  for (let pass = 0; pass < 4; pass++) {
+    for (const { r, p } of formulaRows) {
+      let n: number | null = null;
+      try {
+        n = evaluateFormula(p.formula!, byCode);
+      } catch {
+        n = null;
+      }
+      if (n != null) n = Number(n.toFixed(p.decimals));
+      out[r.id] = n;
+      byCode[p.code] = n;
+    }
+  }
+  return out;
+}
+
+/** Auto-fill results whose saved value differs from the formula: someone typed the analyser's value, so keep it. */
+function typedOver(b: VisitBundle) {
+  const base = b.results.map((r) => ({ r, p: b.parameters[r.parameter_id] })).filter((x): x is Pair => Boolean(x.p));
+  const text = Object.fromEntries(base.map(({ r, p }) => [r.id, initialRaw(r, p)]));
+  const ctx = formulaContext(ageInDays(b.visit.age_years, b.visit.age_months, b.visit.age_days), b.visit.sex);
+  const calc = deriveValues(base, text, () => true, ctx);
+  const out = new Set<string>();
+  for (const { r, p } of base) {
+    if (p.result_type !== "numeric" || !p.formula || !text[r.id].trim()) continue;
+    const saved = parseNumeric(text[r.id]);
+    const c = calc[r.id];
+    if (c == null || saved == null || Math.abs(saved - c) > 0.5 * 10 ** -p.decimals) out.add(r.id);
+  }
+  return out;
 }
 
 function VisitInner() {
@@ -57,6 +109,8 @@ function VisitInner() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"results" | "bill">("results");
   const [raw, setRaw] = useState<Record<string, string>>({});
+  // Auto-fill results staff have typed over; the rest follow their formula.
+  const [manual, setManual] = useState<Set<string>>(new Set());
   const [comments, setComments] = useState<Record<string, string>>({});
   const [pathologist, setPathologist] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "preview" | "reopen">("");
@@ -66,6 +120,8 @@ function VisitInner() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previous, setPrevious] = useState<Record<string, PreviousResult>>({});
   const [calls, setCalls] = useState<CriticalCall[]>([]);
+  // Spec rule 3: show the saved state on screen.
+  const [saveState, setSaveState] = useState<{ kind: "idle" | "saving" | "saved" | "failed"; at?: string; msg?: string }>({ kind: "idle" });
   const [callFor, setCallFor] = useState<Row | null>(null);
   const inputs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>>({});
 
@@ -78,6 +134,7 @@ function VisitInner() {
       const b = await loadVisit(id);
       setBundle(b);
       setRaw(Object.fromEntries(b.results.map((r) => [r.id, initialRaw(r, b.parameters[r.parameter_id])])));
+      setManual(typedOver(b));
       setComments(Object.fromEntries(b.results.map((r) => [r.id, r.comment ?? ""])));
       setError("");
       void loadPrevious(b.visit, [...new Set(b.results.map((r) => r.parameter_id))]).then(setPrevious);
@@ -103,23 +160,20 @@ function VisitInner() {
 
   const rows: Row[] = useMemo(() => {
     if (!bundle || !v) return [];
-    const base = bundle.results
-      .map((r) => ({ r, p: bundle.parameters[r.parameter_id] }))
-      .filter((x): x is { r: LabResult; p: LabParameter } => Boolean(x.p));
-    const byCode: Record<string, number | null> = {};
-    for (const { r, p } of base) {
-      if (p.result_type !== "calculated") byCode[p.code] = parseNumeric(raw[r.id] ?? "");
-    }
+    const base = bundle.results.map((r) => ({ r, p: bundle.parameters[r.parameter_id] })).filter((x): x is Pair => Boolean(x.p));
+    const autoFill = (rid: string) => !manual.has(rid);
+    const calc = deriveValues(base, raw, autoFill, formulaContext(ageDays, v.sex));
     return base.map(({ r, p }) => {
       let text = raw[r.id] ?? "";
       let num: number | null = null;
-      if (p.result_type === "calculated" && p.formula) {
-        try {
-          num = evaluateFormula(p.formula, byCode);
-        } catch {
-          num = null;
-        }
+      let auto = false;
+      if (p.result_type === "calculated") {
+        num = calc[r.id] ?? null;
         text = num == null ? "" : formatNumber(num, p.decimals).replace(/,/g, "");
+      } else if (p.result_type === "numeric" && p.formula && autoFill(r.id) && calc[r.id] != null) {
+        num = calc[r.id]!;
+        text = formatNumber(num, p.decimals).replace(/,/g, "");
+        auto = true;
       } else if (p.result_type === "numeric") {
         num = parseNumeric(text);
       }
@@ -136,13 +190,43 @@ function VisitInner() {
         refLow: range?.low ?? null,
         refHigh: range?.high ?? null,
         dirty: text !== original || (comments[r.id] ?? "") !== (r.comment ?? ""),
+        auto,
         prev: previous[p.id] ?? null,
         delta: bigChange(num, previous[p.id]?.value_num ?? null),
       };
     });
-  }, [bundle, v, raw, comments, ageDays, previous]);
+  }, [bundle, v, raw, manual, comments, ageDays, previous]);
 
   const dirtyCount = rows.filter((x) => x.dirty && x.r.status !== "verified").length;
+
+  // Differential counts must add up to 100% before review or release.
+  const differentials = useMemo(() => {
+    const byTest = new Map<string, Row[]>();
+    for (const x of rows) byTest.set(x.r.visit_test_id, [...(byTest.get(x.r.visit_test_id) ?? []), x]);
+    const out = new Map<string, NonNullable<ReturnType<typeof differentialTotal>>>();
+    for (const [tid, list] of byTest) {
+      const d = differentialTotal(list.map((x) => ({ code: x.p.code, value: x.raw.trim() ? x.num : null })));
+      if (d) out.set(tid, d);
+    }
+    return out;
+  }, [rows]);
+  const diffProblem = [...differentials.values()].find((d) => !d.ok) ?? null;
+  const blockForDifferential = () => {
+    if (!diffProblem) return false;
+    toast({ tone: "danger", title: `Differential count is ${differentialMessage(diffProblem)}`, description: "Neutrophils, lymphocytes, monocytes, eosinophils and basophils must add up to 100% before the report goes for review or release." });
+    return true;
+  };
+
+  // Don't lose typed values to a stray tab close or refresh.
+  useEffect(() => {
+    if (!dirtyCount) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyCount]);
   const filled = rows.filter((x) => x.raw.trim());
   const pendingCount = rows.filter((x) => !x.raw.trim()).length;
   const toVerify = filled.filter((x) => x.r.status !== "verified");
@@ -174,20 +258,53 @@ function VisitInner() {
     return changed.length;
   };
 
+  const stamp = () => new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
   const save = async () => {
     setBusy("save");
+    setSaveState({ kind: "saving" });
     try {
       const n = await persist();
       await load();
-      toast({ tone: "success", title: n ? `Saved ${n} result${n === 1 ? "" : "s"}` : "Nothing to save" });
+      setSaveState({ kind: "saved", at: stamp() });
+      if (!n) toast({ tone: "info", title: "Nothing new to save" });
     } catch (e) {
-      toast({ tone: "danger", title: "Couldn't save", description: e instanceof Error ? e.message : undefined });
+      // Values stay on screen; nothing typed is lost.
+      setSaveState({ kind: "failed", msg: e instanceof Error ? e.message : "Couldn't save." });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // Staff hand the report to the pathologist's review queue.
+  const sendForReview = async () => {
+    if (blockForDifferential()) return;
+    const blanks = rows.filter((x) => !x.raw.trim() && x.p.result_type !== "calculated").length;
+    if (blanks) {
+      const ok = await confirm({
+        title: `${blanks} result${blanks === 1 ? " is" : "s are"} blank`,
+        description: "Blank results are left off the report. Send the rest for review anyway?",
+        confirmLabel: "Send for review",
+        cancelLabel: "Keep entering",
+      });
+      if (!ok) return;
+    }
+    setBusy("save");
+    setSaveState({ kind: "saving" });
+    try {
+      await persist();
+      await load();
+      setSaveState({ kind: "saved", at: stamp() });
+      toast({ tone: "success", title: "Sent for review", description: "It's in the pathologist's Review and sign-off queue." });
+    } catch (e) {
+      setSaveState({ kind: "failed", msg: e instanceof Error ? e.message : "Couldn't save." });
     } finally {
       setBusy("");
     }
   };
 
   const verify = async () => {
+    if (blockForDifferential()) return;
     const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
     const jumps = filled.filter((x) => x.delta != null && x.r.status !== "verified");
     const notes = [
@@ -336,6 +453,11 @@ function VisitInner() {
           Worklist
         </Button>
         <Alert tone="danger">{error}</Alert>
+        {id ? (
+          <Button variant="secondary" size="sm" icon={<RotateCcw />} className="self-start" onClick={() => void load()}>
+            Try again
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -368,10 +490,15 @@ function VisitInner() {
       }
       return { test: t, sections };
     });
-  const order = rows.filter((x) => x.p.result_type !== "calculated" && x.r.status !== "verified").map((x) => x.r.id);
-  const focusNext = (rid: string) => {
+  // Enter skips calculated and auto-filled values; click one to type the analyser's value over it.
+  // Screen order (test by test, as printed), not the order results were stored in.
+  const order = groups
+    .flatMap((g) => g.sections.flatMap((sec) => sec.rows))
+    .filter((x) => x.p.result_type !== "calculated" && !x.auto && x.r.status !== "verified")
+    .map((x) => x.r.id);
+  const focusNext = (rid: string, back = false) => {
     const i = order.indexOf(rid);
-    const next = order[i + 1];
+    const next = order[back ? i - 1 : i + 1];
     if (next) inputs.current[next]?.focus();
   };
 
@@ -392,7 +519,7 @@ function VisitInner() {
             </div>
             <p className="mt-1 text-lg font-medium text-fg">{v.patient_name}</p>
             <p className="text-sm text-fg-subtle">
-              {formatAge(v.age_years, v.age_months, v.age_days)} · {v.sex} · {v.mobile ? normalizeIndianMobile(v.mobile) : "no mobile"} · Ref: {v.doctor_name || "Self"}
+              {formatAge(v.age_years, v.age_months, v.age_days)} · {v.sex} · {v.mobile ? normalizeIndianMobile(v.mobile) : "no mobile"} · Ref: {v.doctor_name || "Walk-in / No referrer"}
               {centreName ? ` · ${centreName}` : ""}
             </p>
             {v.clinical_notes ? <p className="mt-1 text-sm text-fg-muted">Notes: {v.clinical_notes}</p> : null}
@@ -491,6 +618,38 @@ function VisitInner() {
               </Alert>
             );
           })()}
+          <datalist id="preset-remarks">
+            {[
+              "Repeated and confirmed.",
+              "Please correlate clinically.",
+              "Sample haemolysed. Repeat sample advised.",
+              "Lipaemic sample.",
+              "Kindly repeat after 2 weeks.",
+              "Value rechecked on a fresh sample.",
+            ].map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+          <Card padded={false} className="overflow-hidden">
+            <ul className="flex flex-wrap divide-x divide-line text-sm">
+              <li className="flex items-center gap-2 px-4 py-2.5">
+                <TestTube2 className="size-4 text-fg-subtle" aria-hidden="true" />
+                {v.collected_at ? `Collected ${new Date(v.collected_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : <b className="text-warning">Sample not collected yet</b>}
+              </li>
+              {groups.map(({ test, sections }) => {
+                const all = sections.flatMap((x) => x.rows).filter((x) => x.p.result_type !== "calculated");
+                const done = all.filter((x) => x.raw.trim()).length;
+                return (
+                  <li key={test.id} className="px-4 py-2.5">
+                    <span className={done === all.length ? "text-success" : "text-fg"}>{test.test_name}</span>{" "}
+                    <span className="tabular text-fg-subtle">
+                      {done}/{all.length}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
           {groups.map(({ test, sections }) => (
             <Card key={test.id} padded={false} className="overflow-hidden">
               <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
@@ -518,7 +677,18 @@ function VisitInner() {
                       rows={s.rows}
                       raw={raw}
                       comments={comments}
-                      setRaw={(rid, val) => setRaw((m) => ({ ...m, [rid]: val }))}
+                      setRaw={(rid, val) => {
+                        setRaw((m) => ({ ...m, [rid]: val }));
+                        if (bundle.parameters[bundle.results.find((r) => r.id === rid)?.parameter_id ?? ""]?.formula) setManual((m) => new Set(m).add(rid));
+                      }}
+                      resetToFormula={(rid) => {
+                        setManual((m) => {
+                          const n = new Set(m);
+                          n.delete(rid);
+                          return n;
+                        });
+                      }}
+                      differential={differentials.get(test.id) ?? null}
                       setComment={(rid, val) => setComments((m) => ({ ...m, [rid]: val }))}
                       register={(rid, el) => (inputs.current[rid] = el)}
                       onEnter={focusNext}
@@ -531,10 +701,19 @@ function VisitInner() {
 
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:left-64">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-              <p className="text-sm text-fg-muted">
-                {dirtyCount ? <b className="text-fg">{dirtyCount} unsaved · </b> : null}
+              <p className="text-sm text-fg-muted" aria-live="polite">
+                {saveState.kind === "saving" ? <b className="text-fg">Saving… · </b> : saveState.kind === "failed" ? (
+                  <b className="text-danger">
+                    Not saved: {saveState.msg} Your values are kept.{" "}
+                    <button type="button" className="underline" onClick={() => void save()}>
+                      Retry
+                    </button>{" "}
+                    ·{" "}
+                  </b>
+                ) : dirtyCount ? <b className="text-fg">{dirtyCount} unsaved · </b> : saveState.kind === "saved" ? <span className="text-success">Saved {saveState.at} · </span> : null}
                 {filled.length}/{rows.length} entered · {rows.length - toVerify.length - pendingCount < 0 ? 0 : filled.length - toVerify.length} verified
                 {pendingCount ? ` · ${pendingCount} blank (left off the report)` : ""}
+                {diffProblem ? <b className="text-danger"> · Differential {differentialMessage(diffProblem)}</b> : null}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="secondary" size="sm" icon={<Eye />} loading={busy === "preview"} onClick={() => void preview()}>
@@ -554,7 +733,9 @@ function VisitInner() {
                       Verify {toVerify.length || ""}
                     </Button>
                   ) : (
-                    <span className="self-center text-xs text-fg-subtle">A pathologist verifies results</span>
+                    <Button size="sm" icon={<BadgeCheck />} loading={busy === "save"} onClick={() => void sendForReview()}>
+                      Send for review
+                    </Button>
                   )
                 ) : null}
                 {allVerified ? (
@@ -593,6 +774,8 @@ function SectionRows({
   raw,
   comments,
   setRaw,
+  resetToFormula,
+  differential,
   setComment,
   register,
   onEnter,
@@ -602,11 +785,14 @@ function SectionRows({
   raw: Record<string, string>;
   comments: Record<string, string>;
   setRaw: (id: string, v: string) => void;
+  resetToFormula: (id: string) => void;
+  differential: { total: number; complete: boolean; ok: boolean; missing: number } | null;
   setComment: (id: string, v: string) => void;
   register: (id: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
-  onEnter: (id: string) => void;
+  onEnter: (id: string, back?: boolean) => void;
 }) {
   const [openComment, setOpenComment] = useState<string | null>(null);
+  const lastDiff = differential ? [...rows].reverse().find((x) => DIFFERENTIAL_CODES.includes(x.p.code))?.r.id : undefined;
   return (
     <>
       {title ? (
@@ -624,15 +810,17 @@ function SectionRows({
           "aria-label": p.name,
           disabled: locked,
           onKeyDown: (e: React.KeyboardEvent) => {
+            // Enter moves to the next result, Shift+Enter back. Enter never releases a report.
             if (e.key === "Enter" && !(e.target instanceof HTMLTextAreaElement)) {
               e.preventDefault();
-              onEnter(x.r.id);
+              onEnter(x.r.id, e.shiftKey);
             }
           },
         };
         const flagTone = x.flag === "LL" || x.flag === "HH" ? "danger" : x.flag ? "warning" : "neutral";
         return (
-          <TR key={x.r.id} className={x.flag ? "bg-warning-soft/30" : undefined}>
+          <Fragment key={x.r.id}>
+          <TR className={x.flag ? "bg-warning-soft/30" : undefined}>
             <TD>
               <span className="block font-medium">{p.print_name || p.name}</span>
               <span className="block font-mono text-[11px] text-fg-subtle">
@@ -641,6 +829,7 @@ function SectionRows({
               </span>
               {openComment === x.r.id || comments[x.r.id] ? (
                 <Input
+                  list="preset-remarks"
                   className="mt-1.5 h-8 text-xs"
                   placeholder="Comment printed under this result"
                   aria-label={`Comment for ${p.name}`}
@@ -674,12 +863,22 @@ function SectionRows({
                   {...common}
                   ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)}
                   inputMode={p.result_type === "numeric" ? "decimal" : "text"}
-                  value={raw[x.r.id] ?? ""}
-                  placeholder={p.default_value ?? ""}
+                  value={x.auto ? x.raw : (raw[x.r.id] ?? "")}
+                  placeholder={p.formula && !locked ? "auto" : (p.default_value ?? "")}
+                  title={p.formula ? `Auto-fill: ${p.formula}` : undefined}
                   onChange={(e) => setRaw(x.r.id, e.target.value)}
-                  className={`h-9 tabular ${x.flag ? "font-semibold" : ""}`}
+                  className={`h-9 tabular ${x.flag ? "font-semibold" : ""} ${x.auto ? "bg-surface-muted/60" : ""}`}
                 />
               )}
+              {p.result_type === "numeric" && p.formula && !locked ? (
+                x.auto ? (
+                  <p className="mt-1 text-[11px] text-fg-subtle">Auto-filled · type to use the analyser value</p>
+                ) : (
+                  <button type="button" className="mt-1 text-[11px] text-accent hover:underline" onClick={() => resetToFormula(x.r.id)}>
+                    Use calculated value
+                  </button>
+                )
+              ) : null}
               {p.result_type === "numeric" && x.raw.trim() && x.num == null ? <p className="mt-1 text-xs text-warning">Saved as text, not a number</p> : null}
             </TD>
             <TD className="text-sm text-fg-subtle">{p.unit}</TD>
@@ -706,6 +905,15 @@ function SectionRows({
               </span>
             </TD>
           </TR>
+          {x.r.id === lastDiff && differential ? (
+            <tr className={differential.ok ? "bg-success-soft/40" : "bg-danger-soft/50"}>
+              <td colSpan={6} className="px-4 py-2 text-sm" aria-live="polite">
+                <b className={differential.ok ? "text-success" : "text-danger"}>Differential total {differentialMessage(differential)}</b>
+                {!differential.ok ? <span className="ml-2 text-fg-muted">Must be 100% before review or release.</span> : null}
+              </td>
+            </tr>
+          ) : null}
+          </Fragment>
         );
       })}
     </>
