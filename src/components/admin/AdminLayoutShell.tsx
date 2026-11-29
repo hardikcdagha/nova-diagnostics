@@ -12,7 +12,6 @@ import {
   BarChart3,
   Boxes,
   PhoneCall,
-  ScanLine,
   TestTube2,
   ClipboardCheck,
   NotebookText,
@@ -410,14 +409,6 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                   </button>
 
                   <GlobalSearch />
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById("staff-global-search")?.focus()}
-                    className="hidden h-10 shrink-0 items-center gap-2 rounded-md border border-line-strong px-3 text-sm font-medium text-fg hover:bg-surface-muted md:inline-flex"
-                    title="Scan a sample barcode into the search box"
-                  >
-                    <ScanLine className="size-4 text-accent" aria-hidden="true" /> Scan
-                  </button>
                   <NewOrderButton className="hidden h-10 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-fg-inverse hover:bg-primary-hover sm:inline-flex" />
 
                   <div className="ml-auto flex items-center gap-3">
