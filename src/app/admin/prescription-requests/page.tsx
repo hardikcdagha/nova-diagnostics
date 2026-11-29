@@ -5,6 +5,8 @@ import { ExternalLink, FileText, Mail, MessageSquare, Phone, ScrollText, Search,
 import { useAdminEmailComposer } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { PrescriptionRequest } from "@/lib/supabase/types";
+import { InlineAlert } from "@/components/admin/InlineAlert";
+import { formatDateIST, formatDateTimeIST } from "@/lib/format";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -42,15 +44,22 @@ export default function PrescriptionRequestsPage() {
   const [loadingUrl, setLoadingUrl] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastActivityRef = useRef(0);
 
   async function load() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("prescription_requests")
       .select("*")
       .order("created_at", { ascending: false });
-    setRows(data ?? []);
+    if (error) {
+      setLoadError("Couldn't load prescription requests. Check your connection and refresh the page.");
+    } else {
+      setLoadError(null);
+      setRows(data ?? []);
+    }
     setLoading(false);
   }
 
@@ -83,7 +92,11 @@ export default function PrescriptionRequestsPage() {
   }, []);
 
   async function updateStatus(id: string, status: string) {
-    await supabase.from("prescription_requests").update({ status }).eq("id", id);
+    const { error } = await supabase.from("prescription_requests").update({ status }).eq("id", id);
+    if (error) {
+      setActionError(`Status was not changed to "${status}". Please try again.`);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === id ? { ...r, status } : r));
     if (selected?.id === id) setSelected((s) => s ? { ...s, status } : s);
   }
@@ -91,7 +104,12 @@ export default function PrescriptionRequestsPage() {
   async function saveNotes() {
     if (!selected) return;
     setSaving(true);
-    await supabase.from("prescription_requests").update({ staff_notes: notes }).eq("id", selected.id);
+    const { error } = await supabase.from("prescription_requests").update({ staff_notes: notes }).eq("id", selected.id);
+    if (error) {
+      setActionError("Notes were not saved. Your text is still in the box; please try again.");
+      setSaving(false);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === selected.id ? { ...r, staff_notes: notes } : r));
     setSelected((s) => s ? { ...s, staff_notes: notes } : s);
     setSaving(false);
@@ -117,9 +135,11 @@ export default function PrescriptionRequestsPage() {
       const json = await res.json();
       if (json.signedURL) {
         setSignedUrl(`${SUPABASE_URL}/storage/v1${json.signedURL}`);
+      } else {
+        setActionError("Couldn't open the prescription file. Please try again.");
       }
     } catch {
-      /* silent */
+      setActionError("Couldn't open the prescription file. Check your connection and try again.");
     } finally {
       setLoadingUrl(false);
     }
@@ -128,6 +148,7 @@ export default function PrescriptionRequestsPage() {
   function openDetail(row: PrescriptionRequest) {
     setSelected(row);
     setNotes(row.staff_notes ?? "");
+    setActionError(null);
     setSignedUrl(null);
     if (row.status === "New") updateStatus(row.id, "Viewed");
   }
@@ -136,7 +157,12 @@ export default function PrescriptionRequestsPage() {
     e.stopPropagation();
     if (!confirm("Delete this prescription request permanently? This cannot be undone.")) return;
     setDeletingId(id);
-    await supabase.from("prescription_requests").delete().eq("id", id);
+    const { error } = await supabase.from("prescription_requests").delete().eq("id", id);
+    if (error) {
+      setActionError("The request was not deleted. Please try again.");
+      setDeletingId(null);
+      return;
+    }
     setRows((prev) => prev.filter((r) => r.id !== id));
     if (selected?.id === id) setSelected(null);
     setDeletingId(null);
@@ -158,6 +184,7 @@ export default function PrescriptionRequestsPage() {
     if (!selected) return null;
     return (
       <div className="space-y-4 text-sm">
+        <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
         {/* Contact buttons */}
         <div className="flex gap-2">
           <a href={`tel:${selected.mobile}`} className="btn-secondary flex-1 justify-center gap-1.5 text-xs">
@@ -212,7 +239,7 @@ export default function PrescriptionRequestsPage() {
           ) : null}
           <div className="grid grid-cols-[6rem_1fr] gap-1">
             <dt className="font-semibold text-slate-500">Received</dt>
-            <dd className="text-slate-700">{new Date(selected.created_at).toLocaleString("en-IN")}</dd>
+            <dd className="text-slate-700">{formatDateTimeIST(selected.created_at)}</dd>
           </div>
         </dl>
 
@@ -298,6 +325,9 @@ export default function PrescriptionRequestsPage() {
         </span>
       </div>
 
+      <InlineAlert message={loadError} />
+      <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
+
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -344,9 +374,7 @@ export default function PrescriptionRequestsPage() {
           ) : (
             <div className="divide-y divide-slate-50">
               {filtered.map((r) => {
-                const date = new Date(r.created_at).toLocaleDateString("en-IN", {
-                  day: "numeric", month: "short", year: "numeric",
-                });
+                const date = formatDateIST(r.created_at);
                 const initial = r.full_name?.[0]?.toUpperCase() ?? "?";
                 const isSelected = selected?.id === r.id;
                 return (

@@ -5,6 +5,8 @@ import { ClipboardList, Mail, MessageSquare, Phone, Search, Trash2, X } from "lu
 import { useAdminEmailComposer } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { ContactEnquiry } from "@/lib/supabase/types";
+import { InlineAlert } from "@/components/admin/InlineAlert";
+import { formatDateIST, formatDateTimeIST } from "@/lib/format";
 
 // Auto-refresh only fires when idle for this long
 const IDLE_THRESHOLD_MS = 30_000;
@@ -37,15 +39,22 @@ export default function EnquiriesPage() {
   const [saving, setSaving] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastActivityRef = useRef(0);
 
   async function load() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("contact_enquiries")
       .select("*")
       .order("created_at", { ascending: false });
-    setRows(data ?? []);
+    if (error) {
+      setLoadError("Couldn't load enquiries. Check your connection and refresh the page.");
+    } else {
+      setLoadError(null);
+      setRows(data ?? []);
+    }
     setLoading(false);
   }
 
@@ -78,7 +87,11 @@ export default function EnquiriesPage() {
   }, []);
 
   async function updateStatus(id: string, status: string) {
-    await supabase.from("contact_enquiries").update({ status }).eq("id", id);
+    const { error } = await supabase.from("contact_enquiries").update({ status }).eq("id", id);
+    if (error) {
+      setActionError(`Status was not changed to "${status}". Please try again.`);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === id ? { ...r, status } : r));
     if (selected?.id === id) setSelected((s) => s ? { ...s, status } : s);
   }
@@ -86,7 +99,12 @@ export default function EnquiriesPage() {
   async function saveNotes() {
     if (!selected) return;
     setSaving(true);
-    await supabase.from("contact_enquiries").update({ staff_notes: notes }).eq("id", selected.id);
+    const { error } = await supabase.from("contact_enquiries").update({ staff_notes: notes }).eq("id", selected.id);
+    if (error) {
+      setActionError("Notes were not saved. Your text is still in the box; please try again.");
+      setSaving(false);
+      return;
+    }
     setRows((prev) => prev.map((r) => r.id === selected.id ? { ...r, staff_notes: notes } : r));
     setSelected((s) => s ? { ...s, staff_notes: notes } : s);
     setSaving(false);
@@ -95,6 +113,7 @@ export default function EnquiriesPage() {
   function openDetail(row: ContactEnquiry) {
     setSelected(row);
     setNotes(row.staff_notes ?? "");
+    setActionError(null);
     if (row.status === "New") updateStatus(row.id, "Viewed");
   }
 
@@ -102,7 +121,12 @@ export default function EnquiriesPage() {
     e.stopPropagation();
     if (!confirm("Delete this enquiry permanently? This cannot be undone.")) return;
     setDeletingId(id);
-    await supabase.from("contact_enquiries").delete().eq("id", id);
+    const { error } = await supabase.from("contact_enquiries").delete().eq("id", id);
+    if (error) {
+      setActionError("The request was not deleted. Please try again.");
+      setDeletingId(null);
+      return;
+    }
     setRows((prev) => prev.filter((r) => r.id !== id));
     if (selected?.id === id) setSelected(null);
     setDeletingId(null);
@@ -124,6 +148,7 @@ export default function EnquiriesPage() {
     if (!selected) return null;
     return (
       <div className="space-y-4 text-sm">
+        <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
         {/* Contact buttons */}
         <div className="flex gap-2">
           <a
@@ -163,7 +188,7 @@ export default function EnquiriesPage() {
           ) : null}
           <div className="grid grid-cols-[6rem_1fr] gap-1">
             <dt className="font-semibold text-slate-500">Received</dt>
-            <dd className="text-slate-700">{new Date(selected.created_at).toLocaleString("en-IN")}</dd>
+            <dd className="text-slate-700">{formatDateTimeIST(selected.created_at)}</dd>
           </div>
           {selected.message ? (
             <div>
@@ -229,6 +254,9 @@ export default function EnquiriesPage() {
         </span>
       </div>
 
+      <InlineAlert message={loadError} />
+      <InlineAlert message={actionError} onDismiss={() => setActionError(null)} />
+
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -270,14 +298,12 @@ export default function EnquiriesPage() {
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center gap-3 px-5 py-12 text-center">
               <ClipboardList className="size-8 text-slate-200" />
-              <p className="text-sm text-slate-400">No enquiries yet.</p>
+              <p className="text-sm text-slate-400">{search.trim() ? "No enquiries match your search." : "No enquiries yet."}</p>
             </div>
           ) : (
             <div className="divide-y divide-slate-50">
               {filtered.map((r) => {
-                const date = new Date(r.created_at).toLocaleDateString("en-IN", {
-                  day: "numeric", month: "short", year: "numeric",
-                });
+                const date = formatDateIST(r.created_at);
                 const initial = r.full_name?.[0]?.toUpperCase() ?? "?";
                 const isSelected = selected?.id === r.id;
                 return (
