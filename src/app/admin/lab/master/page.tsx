@@ -8,16 +8,18 @@ import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { ReportSignatures } from "@/components/lab/ReportSignatures";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
 
-type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists";
+type Tab = "tests" | "panels" | "parameters" | "doctors" | "lists" | "signatures";
 
 const CODE_RE = /^[A-Z0-9_]{1,24}$/;
 const toCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 24);
 
 export default function LabMasterPage() {
   const [tab, setTab] = useState<Tab>("tests");
+  const { isAdmin } = useStaff();
   const [master, setMaster] = useState<Master | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
@@ -33,7 +35,7 @@ export default function LabMasterPage() {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get("starter") === "1") void Promise.resolve().then(() => setStarterOpen(true));
     const t = qs.get("tab");
-    if (t === "doctors" || t === "panels" || t === "parameters" || t === "lists") void Promise.resolve().then(() => setTab(t));
+    if (t === "doctors" || t === "panels" || t === "parameters" || t === "lists" || t === "signatures") void Promise.resolve().then(() => setTab(t));
   }, []);
 
   const load = useCallback(async () => {
@@ -54,7 +56,7 @@ export default function LabMasterPage() {
   const paramName = useMemo(() => new Map((master?.parameters ?? []).map((p) => [p.id, p])), [master]);
   const panelName = useMemo(() => new Map((master?.panels ?? []).map((p) => [p.id, p])), [master]);
 
-  const newLabel: Record<Tab, string> = { tests: "New test", panels: "New panel", parameters: "New parameter", doctors: "New doctor", lists: "" };
+  const newLabel: Record<Tab, string> = { tests: "New test", panels: "New panel", parameters: "New parameter", doctors: "New doctor", lists: "", signatures: "" };
   const openNew = () => {
     if (tab === "tests") setEditTest("new");
     if (tab === "panels") setEditPanel("new");
@@ -76,7 +78,7 @@ export default function LabMasterPage() {
           <Button size="sm" variant="secondary" icon={<LayoutTemplate />} onClick={() => setTemplatesOpen(true)} disabled={!master}>
             Report templates
           </Button>
-          {tab !== "lists" ? (
+          {tab !== "lists" && tab !== "signatures" ? (
             <Button size="sm" icon={<Plus />} onClick={openNew} disabled={!master}>
               {newLabel[tab]}
             </Button>
@@ -98,10 +100,11 @@ export default function LabMasterPage() {
               { value: "parameters", label: "Parameters", count: master?.parameters.length },
               { value: "doctors", label: "Referring doctors", count: master?.doctors.length },
               { value: "lists", label: "Collection centres" },
+              ...(isAdmin ? [{ value: "signatures" as const, label: "Report signatures" }] : []),
             ]}
           />
         </div>
-        {tab !== "lists" ? (
+        {tab !== "lists" && tab !== "signatures" ? (
           <div className="relative lg:ml-auto lg:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
             <input
@@ -120,6 +123,8 @@ export default function LabMasterPage() {
         error ? null : <Skeleton className="h-80 w-full" />
       ) : tab === "lists" ? (
         <ListsAndCentres master={master} onChanged={load} />
+      ) : tab === "signatures" && isAdmin ? (
+        <ReportSignatures />
       ) : (
         <Card padded={false} className="overflow-hidden">
           {tab === "tests" ? (
