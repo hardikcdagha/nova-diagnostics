@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { Mail, MapPin, MessageCircle, Phone, Timer, UserRound } from "lucide-react";
+import { Mail, MessageCircle, Phone } from "lucide-react";
+import { Button, Container, Section } from "@/components/ds";
 import { ContactForm } from "@/components/forms/ContactForm";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
 import { MapBlock } from "@/components/ui/MapBlock";
-import { SectionHeading } from "@/components/ui/SectionHeading";
-import { siteConfig } from "@/config/site";
-import { getCallUrl, getDirectionsUrl, getDoctorCallUrl, getWhatsappUrl, safeJsonLd } from "@/lib/utils";
+import { hasValue, siteConfig } from "@/config/site";
+import { getCallUrl, getDoctorCallUrl, getWhatsappUrl, safeJsonLd } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Contact Nova Diagnostics",
@@ -16,17 +16,6 @@ export const metadata: Metadata = {
     canonical: "/contact",
   },
 };
-
-const hasEmail = siteConfig.email && !siteConfig.email.startsWith("[");
-const hasTimings = siteConfig.timings && !siteConfig.timings.startsWith("[");
-
-const contactItems = [
-  { label: "Address", value: siteConfig.address, icon: MapPin },
-  { label: "Primary booking/contact", value: siteConfig.displayPhone, icon: Phone, href: getCallUrl() },
-  { label: "WhatsApp", value: `Message Nova Diagnostics on ${siteConfig.displayPhone}`, icon: MessageCircle, href: getWhatsappUrl() },
-  ...(hasEmail ? [{ label: "Email", value: siteConfig.email, icon: Mail }] : []),
-  ...(hasTimings ? [{ label: "Timings", value: siteConfig.timings, icon: Timer }] : []),
-];
 
 export default function ContactPage() {
   const jsonLd = {
@@ -52,103 +41,71 @@ export default function ContactPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Contact" }]} />
-          <SectionHeading
-            eyebrow="Contact / Visit Lab"
-            level="h1"
-            title="Book tests, get directions or request home collection"
-            description="Use the main lab number for bookings, WhatsApp support, prescription help, package inquiries and home sample collection."
-          />
-          <div className="mt-7 flex flex-wrap gap-3">
-            <a href={getCallUrl()} className="btn-primary">
-              <Phone className="size-4" aria-hidden="true" />
-              Call Nova Diagnostics
-            </a>
-            <a href={getWhatsappUrl()} className="btn-secondary">
-              <MessageCircle className="size-4" aria-hidden="true" />
-              WhatsApp Nova Diagnostics
-            </a>
-            <a href={getDirectionsUrl()} target="_blank" className="btn-secondary">
-              <MapPin className="size-4" aria-hidden="true" />
-              Get Directions
-            </a>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        breadcrumbs={[{ label: "Contact" }]}
+        eyebrow="Contact the lab"
+        title="Book a test, ask a question, or find us"
+        description="Send a request below and the team will call or WhatsApp you back. For the quickest answer, call or WhatsApp the lab directly."
+        actions={
+          <>
+            <Button href={getCallUrl()} icon={<Phone />}>
+              Call {siteConfig.displayPhone}
+            </Button>
+            <Button href={getWhatsappUrl()} variant="secondary" icon={<MessageCircle />}>
+              WhatsApp
+            </Button>
+          </>
+        }
+      />
 
-      <section className="section-pad">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.95fr_1.05fr]">
-          <div className="space-y-6">
-            <div className="card-premium divide-y divide-slate-100">
-              {contactItems.map((item) => {
-                const Icon = item.icon;
-                const body = (
-                  <div className="flex gap-4 p-5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-cyan-50 text-teal-700">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{item.label}</p>
-                      <p className="mt-0.5 font-medium text-slate-950 leading-6">{item.value}</p>
-                    </div>
-                  </div>
-                );
-                return item.href ? (
-                  <a key={item.label} href={item.href} className="block hover:bg-slate-50 transition">{body}</a>
-                ) : (
-                  <div key={item.label}>{body}</div>
-                );
-              })}
-            </div>
-            <div className="card-premium p-5">
-              <div className="flex items-center gap-3">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-[8px] bg-cyan-50 text-teal-700">
-                  <UserRound className="size-5" aria-hidden="true" />
+      <Section>
+        <Container className="grid gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
+          <div id="book" className="scroll-mt-24">
+            <h2 className="font-display text-display-md font-medium text-fg">Send a booking request</h2>
+            <p className="mb-6 mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+              Takes a minute. We&apos;ll confirm the slot, price and preparation with you.
+            </p>
+            <ContactForm />
+          </div>
+
+          <div className="flex flex-col gap-6">
+            <MapBlock compact />
+            {hasValue(siteConfig.email) ? (
+              <a
+                href={`mailto:${siteConfig.email}`}
+                className="flex items-center gap-4 rounded-lg border border-line bg-surface p-5 shadow-xs transition-colors hover:border-line-strong"
+              >
+                <span className="grid size-11 shrink-0 place-items-center rounded-md bg-teal-50 text-accent">
+                  <Mail className="size-5" aria-hidden="true" />
                 </span>
-                <div>
-                  <p className="text-sm font-semibold uppercase text-slate-500">
-                    Medical Leadership
-                  </p>
-                  <p className="mt-1 text-sm leading-6 text-slate-600">
-                    Doctor contact numbers are listed for appropriate medical leadership communication. Please use the main lab number for routine bookings.
-                  </p>
-                </div>
-              </div>
-              <div className="mt-5 grid gap-3">
+                <span className="min-w-0">
+                  <span className="block text-sm text-fg-subtle">Email</span>
+                  <span className="block truncate font-medium text-fg">{siteConfig.email}</span>
+                </span>
+              </a>
+            ) : null}
+            <div className="rounded-lg border border-line bg-surface p-5 shadow-xs">
+              <h2 className="text-sm font-semibold text-fg">Leadership contacts</h2>
+              <p className="mt-1 text-sm leading-6 text-fg-muted">
+                For medical or professional matters. Please use the main lab number for bookings.
+              </p>
+              <ul className="mt-4 divide-y divide-line border-t border-line">
                 {siteConfig.doctors.map((doctor) => (
-                  <a
-                    key={doctor.name}
-                    href={getDoctorCallUrl(doctor.phone)}
-                    className="rounded-[8px] border border-slate-200 bg-white p-4 transition hover:bg-slate-50"
-                  >
-                    <span className="block font-semibold text-slate-950">{doctor.name}</span>
-                    <span className="mt-1 block text-sm text-slate-600">
-                      {doctor.displayPhone}
-                    </span>
-                  </a>
+                  <li key={doctor.name}>
+                    <a href={getDoctorCallUrl(doctor.phone)} className="flex items-center justify-between gap-4 py-3 text-sm hover:text-accent">
+                      <span className="font-medium text-fg">{doctor.name}</span>
+                      <span className="tabular text-fg-muted">{doctor.displayPhone}</span>
+                    </a>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
             <DisclaimerBox>
-              Nova Diagnostics is a pathology and diagnostics service. For medical emergencies, please contact emergency medical services or visit the nearest hospital.
+              Nova Diagnostics is a pathology laboratory. In a medical emergency, call 112 or go to the nearest hospital.
             </DisclaimerBox>
           </div>
-          <ContactForm />
-        </div>
-      </section>
-
-      <section className="section-pad bg-white">
-        <div className="container-page grid gap-8 lg:grid-cols-[1fr_1fr] lg:items-start">
-          <SectionHeading
-            eyebrow="Directions"
-            title="Visit the lab in Vashi"
-            description="Find Nova Diagnostics at Shop No. 27, Daffodils CHS, Sector-14, Vashi. Use the button below for turn-by-turn directions."
-          />
-          <MapBlock />
-        </div>
-      </section>
+        </Container>
+      </Section>
     </>
   );
 }

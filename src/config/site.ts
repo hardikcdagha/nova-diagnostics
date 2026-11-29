@@ -3,6 +3,10 @@ export type DoctorProfile = {
   phone: string;
   displayPhone: string;
   degree: string;
+  /** Short role shown above the name, e.g. "Consultant pathologist". */
+  role: string;
+  /** One-line summary for cards. Keep factual; no new claims without owner approval. */
+  summary: string;
   image: string;
   imageAvailable?: boolean;
   bio: string;
@@ -35,6 +39,8 @@ export const siteConfig = {
       phone: "+918898989096",
       displayPhone: "+91 8898989096",
       degree: "MSc, Microbiology",
+      role: "Leads Nova Diagnostics",
+      summary: "Has led Nova Diagnostics for over 34 years, with a focus on careful, methodical laboratory work.",
       image: "/images/doctors/dr-chandresh-dagha.jpg",
       imageAvailable: true as boolean,
       bio: "Chandresh Dagha has led Nova Diagnostics for over 34 years, maintaining careful focus on diagnostic quality, methodical laboratory processes, and patient-centred care.",
@@ -44,6 +50,8 @@ export const siteConfig = {
       phone: "+919821173323",
       displayPhone: "+91 9821173323",
       degree: "MBBS, DPB, AFIH, MBA",
+      role: "Consultant pathologist",
+      summary: "Brings clinical expertise to Nova Diagnostics as the lab's consultant pathologist.",
       image: "/images/doctors/dr-sujit-singh.jpg",
       imageAvailable: true as boolean,
       bio: "Dr. Sujeet N. Singh brings clinical expertise to Nova Diagnostics as a consultant pathologist. Reg No: 2003/05/2155.",
@@ -84,3 +92,8 @@ export const bookingReasons = [
   "Package inquiry",
   "Doctor/corporate inquiry",
 ];
+
+/** True when a config value is filled in (not empty or an "[ADD …]" placeholder). */
+export function hasValue(value: string | null | undefined): value is string {
+  return Boolean(value && value.trim() && !value.trim().startsWith("["));
+}

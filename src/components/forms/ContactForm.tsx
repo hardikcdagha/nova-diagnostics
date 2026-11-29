@@ -1,11 +1,12 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Send } from "lucide-react";
-import { bookingReasons } from "@/config/site";
+import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { bookingReasons, siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
-import { errorClass, inputClass, labelClass } from "./formStyles";
+import { FormSuccess } from "./FormSuccess";
+import { useFieldErrors } from "./useFieldErrors";
 
 type FormState = {
   name: string;
@@ -16,6 +17,8 @@ type FormState = {
   consent: boolean;
 };
 
+type FieldKey = "name" | "mobile" | "email" | "consent";
+
 const initialState: FormState = {
   name: "",
   mobile: "",
@@ -25,146 +28,157 @@ const initialState: FormState = {
   consent: false,
 };
 
+const ids: Record<FieldKey | "reason" | "message", string> = {
+  name: "contact-name",
+  mobile: "contact-mobile",
+  email: "contact-email",
+  reason: "contact-reason",
+  message: "contact-message",
+  consent: "contact-consent",
+};
+
 export function ContactForm() {
   const [form, setForm] = useState(initialState);
-  const [error, setError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const { errors, check, clear } = useFieldErrors<FieldKey>((k) => ids[k]);
+
+  // Carry the test or package the patient picked (from ?test=) into the form.
+  useEffect(() => {
+    const picked = new URLSearchParams(window.location.search).get("test")?.trim().slice(0, 120);
+    if (!picked) return;
+    void (async () => {
+      await Promise.resolve();
+      setForm((f) => (f.message ? f : { ...f, reason: bookingReasons[0], message: `I'd like to book: ${picked}` }));
+    })();
+  }, []);
+
+  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (key in ids) clear(key as FieldKey);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
+    setSubmitError("");
 
-    if (!form.name.trim()) {
-      setError("Please enter your full name.");
-      return;
-    }
-
-    if (!isValidIndianMobile(form.mobile)) {
-      setError("Please enter a valid Indian mobile number.");
-      return;
-    }
-
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
-    if (!form.consent) {
-      setError("Please confirm consent before submitting.");
-      return;
-    }
+    const found: Partial<Record<FieldKey, string>> = {};
+    if (!form.name.trim()) found.name = "Enter your full name.";
+    if (!isValidIndianMobile(form.mobile)) found.mobile = "Enter a 10-digit Indian mobile number.";
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter a valid email address, or leave it blank.";
+    if (!form.consent) found.consent = "Please tick this box so the lab can contact you.";
+    if (!check(found, ["name", "mobile", "email", "consent"])) return;
 
     setSubmitting(true);
     try {
-      const { error: insertError } = await supabase
-        .from("contact_enquiries")
-        .insert({
-          full_name: form.name.trim(),
-          mobile: form.mobile.replace(/\D/g, "").slice(-10),
-          email: form.email.trim() || null,
-          inquiry_type: form.reason,
-          message: form.message.trim() || null,
-        });
+      const { supabase } = await import("@/lib/supabase/client");
+      const { error: insertError } = await supabase.from("contact_enquiries").insert({
+        full_name: form.name.trim(),
+        mobile: form.mobile.replace(/\D/g, "").slice(-10),
+        email: form.email.trim().toLowerCase() || null,
+        inquiry_type: form.reason,
+        message: form.message.trim() || null,
+      });
 
       if (insertError) {
-        console.error("[ContactForm] Supabase insert error:", insertError.code, insertError.message, insertError.details);
+        console.error("[ContactForm] insert failed:", insertError.code, insertError.message);
         throw insertError;
       }
 
       setSuccess(true);
       setForm(initialState);
-    } catch (err) {
-      console.error("[ContactForm] Submit failed:", err);
-      setError("Something went wrong. Please try again or call us directly at +91 8433706778.");
+    } catch {
+      setSubmitError(`We couldn't send your request. Please try again, or call ${siteConfig.displayPhone}.`);
     } finally {
       setSubmitting(false);
     }
   }
 
+  if (success) {
+    return (
+      <FormSuccess title="Request received" onReset={() => setSuccess(false)}>
+        Thank you. The lab team will call or WhatsApp you shortly to confirm the details. For anything urgent, call us directly.
+      </FormSuccess>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="card-premium space-y-5 p-5 md:p-6">
-      {success ? (
-        <div className="rounded-[8px] border border-teal-200 bg-teal-50 p-4 text-sm font-medium text-teal-900">
-          Thank you. Your enquiry has been received. Our team will contact you shortly.
-        </div>
-      ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2">
-          <span className={labelClass}>Full name</span>
-          <input
-            className={inputClass}
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-xs sm:p-8">
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field id={ids.name} label="Full name" error={errors.name} required>
+          <Input
+            id={ids.name}
             value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-            placeholder="Your name"
+            onChange={(e) => update("name", e.target.value)}
             autoComplete="name"
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={describedBy(ids.name, { error: errors.name })}
           />
-        </label>
-        <label className="space-y-2">
-          <span className={labelClass}>Mobile number</span>
-          <input
-            className={inputClass}
+        </Field>
+        <Field id={ids.mobile} label="Mobile number" error={errors.mobile} required>
+          <Input
+            id={ids.mobile}
             value={form.mobile}
-            onChange={(event) => setForm({ ...form, mobile: event.target.value })}
-            placeholder="9876543210"
-            autoComplete="tel"
+            onChange={(e) => update("mobile", e.target.value)}
+            placeholder="98765 43210"
+            autoComplete="tel-national"
             inputMode="tel"
+            aria-invalid={errors.mobile ? true : undefined}
+            aria-describedby={describedBy(ids.mobile, { error: errors.mobile })}
           />
-        </label>
+        </Field>
       </div>
-      <label className="space-y-2">
-        <span className={labelClass}>
-          Email <span className="font-normal text-slate-400">(optional)</span>
-        </span>
-        <input
-          className={inputClass}
+      <Field id={ids.email} label="Email" optional error={errors.email}>
+        <Input
+          id={ids.email}
           type="email"
           value={form.email}
-          onChange={(event) => setForm({ ...form, email: event.target.value })}
+          onChange={(e) => update("email", e.target.value)}
           placeholder="you@example.com"
           autoComplete="email"
           inputMode="email"
+          aria-invalid={errors.email ? true : undefined}
+          aria-describedby={describedBy(ids.email, { error: errors.email })}
         />
-      </label>
-      <label className="space-y-2">
-        <span className={labelClass}>Reason</span>
-        <select
-          className={inputClass}
-          value={form.reason}
-          onChange={(event) => setForm({ ...form, reason: event.target.value })}
-        >
+      </Field>
+      <Field id={ids.reason} label="How can we help?">
+        <Select id={ids.reason} value={form.reason} onChange={(e) => update("reason", e.target.value)}>
           {bookingReasons.map((reason) => (
             <option key={reason} value={reason}>
               {reason}
             </option>
           ))}
-        </select>
-      </label>
-      <label className="space-y-2">
-        <span className={labelClass}>Message</span>
-        <textarea
-          className={`${inputClass} min-h-32 resize-y`}
+        </Select>
+      </Field>
+      <Field id={ids.message} label="Message" optional hint="Test names, preferred date or time, or anything else we should know.">
+        <Textarea
+          id={ids.message}
           value={form.message}
-          onChange={(event) => setForm({ ...form, message: event.target.value })}
-          placeholder="Tell us what you need help with"
+          onChange={(e) => update("message", e.target.value)}
+          aria-describedby={describedBy(ids.message, { hint: true })}
         />
-      </label>
-      <label className="flex items-start gap-3 text-sm leading-6 text-slate-600">
-        <input
-          type="checkbox"
-          className="mt-1 size-4 rounded border-slate-300 text-teal-700"
+      </Field>
+      <div>
+        <Checkbox
+          id={ids.consent}
           checked={form.consent}
-          onChange={(event) => setForm({ ...form, consent: event.target.checked })}
+          onChange={(e) => update("consent", e.target.checked)}
+          aria-invalid={errors.consent ? true : undefined}
+          aria-describedby={errors.consent ? `${ids.consent}-error` : undefined}
+          label="Nova Diagnostics may contact me about this request."
+          description="Your details are used only to respond to you."
         />
-        <span>
-          I agree that Nova Diagnostics may contact me about this inquiry and handle submitted information with care.
-        </span>
-      </label>
-      {error ? <p className={errorClass}>{error}</p> : null}
-      <button type="submit" disabled={submitting} className="btn-primary w-full disabled:opacity-60">
-        <Send className="size-4" aria-hidden="true" />
-        {submitting ? "Submitting…" : "Submit Request"}
-      </button>
+        {errors.consent ? (
+          <p id={`${ids.consent}-error`} className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
+            {errors.consent}
+          </p>
+        ) : null}
+      </div>
+      {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+      <Button type="submit" size="lg" block loading={submitting} icon={<Send />}>
+        {submitting ? "Sending…" : "Send request"}
+      </Button>
     </form>
   );
 }

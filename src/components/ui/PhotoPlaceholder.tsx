@@ -1,15 +1,11 @@
 import { Camera } from "lucide-react";
 
-type PhotoPlaceholderProps = {
-  label: string;
-};
-
-export function PhotoPlaceholder({ label }: PhotoPlaceholderProps) {
+export function PhotoPlaceholder({ label }: { label: string }) {
   return (
-    <div className="flex min-h-48 items-center justify-center rounded-[8px] border border-cyan-100 bg-cyan-50/60 p-6 text-center">
+    <div className="flex min-h-48 items-center justify-center rounded-lg border border-dashed border-line-strong bg-surface-muted p-6 text-center">
       <div>
-        <Camera className="mx-auto size-8 text-teal-600" aria-hidden="true" />
-        <p className="mt-3 text-sm font-semibold text-slate-700">{label}</p>
+        <Camera className="mx-auto size-7 text-fg-subtle" aria-hidden="true" />
+        <p className="mt-3 text-sm font-medium text-fg-muted">{label}</p>
       </div>
     </div>
   );

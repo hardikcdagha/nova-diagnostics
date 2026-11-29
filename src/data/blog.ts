@@ -126,3 +126,10 @@ export const blogPosts: BlogPost[] = [
 export function getBlogPostBySlug(slug: string) {
   return blogPosts.find((post) => post.slug === slug);
 }
+
+/** Reading time worked out from the actual text, so the label is honest. */
+export function postReadingTime(post: BlogPost) {
+  const text = [post.excerpt, ...post.sections.flatMap((s) => [s.heading, s.body])].join(" ");
+  const words = text.trim().split(/\s+/).length;
+  return `${Math.max(1, Math.round(words / 200))} min read`;
+}

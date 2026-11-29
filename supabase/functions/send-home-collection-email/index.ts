@@ -25,10 +25,24 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
+// Date-only values (YYYY-MM-DD) are formatted in UTC so the day never shifts.
 function fmtDate(d: string | null): string {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+  const parsed = new Date(`${d.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return d;
+  return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
+
+/** Escape text before putting it into the HTML email. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
@@ -72,6 +86,9 @@ Deno.serve(async (req) => {
 
     if (fetchErr || !hcr) return json({ error: "not_found" }, 404, cors);
     if (!hcr.email) return json({ error: "no_email" }, 422, cors);
+    if (!hcr.confirmed_date || !hcr.confirmed_time_slot) {
+      return json({ error: "missing_appointment" }, 422, cors);
+    }
 
     // ── 4. Resend API key ──────────────────────────────────────────────────
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
@@ -100,8 +117,8 @@ Deno.serve(async (req) => {
 
     const detailsHtml = detailsRows.map(({ label, value }) =>
       `<tr>
-        <td style="padding:10px 20px;color:#64748b;font-size:13px;font-weight:600;width:40%;vertical-align:top;">${label}</td>
-        <td style="padding:10px 20px;color:#0f172a;font-size:13px;vertical-align:top;">${value}</td>
+        <td style="padding:10px 20px;color:#64748b;font-size:13px;font-weight:600;width:40%;vertical-align:top;">${escapeHtml(label)}</td>
+        <td style="padding:10px 20px;color:#0f172a;font-size:13px;vertical-align:top;white-space:pre-line;">${escapeHtml(value)}</td>
       </tr>`
     ).join("\n");
 
@@ -122,7 +139,7 @@ Deno.serve(async (req) => {
         </tr>
         <tr>
           <td style="background:#ffffff;padding:32px 36px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
-            <p style="margin:0 0 20px;color:#1e293b;font-size:15px;">Dear <strong>${name}</strong>,</p>
+            <p style="margin:0 0 20px;color:#1e293b;font-size:15px;">Dear <strong>${escapeHtml(name)}</strong>,</p>
             <p style="margin:0 0 24px;color:#475569;font-size:15px;">Your home sample collection appointment has been confirmed. Please find the details below:</p>
             <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:28px;border-collapse:collapse;">
               ${detailsHtml}
@@ -173,11 +190,11 @@ Deno.serve(async (req) => {
         .from("home_collection_requests")
         .update({ appointment_email_last_error: `Resend ${sendRes.status}: ${errText}` })
         .eq("id", requestId);
-      return json({ error: "send_failed", detail: errText }, 500, cors);
+      return json({ error: "send_failed" }, 500, cors);
     }
 
     const result = await sendRes.json();
-    console.log(`Appointment email sent to ${hcr.email} for request ${requestId}, id:`, result.id);
+    console.log(`Appointment email sent for request ${requestId}, id:`, result.id);
 
     // ── 7. Update sent timestamp + clear any prior error ──────────────────
     await supabase
@@ -193,6 +210,6 @@ Deno.serve(async (req) => {
 
   } catch (err) {
     console.error("send-home-collection-email unhandled error:", err);
-    return json({ error: "send_failed", detail: String(err) }, 500, corsHeaders(null));
+    return json({ error: "send_failed" }, 500, corsHeaders(null));
   }
 });

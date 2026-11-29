@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
+import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type FAQItem = {
@@ -11,34 +11,45 @@ export type FAQItem = {
 
 export function FAQAccordion({ items }: { items: FAQItem[] }) {
   const [openIndex, setOpenIndex] = useState(0);
+  const baseId = useId();
 
   return (
-    <div className="divide-y divide-slate-200 overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-sm shadow-slate-200/60">
+    <div className="divide-y divide-line border-y border-line">
       {items.map((item, index) => {
         const isOpen = openIndex === index;
+        const buttonId = `${baseId}-q${index}`;
+        const panelId = `${baseId}-a${index}`;
 
         return (
           <div key={item.question}>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-base font-semibold text-slate-950 transition hover:bg-slate-50"
-              onClick={() => setOpenIndex(isOpen ? -1 : index)}
-              aria-expanded={isOpen}
+            <h3>
+              <button
+                id={buttonId}
+                type="button"
+                className="flex w-full items-center justify-between gap-6 py-5 text-left text-base font-semibold text-fg transition-colors hover:text-accent sm:text-lg"
+                onClick={() => setOpenIndex(isOpen ? -1 : index)}
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+              >
+                <span>{item.question}</span>
+                <Plus
+                  className={cn(
+                    "size-5 shrink-0 text-fg-subtle transition-transform duration-200",
+                    isOpen && "rotate-45 text-accent",
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
+            </h3>
+            <div
+              id={panelId}
+              role="region"
+              aria-labelledby={buttonId}
+              hidden={!isOpen}
+              className="max-w-3xl pb-6 pr-10 text-[0.9375rem] leading-7 text-fg-muted"
             >
-              <span>{item.question}</span>
-              <ChevronDown
-                className={cn(
-                  "size-5 shrink-0 text-teal-700 transition-transform",
-                  isOpen && "rotate-180",
-                )}
-                aria-hidden="true"
-              />
-            </button>
-            {isOpen ? (
-              <div className="px-5 pb-5 text-sm leading-6 text-slate-600">
-                {item.answer}
-              </div>
-            ) : null}
+              {item.answer}
+            </div>
           </div>
         );
       })}

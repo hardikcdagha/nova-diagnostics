@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { FileUp, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
+import { Button, Container, Section } from "@/components/ds";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { PackageCard } from "@/components/PackageCard";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { CTASection } from "@/components/ui/CTASection";
-import { SectionHeading } from "@/components/ui/SectionHeading";
 import { packages } from "@/data/packages";
 import { getWhatsappUrl } from "@/lib/utils";
 
@@ -20,45 +19,38 @@ export const metadata: Metadata = {
 export default function PackagesPage() {
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Health Packages" }]} />
-          <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
-            <SectionHeading
-              eyebrow="Health packages"
-              level="h1"
-              title="Preventive health checkups for practical screening."
-              description="Choose from routine, diabetes, thyroid, senior citizen and women's wellness checkups. Contact the lab for current pricing and preparation guidance."
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <a href={getWhatsappUrl("Hello Nova Diagnostics, I would like to know about health packages.")} className="btn-primary">
-                <MessageCircle className="size-4" aria-hidden="true" />
-                WhatsApp
-              </a>
-              <Link href="/upload-prescription" className="btn-secondary">
-                <FileUp className="size-4" aria-hidden="true" />
-                Upload Prescription
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        breadcrumbs={[{ label: "Health packages" }]}
+        eyebrow="Health packages"
+        title="Preventive checkups, grouped sensibly"
+        description="Routine, diabetes, thyroid, senior citizen and women's wellness checkups. Call or WhatsApp the lab for current prices and preparation."
+        actions={
+          <>
+            <Button href="/contact/?test=Health%20package#book">Ask about a package</Button>
+            <Button
+              href={getWhatsappUrl("Hello Nova Diagnostics, I would like to know about health packages.")}
+              variant="secondary"
+              icon={<MessageCircle />}
+            >
+              WhatsApp
+            </Button>
+          </>
+        }
+      />
 
-      <section className="section-pad">
-        <div className="container-page">
-          <div className="grid gap-5 lg:grid-cols-3">
-            {packages.map((healthPackage) => (
-              <PackageCard key={healthPackage.slug} healthPackage={healthPackage} />
-            ))}
-          </div>
-        </div>
-      </section>
+      <Section>
+        <Container className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {packages.map((healthPackage) => (
+            <PackageCard key={healthPackage.slug} healthPackage={healthPackage} />
+          ))}
+        </Container>
+      </Section>
 
       <CTASection
-        title="Want help choosing a package?"
-        description="Share age, symptoms if any, and your prescription if available. Nova Diagnostics can help you shortlist practical package options."
-        primaryHref="/contact"
-        primaryLabel="Ask for Guidance"
+        title="Not sure which package suits you?"
+        description="Tell us your age, any symptoms and your doctor's advice. The team will suggest a sensible option."
+        primaryHref="/contact/#book"
+        primaryLabel="Ask the lab"
       />
     </>
   );

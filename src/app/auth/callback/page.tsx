@@ -20,11 +20,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 // Must use patientSupabase so the exchanged session is stored in "nova-patient-auth",
 // not in the staff storage key. This callback is exclusively for patient magic-link logins.
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
-import { XCircle } from "lucide-react";
+import { Clock } from "lucide-react";
+import { Button } from "@/components/ds";
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -66,29 +66,28 @@ export default function AuthCallbackPage() {
 
   if (error) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <div className="w-full max-w-sm text-center">
-          <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-rose-100">
-            <XCircle className="size-8 text-rose-500" />
-          </div>
-          <h1 className="text-xl font-semibold text-slate-950">Link expired</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-500">{error}</p>
-          <Link
-            href="/patient/login"
-            className="btn-primary mt-6 inline-flex items-center justify-center"
-          >
-            Back to Login
-          </Link>
+      <div className="mx-auto w-full max-w-md px-4 py-16">
+        <div className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
+          <span className="mx-auto grid size-14 place-items-center rounded-full bg-warning-soft text-warning">
+            <Clock className="size-7" aria-hidden="true" />
+          </span>
+          <h1 className="mt-5 font-display text-display-md font-medium text-fg">This link has expired</h1>
+          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
+            Sign-in links work once and expire after a short time. Request a new one and it will arrive in a minute.
+          </p>
+          <Button href="/patient/login" className="mt-6" block>
+            Send a new sign-in link
+          </Button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50">
+    <div className="flex min-h-[60vh] items-center justify-center px-4" role="status">
       <div className="text-center">
-        <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-slate-200 border-t-[#061A33]" />
-        <p className="mt-4 text-sm text-slate-500">Signing you in…</p>
+        <div className="mx-auto size-10 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+        <p className="mt-4 text-sm text-fg-muted">Signing you in…</p>
       </div>
     </div>
   );

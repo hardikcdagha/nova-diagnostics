@@ -1,26 +1,26 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays } from "lucide-react";
-import type { BlogPost } from "@/data/blog";
+import { ArrowRight } from "lucide-react";
+import { postReadingTime, type BlogPost } from "@/data/blog";
+import { formatPublishDate } from "@/lib/utils";
 
 export function BlogCard({ post }: { post: BlogPost }) {
   return (
-    <article className="card-premium flex h-full flex-col p-5">
-      <div className="flex items-center gap-2 text-sm text-slate-500">
-        <CalendarDays className="size-4 text-teal-700" aria-hidden="true" />
-        <time dateTime={post.date}>{post.date}</time>
-        <span aria-hidden="true">/</span>
-        <span>{post.readingTime}</span>
-      </div>
-      <h3 className="mt-4 text-xl font-semibold leading-snug text-slate-950">
-        {post.title}
-      </h3>
-      <p className="mt-3 flex-1 text-sm leading-6 text-slate-600">
-        {post.excerpt}
+    <article className="group relative flex h-full flex-col rounded-lg border border-line bg-surface p-6 shadow-xs transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md">
+      <p className="text-sm text-fg-subtle">
+        <time dateTime={post.date}>{formatPublishDate(post.date)}</time>
+        <span aria-hidden="true"> · </span>
+        {postReadingTime(post)}
       </p>
-      <Link href={`/blog/${post.slug}`} className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950">
-        Read guide
-        <ArrowRight className="size-4" aria-hidden="true" />
-      </Link>
+      <h3 className="mt-3 font-display text-2xl font-medium leading-snug text-fg">
+        <Link href={`/blog/${post.slug}`} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
+          {post.title}
+        </Link>
+      </h3>
+      <p className="mt-3 flex-1 text-[0.9375rem] leading-7 text-fg-muted">{post.excerpt}</p>
+      <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+        Read the guide
+        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
     </article>
   );
 }

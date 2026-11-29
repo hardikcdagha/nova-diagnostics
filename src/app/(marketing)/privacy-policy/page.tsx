@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { LegalDocument } from "@/components/marketing/LegalDocument";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -52,24 +51,12 @@ const sections = [
 
 export default function PrivacyPolicyPage() {
   return (
-    <section className="section-pad">
-      <div className="container-page max-w-4xl">
-        <Breadcrumbs items={[{ label: "Privacy Policy" }]} />
-        <SectionHeading
-          eyebrow="Privacy Policy"
-          level="h1"
-          title="How Nova Diagnostics handles your information"
-          description="Updated to reflect digital report delivery and the patient portal."
-        />
-        <div className="mt-10 space-y-6">
-          {sections.map((section) => (
-            <section key={section.title} className="card-premium p-6">
-              <h2 className="text-xl font-semibold text-slate-950">{section.title}</h2>
-              <p className="mt-3 leading-7 text-slate-600">{section.body}</p>
-            </section>
-          ))}
-        </div>
-      </div>
-    </section>
+    <LegalDocument
+      crumb="Privacy policy"
+      eyebrow="Privacy policy"
+      title="How Nova Diagnostics handles your information"
+      description="What we collect, why, and how we protect your reports and personal details."
+      sections={sections}
+    />
   );
 }

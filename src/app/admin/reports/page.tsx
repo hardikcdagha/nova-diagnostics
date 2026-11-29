@@ -1,43 +1,71 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Link2,
+  Link2Off,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  XCircle,
+} from "lucide-react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DetailList,
+  Drawer,
+  EmptyState,
+  Segmented,
+  Select,
+  Skeleton,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  useFeedback,
+} from "@/components/ds";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { siteConfig } from "@/config/site";
+import { formatDateOnly, formatDateTimeIST } from "@/lib/format";
+import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLabel, statusTone, todayIST, whatsappLink } from "@/lib/staff";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
-import {
-  AlertTriangle, ArrowLeft, CheckCircle, Copy, Download,
-  ExternalLink, Eye, FileText, Link2, Link2Off, Mail, MessageSquare, Plus, RefreshCw,
-  Search, Trash2, XCircle,
-} from "lucide-react";
-import Link from "next/link";
-import { inputClass } from "@/components/forms/formStyles";
+import { cn } from "@/lib/utils";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const PAGE_SIZE = 25;
 
-// Only these staff members can delete reports
-const ADMIN_EMAILS = new Set([
-  "hardikd@novadiagnosticslab.com",
-  "daghac@novadiagnosticslab.com",
-  "sujeetsingh@novadiagnosticslab.com",
-]);
+type Range = "all" | "today" | "7" | "30";
+type StatusFilter = "all" | "ready" | "revoked" | "attention";
 
-const STATUS_CHIP: Record<string, string> = {
-  ready:    "bg-emerald-100 text-emerald-700",
-  draft:    "bg-amber-100 text-amber-700",
-  revoked:  "bg-rose-100 text-rose-700",
-  archived: "bg-slate-100 text-slate-600",
-};
-
+// Issues a new share link. Replaces the old token (old links stop working)
+// and sets the report back to "ready", which restores access if it was revoked.
 async function generateNewToken(reportId: string) {
   const buf = new Uint8Array(40);
   crypto.getRandomValues(buf);
   const raw = btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
   const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-  const hash = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  const hash = Array.from(new Uint8Array(hashBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
+  const { error } = await supabase
     .from("reports")
     .update({ token_hash: hash, token: raw, revoked_at: null, status: "ready" })
     .eq("id", reportId);
@@ -46,42 +74,49 @@ async function generateNewToken(reportId: string) {
   return raw;
 }
 
+const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
+
+const buildMessage = (r: Report, token: string) =>
+  `Hello ${displayName(r.patient_name)}, your report from Nova Diagnostics is ready.\n\nReport No: ${r.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}`;
+
+/** Calendar day in India (YYYY-MM-DD) for a timestamp. */
+const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
+
+function daysAgoIso(days: number) {
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}
+
 function AdminReportsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const selectedId = searchParams.get("id");
+  const { toast, confirm } = useFeedback();
+  const { isAdmin } = useStaff();
 
   const [reports, setReports] = useState<Report[]>([]);
-  const [selected, setSelected] = useState<Report | null>(null);
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [emailState, setEmailState] = useState<"idle" | "sending" | "sent" | "error">("idle");
-  const [dlPhase, setDlPhase] = useState<"idle" | "loading" | "ready">("idle");
-  const [dlUrl, setDlUrl] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [canDelete, setCanDelete] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [range, setRange] = useState<Range>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [page, setPage] = useState(0);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user.email && ADMIN_EMAILS.has(session.user.email)) {
-        setCanDelete(true);
-      }
-    });
-  }, []);
-  // newToken holds the raw token after a regeneration action in this session.
+  // Per-report state. The plaintext token is fetched only for the open report.
+  const [storedToken, setStoredToken] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
-  const activeToken = newToken ?? selected?.token ?? null;
-  const [waExpanded, setWaExpanded] = useState(true);
+  const activeTokenRaw = newToken ?? storedToken;
+  const [showMessage, setShowMessage] = useState(false);
+  const [busy, setBusy] = useState<"link" | "revoke" | "pdf" | "email" | "delete" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
-      .from("reports")
-      .select("*")
-      .order("created_at", { ascending: false });
-    setReports(data ?? []);
+    const { data, error } = await supabase.from("reports").select(REPORT_LIST_COLUMNS).order("created_at", { ascending: false });
+    if (error) {
+      setLoadError("Couldn't load reports. Check your connection and refresh.");
+    } else {
+      setLoadError(null);
+      setReports((data ?? []) as unknown as Report[]);
+    }
     setLoading(false);
   }, []);
 
@@ -90,464 +125,539 @@ function AdminReportsContent() {
   }, [load]);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       await Promise.resolve();
-      if (!selectedId) { setSelected(null); return; }
-      const r = reports.find((r) => r.id === selectedId) ?? null;
-      setSelected(r);
-      // Reset per-report UI state when switching reports
-      setDlPhase("idle");
-      setDlUrl(null);
+      if (cancelled) return;
       setNewToken(null);
-      setWaExpanded(true);
+      setStoredToken(null);
+      setShowMessage(false);
+      if (!selectedId) return;
+      const { data } = await supabase.from("reports").select("token").eq("id", selectedId).maybeSingle();
+      if (!cancelled) setStoredToken((data as { token: string | null } | null)?.token ?? null);
     })();
-  }, [selectedId, reports]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId]);
 
-  const filtered = reports.filter((r) => {
-    if (!query) return true;
-    const q = query.toLowerCase();
-    return (
-      r.patient_name.toLowerCase().includes(q) ||
-      r.report_number.toLowerCase().includes(q) ||
-      r.test_name.toLowerCase().includes(q) ||
-      r.patient_mobile.includes(q)
+  const selected = useMemo(() => reports.find((r) => r.id === selectedId) ?? null, [reports, selectedId]);
+  // A revoked report's old link no longer works, so never offer it for sharing.
+  const activeToken = selected?.status === "revoked" ? null : activeTokenRaw;
+
+  // Same mobile and test uploaded more than once on the same day.
+  const duplicates = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const r of reports) {
+      const key = `${last10(r.patient_mobile)}|${r.test_name.trim().toLowerCase()}|${istDay(r.created_at)}`;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    return new Set(
+      reports
+        .filter((r) => (seen.get(`${last10(r.patient_mobile)}|${r.test_name.trim().toLowerCase()}|${istDay(r.created_at)}`) ?? 0) > 1)
+        .map((r) => r.id),
     );
-  });
+  }, [reports]);
 
-  const buildMessage = (r: Report, token: string) => {
-    const url = `https://novadiagnosticslab.com/r/?t=${token}`;
-    return `Hello ${r.patient_name}, your report from Nova Diagnostics is ready.\n\nReport No: ${r.report_number}\n\nDownload report:\n${url}\n\nNova Diagnostics\n+91 8433706778`;
-  };
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const since = range === "today" ? `${todayIST()}T00:00:00+05:30` : range === "7" ? daysAgoIso(7) : range === "30" ? daysAgoIso(30) : null;
+    const sinceMs = since ? new Date(since).getTime() : null;
+    return reports.filter((r) => {
+      if (sinceMs && new Date(r.created_at).getTime() < sinceMs) return false;
+      if (statusFilter === "ready" && r.status !== "ready") return false;
+      if (statusFilter === "revoked" && r.status !== "revoked") return false;
+      if (statusFilter === "attention" && !duplicates.has(r.id) && !isStaffNumber(r.patient_mobile)) return false;
+      if (!q) return true;
+      return `${r.patient_name} ${r.report_number} ${r.test_name} ${r.patient_mobile} ${r.patient_email ?? ""}`.toLowerCase().includes(q);
+    });
+  }, [reports, query, range, statusFilter, duplicates]);
 
-  const normalizeWhatsApp = (mobile: string) => {
-    const digits = mobile.replace(/\D/g, "");
-    const last10 = digits.slice(-10);
-    return last10.length === 10 ? `91${last10}` : null;
-  };
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageRows = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
+  const attentionCount = useMemo(() => reports.filter((r) => duplicates.has(r.id) || isStaffNumber(r.patient_mobile)).length, [reports, duplicates]);
+
+  const openReport = (id: string) => router.replace(`/admin/reports/?id=${id}`, { scroll: false });
+  const closeReport = useCallback(() => router.replace("/admin/reports/", { scroll: false }), [router]);
+
+  /* ---------- Actions ---------- */
 
   const copyMessage = async () => {
     if (!selected || !activeToken) return;
-    await navigator.clipboard.writeText(buildMessage(selected, activeToken));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 3000);
-  };
-
-  const revokeReport = async () => {
-    if (!selected || !confirm("Revoke this report link? The patient will no longer be able to download it.")) return;
-    setActionLoading(true);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase as any).from("reports").update({ status: "revoked", revoked_at: new Date().toISOString() }).eq("id", selected.id);
-    await load();
-    setActionLoading(false);
-  };
-
-  const handleSendEmail = async () => {
-    if (!selected || !selected.patient_email || !activeToken) return;
-    setEmailState("sending");
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify({
-          patientEmail: selected.patient_email,
-          patientName: selected.patient_name,
-          reportNumber: selected.report_number,
-          reportUrl: `https://novadiagnosticslab.com/r/?t=${activeToken}`,
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        setEmailState("sent");
-        setTimeout(() => setEmailState("idle"), 5000);
-      } else {
-        setEmailState("error");
-        setTimeout(() => setEmailState("idle"), 5000);
-      }
+      await navigator.clipboard.writeText(buildMessage(selected, activeToken));
+      toast({ tone: "success", title: "Message copied", description: "Paste it into WhatsApp." });
     } catch {
-      setEmailState("error");
-      setTimeout(() => setEmailState("idle"), 5000);
+      toast({ tone: "danger", title: "Couldn't copy", description: "Use Open in WhatsApp instead." });
     }
   };
 
   const regenerateLink = async () => {
     if (!selected) return;
-    setActionLoading(true);
+    const ok = await confirm({
+      title: activeToken ? "Issue a new link?" : selected.status === "revoked" ? "Restore access with a new link?" : "Create a share link?",
+      description:
+        selected.status === "revoked"
+          ? "This report is revoked. A new link will let the patient open it again."
+          : activeToken
+            ? "The current link will stop working immediately. Send the new one to the patient."
+            : "A new secure link will be created for this report.",
+      confirmLabel: selected.status === "revoked" ? "Restore access" : activeToken ? "Issue new link" : "Create link",
+    });
+    if (!ok) return;
+    setBusy("link");
     try {
       const token = await generateNewToken(selected.id);
       setNewToken(token);
+      setShowMessage(true);
       await load();
+      toast({ tone: "success", title: "New link ready", description: "Copy the message or open WhatsApp to send it." });
     } catch {
-      alert("Failed to regenerate link. Please try again.");
+      toast({ tone: "danger", title: "No new link issued", description: "The previous link is unchanged. Please try again." });
     }
-    setActionLoading(false);
+    setBusy(null);
   };
 
-  const handleStaffDownload = async () => {
+  const revokeReport = async () => {
     if (!selected) return;
-    setDlPhase("loading");
+    const ok = await confirm({
+      title: "Revoke this report link?",
+      description: `${displayName(selected.patient_name)} won't be able to open or download ${selected.report_number} until you issue a new link.`,
+      confirmLabel: "Revoke link",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusy("revoke");
+    const { error } = await supabase.from("reports").update({ status: "revoked", revoked_at: new Date().toISOString(), token: null }).eq("id", selected.id);
+    if (error) {
+      toast({ tone: "danger", title: "Not revoked", description: "The patient can still open the link. Please try again." });
+    } else {
+      setStoredToken(null);
+      setNewToken(null);
+      await load();
+      toast({ tone: "success", title: "Link revoked" });
+    }
+    setBusy(null);
+  };
+
+  const sendEmail = async () => {
+    if (!selected?.patient_email || !activeToken) return;
+    setBusy("email");
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${session?.access_token}`,
-        },
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
         body: JSON.stringify({
+          patientEmail: selected.patient_email,
+          patientName: displayName(selected.patient_name),
           reportNumber: selected.report_number,
-          mobile: selected.patient_mobile,
+          reportUrl: reportUrl(activeToken),
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
+      if (json.success) toast({ tone: "success", title: "Email sent", description: `Report link sent to ${selected.patient_email}` });
+      else toast({ tone: "danger", title: "Email not sent", description: "Please try again, or send the link on WhatsApp." });
+    } catch {
+      toast({ tone: "danger", title: "Email not sent", description: "Check your connection and try again." });
+    }
+    setBusy(null);
+  };
+
+  const openPdf = async () => {
+    if (!selected) return;
+    // Open the tab now, while the click still counts, so browsers don't block it.
+    const win = window.open("", "_blank");
+    setBusy("pdf");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ reportNumber: selected.report_number, mobile: selected.patient_mobile }),
+      });
+      const json = await res.json().catch(() => ({}));
       if (json.signedUrl) {
-        setDlUrl(json.signedUrl);
-        setDlPhase("ready");
+        if (win) {
+          win.opener = null;
+          win.location.href = json.signedUrl;
+        } else {
+          window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+        }
       } else {
-        setDlPhase("idle");
+        win?.close();
+        toast({
+          tone: "danger",
+          title: "Couldn't open the PDF",
+          description: selected.status === "revoked" ? "This report is revoked. Issue a new link to restore access first." : "Please try again.",
+        });
       }
     } catch {
-      setDlPhase("idle");
+      win?.close();
+      toast({ tone: "danger", title: "Couldn't open the PDF", description: "Check your connection and try again." });
     }
+    setBusy(null);
   };
 
-  const deleteReport = async (r: Report, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!confirm(`Delete report ${r.report_number} for ${r.patient_name}?\n\nThis cannot be undone.`)) return;
-    setDeletingId(r.id);
-    try {
-      // Best-effort: remove file from storage
-      if (r.file_path) {
-        await supabase.storage.from("reports").remove([r.file_path]);
-      }
-      // Delete report row (DB cascade handles related rows)
-      await supabase.from("reports").delete().eq("id", r.id);
-      // If viewing this report's detail, go back to list
-      if (selectedId === r.id) router.push("/admin/reports");
-      await load();
-    } finally {
-      setDeletingId(null);
+  const deleteReport = async () => {
+    if (!selected) return;
+    const ok = await confirm({
+      title: `Delete ${selected.report_number}?`,
+      description: `The report for ${displayName(selected.patient_name)} and its PDF will be permanently deleted, and the patient's link will stop working. This can't be undone. To stop access only, revoke the link instead.`,
+      confirmLabel: "Delete permanently",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusy("delete");
+    // Delete the record first so a failure never leaves a record without its file.
+    const { error } = await supabase.from("reports").delete().eq("id", selected.id);
+    if (error) {
+      toast({ tone: "danger", title: "Not deleted", description: "Please try again." });
+      setBusy(null);
+      return;
     }
-  };
-
-  // Detail panel
-  if (selected) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-5">
-        <button onClick={() => router.push("/admin/reports")} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800">
-          <ArrowLeft className="size-4" /> Back to reports
-        </button>
-
-        {/* Report metadata */}
-        <div className="card-premium p-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Report</p>
-              <h1 className="mt-0.5 font-mono text-xl font-semibold text-slate-950">{selected.report_number}</h1>
-            </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_CHIP[selected.status]}`}>
-              <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
-              {selected.status}
-            </span>
-          </div>
-
-          <dl className="mt-5 grid gap-y-3 gap-x-6 text-sm sm:grid-cols-2">
-            {[
-              ["Patient", selected.patient_name],
-              ["Mobile", selected.patient_mobile],
-              ["Email", selected.patient_email ?? "—"],
-              ["Test", selected.test_name],
-              ["Report Date", selected.report_date],
-              ["Downloads", String(selected.download_count)],
-            ].map(([k, v]) => (
-              <div key={k} className="space-y-0.5">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{k}</dt>
-                <dd className="font-medium text-slate-800">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        {/* Link + WhatsApp message */}
-        {activeToken ? (
-          <div className="card-premium overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-3">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <Link2 className="size-3.5" />
-                {newToken ? "New link generated" : "Report link"}
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setWaExpanded(!waExpanded)}
-                  className="text-xs font-medium text-slate-400 hover:text-slate-700"
-                >
-                  {waExpanded ? "Hide message" : "Show message"}
-                </button>
-                <a
-                  href={`https://novadiagnosticslab.com/r/?t=${activeToken}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-xs font-medium text-teal-600 hover:text-teal-800"
-                >
-                  <ExternalLink className="size-3.5" /> Test link
-                </a>
-              </div>
-            </div>
-            {/* Shareable URL */}
-            <div className="border-b border-slate-50 px-5 py-3">
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Shareable URL</p>
-              <p className="break-all font-mono text-xs text-slate-700">
-                {`https://novadiagnosticslab.com/r/?t=${activeToken}`}
-              </p>
-            </div>
-            {waExpanded && (
-              <pre className="whitespace-pre-wrap break-all border-b border-slate-50 px-5 py-4 text-sm leading-7 text-slate-700">
-                {buildMessage(selected, activeToken)}
-              </pre>
-            )}
-            <div className="space-y-3 border-t border-slate-100 px-5 py-4">
-              {/* WhatsApp copy */}
-              <button onClick={copyMessage} className="btn-primary w-full gap-2">
-                {copied ? <CheckCircle className="size-4" /> : <Copy className="size-4" />}
-                {copied ? "Copied!" : "Copy WhatsApp Message"}
-              </button>
-
-              {/* Send WhatsApp to Patient */}
-              {(() => {
-                const wa = normalizeWhatsApp(selected.patient_mobile);
-                const msg = buildMessage(selected, activeToken!);
-                return wa ? (
-                  <a
-                    href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    <MessageSquare className="size-4" /> Send WhatsApp to Patient
-                  </a>
-                ) : (
-                  <p className="text-center text-xs text-slate-400">
-                    Mobile number invalid — WhatsApp not available.
-                  </p>
-                );
-              })()}
-
-              {/* Send Email */}
-              {selected.patient_email ? (
-                <div>
-                  <button
-                    onClick={handleSendEmail}
-                    disabled={emailState === "sending" || emailState === "sent"}
-                    className={`flex w-full items-center justify-center gap-2 rounded-[8px] border px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
-                      emailState === "sent"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : emailState === "error"
-                        ? "border-rose-200 bg-rose-50 text-rose-600"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                  >
-                    {emailState === "sending" ? (
-                      <><span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" /> Sending…</>
-                    ) : emailState === "sent" ? (
-                      <><CheckCircle className="size-4" /> Email Sent!</>
-                    ) : emailState === "error" ? (
-                      <><AlertTriangle className="size-4" /> Failed — Try Again</>
-                    ) : (
-                      <><Mail className="size-4" /> Send Email to Patient</>
-                    )}
-                  </button>
-                  <p className="mt-1.5 text-center text-xs text-slate-400">
-                    Sends to <span className="font-medium text-slate-600">{selected.patient_email}</span> from contact@novadiagnosticslab.com
-                  </p>
-                </div>
-              ) : (
-                <p className="text-center text-xs text-slate-400">
-                  No email on file — email delivery not available for this report.
-                </p>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="card-premium p-5">
-            <div className="flex items-start gap-3">
-              {selected.status === "ready" ? (
-                <>
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-50">
-                    <Link2 className="size-4 text-amber-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">Link active — URL not on file</p>
-                    <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                      This report was uploaded before link storage was enabled. Click{" "}
-                      <strong>Regenerate link</strong> to issue a new link.
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-rose-50">
-                    <Link2Off className="size-4 text-rose-500" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-800">Link not active</p>
-                    <p className="mt-0.5 text-xs leading-5 text-slate-500">
-                      Status is <strong>{selected.status}</strong>. Regenerate to issue a new active link.
-                    </p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Actions */}
-        <div className="flex flex-wrap gap-3">
-          {/* Staff PDF download */}
-          {dlPhase === "ready" && dlUrl ? (
-            <a
-              href={dlUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-primary flex items-center gap-2 text-sm"
-            >
-              <Download className="size-4" /> Open PDF
-            </a>
-          ) : (
-            <button
-              onClick={handleStaffDownload}
-              disabled={dlPhase === "loading"}
-              className="btn-primary flex items-center gap-2 text-sm disabled:opacity-60"
-            >
-              {dlPhase === "loading" ? (
-                <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-              ) : (
-                <Download className="size-4" />
-              )}
-              {dlPhase === "loading" ? "Preparing…" : "Download PDF"}
-            </button>
-          )}
-
-          <button onClick={regenerateLink} disabled={actionLoading} className="btn-secondary flex items-center gap-2 text-sm disabled:opacity-50">
-            <RefreshCw className={`size-4 ${actionLoading ? "animate-spin" : ""}`} />
-            {activeToken ? "Regenerate link" : "Generate link"}
-          </button>
-
-          {selected.status !== "revoked" && (
-            <button onClick={revokeReport} disabled={actionLoading} className="flex items-center gap-2 rounded-[8px] border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50">
-              <XCircle className="size-4" /> Revoke link
-            </button>
-          )}
-        </div>
-      </div>
+    let fileLeft = false;
+    if (selected.file_path) {
+      const { error: removeError } = await supabase.storage.from("reports").remove([selected.file_path]);
+      fileLeft = Boolean(removeError);
+      if (removeError) console.error("Report PDF not removed", selected.file_path, removeError.message);
+    }
+    setBusy(null);
+    closeReport();
+    await load();
+    toast(
+      fileLeft
+        ? { tone: "warning", title: "Report deleted, PDF still stored", description: "The record is gone and the link no longer works, but the PDF file couldn't be removed from storage." }
+        : { tone: "success", title: "Report deleted" },
     );
-  }
+  };
 
-  // List view
+  /* ---------- Render ---------- */
+
+  const staffNo = selected ? isStaffNumber(selected.patient_mobile) : false;
+  const wa = selected && activeToken && !staffNo ? whatsappLink(selected.patient_mobile, buildMessage(selected, activeToken)) : null;
+
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold text-slate-950">Reports</h1>
-          {!loading && (
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
-              {filtered.length}
-            </span>
-          )}
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Reports</h1>
+          <p className="mt-1 text-sm text-fg-subtle">Every uploaded report. Open one to share, re-send or revoke its link.</p>
         </div>
-        <Link href="/admin/reports/upload" className="btn-primary text-sm">
-          <Plus className="size-4" /> Upload
-        </Link>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => void load()} loading={loading}>
+            Refresh
+          </Button>
+          <Button href="/admin/reports/upload" size="sm" icon={<Upload />}>
+            Upload report
+          </Button>
+        </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-        <input
-          className={`${inputClass} pl-9`}
-          placeholder="Search by name, mobile, report number, test…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+      {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
+
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="relative lg:w-96">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
+            aria-label="Search reports"
+            placeholder="Name, mobile, report no. or test"
+            className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
+          />
+        </div>
+        <Segmented<Range>
+          label="Uploaded"
+          value={range}
+          onChange={(v) => {
+            setRange(v);
+            setPage(0);
+          }}
+          options={[
+            { value: "all", label: "All time" },
+            { value: "today", label: "Today" },
+            { value: "7", label: "7 days" },
+            { value: "30", label: "30 days" },
+          ]}
         />
+        <div className="lg:ml-auto lg:w-56">
+          <Select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as StatusFilter);
+              setPage(0);
+            }}
+          >
+            <option value="all">All statuses</option>
+            <option value="ready">Ready</option>
+            <option value="revoked">Revoked</option>
+            <option value="attention">Needs checking ({attentionCount})</option>
+          </Select>
+        </div>
       </div>
 
-      {loading ? (
-        <div className="flex min-h-48 items-center justify-center">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-[#061A33]" />
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="card-premium flex flex-col items-center gap-3 p-12 text-center">
-          <FileText className="size-8 text-slate-200" />
-          <p className="text-sm text-slate-400">
-            {query ? "No reports match your search." : "No reports yet."}
-          </p>
-        </div>
-      ) : (
-        <div className="card-premium divide-y divide-slate-50 overflow-hidden">
-          {filtered.map((r) => (
-            <div key={r.id} className="flex w-full items-center gap-4 px-5 py-4 hover:bg-slate-50">
-              {/* File icon avatar */}
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100">
-                <FileText className="size-4 text-slate-400" />
-              </div>
+      <Card padded={false} className="overflow-hidden">
+        {loading && reports.length === 0 ? (
+          <div className="flex flex-col gap-3 p-6">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<FileText />}
+            title={loadError ? "Reports couldn't be loaded" : query || range !== "all" || statusFilter !== "all" ? "No reports match" : "No reports yet"}
+            description={query || range !== "all" || statusFilter !== "all" ? "Try clearing the search or filters." : undefined}
+            action={!query && range === "all" && statusFilter === "all" && !loadError ? <Button href="/admin/reports/upload">Upload a report</Button> : undefined}
+          />
+        ) : (
+          <>
+            <div className="hidden md:block">
+              <Table>
+                <THead>
+                  <tr>
+                    <TH>Patient</TH>
+                    <TH>Report no.</TH>
+                    <TH>Test</TH>
+                    <TH>Report date</TH>
+                    <TH className="hidden xl:table-cell">Uploaded</TH>
+                    <TH>Status</TH>
+                    <TH className="text-right">Opened</TH>
+                  </tr>
+                </THead>
+                <TBody>
+                  {pageRows.map((r) => {
+                    const dup = duplicates.has(r.id);
+                    const staffNo = isStaffNumber(r.patient_mobile);
+                    return (
+                      <TR
+                        key={r.id}
+                        interactive
+                        selected={r.id === selectedId}
+                        tabIndex={0}
+                        onClick={() => openReport(r.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openReport(r.id);
+                          }
+                        }}
+                        aria-label={`Open report ${r.report_number}`}
+                      >
+                        <TD className="max-w-[15rem]">
+                          <p className="truncate font-medium">{displayName(r.patient_name)}</p>
+                          <p className={cn("tabular text-xs", staffNo ? "font-medium text-warning" : "text-fg-subtle")}>
+                            {r.patient_mobile}
+                            {staffNo ? " · lab number" : ""}
+                          </p>
+                        </TD>
+                        <TD className="font-mono text-xs text-fg-muted">{r.report_number}</TD>
+                        <TD className="max-w-[14rem]">
+                          <p className="truncate text-fg-muted">{r.test_name}</p>
+                          {dup ? <p className="text-xs font-medium text-warning">Possible duplicate</p> : null}
+                        </TD>
+                        <TD className="whitespace-nowrap text-fg-muted">{formatDateOnly(r.report_date)}</TD>
+                        <TD className="hidden whitespace-nowrap text-fg-subtle xl:table-cell">{formatDateTimeIST(r.created_at)}</TD>
+                        <TD>
+                          <Badge tone={statusTone(r.status)} dot>
+                            {reportStatusLabel(r.status)}
+                          </Badge>
+                        </TD>
+                        <TD className="tabular text-right text-fg-muted">{r.download_count}</TD>
+                      </TR>
+                    );
+                  })}
+                </TBody>
+              </Table>
+            </div>
 
-              {/* Clickable report info */}
-              <button
-                onClick={() => router.push(`/admin/reports?id=${r.id}`)}
-                className="min-w-0 flex-1 text-left"
-              >
-                <div className="flex items-center gap-2">
-                  <p className="truncate font-medium text-slate-950">{r.patient_name}</p>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CHIP[r.status]}`}>
-                    <span className="mr-1 inline-block size-1.5 rounded-full bg-current" />
-                    {r.status}
-                  </span>
-                </div>
-                <p className="mt-0.5 font-mono text-xs text-slate-400">
-                  {r.report_number} · {r.test_name} · {r.patient_mobile}
-                </p>
-              </button>
-
-              {/* Row actions */}
-              <div className="ml-2 flex shrink-0 items-center gap-3 text-xs text-slate-400">
-                <span className="hidden items-center gap-1 sm:flex">
-                  <Download className="size-3" />{r.download_count}
-                </span>
-                <button
-                  onClick={() => router.push(`/admin/reports?id=${r.id}`)}
-                  className="rounded p-1 hover:bg-slate-100"
-                  title="View report"
-                >
-                  <Eye className="size-4 text-slate-300 hover:text-slate-500" />
-                </button>
-                {canDelete && (
-                  <button
-                    onClick={(e) => deleteReport(r, e)}
-                    disabled={deletingId === r.id}
-                    className="rounded p-1 text-slate-300 hover:bg-rose-50 hover:text-rose-500 disabled:opacity-40"
-                    title="Delete report"
-                  >
-                    {deletingId === r.id
-                      ? <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-rose-400" />
-                      : <Trash2 className="size-4" />}
+            <ul className="divide-y divide-line md:hidden">
+              {pageRows.map((r) => (
+                <li key={r.id}>
+                  <button type="button" onClick={() => openReport(r.id)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="truncate font-medium text-fg">{displayName(r.patient_name)}</span>
+                      <Badge tone={statusTone(r.status)} dot>
+                        {reportStatusLabel(r.status)}
+                      </Badge>
+                    </span>
+                    <span className="truncate text-sm text-fg-muted">{r.test_name}</span>
+                    <span className="text-xs text-fg-subtle">
+                      {r.report_number} · {formatDateOnly(r.report_date)}
+                      {duplicates.has(r.id) ? " · possible duplicate" : ""}
+                    </span>
                   </button>
-                )}
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3 text-sm text-fg-subtle sm:px-5">
+              <span>
+                {currentPage * PAGE_SIZE + 1}–{Math.min(filtered.length, (currentPage + 1) * PAGE_SIZE)} of {filtered.length}
+              </span>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" icon={<ChevronLeft />} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  trailingIcon={<ChevronRight />}
+                  disabled={currentPage >= pageCount - 1}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  Next
+                </Button>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          </>
+        )}
+      </Card>
+
+      <Drawer
+        open={Boolean(selected)}
+        onClose={closeReport}
+        width="lg"
+        title={selected ? displayName(selected.patient_name) : ""}
+        subtitle={selected ? <span className="font-mono">{selected.report_number}</span> : undefined}
+        badge={
+          selected ? (
+            <Badge tone={statusTone(selected.status)} dot>
+              {reportStatusLabel(selected.status)}
+            </Badge>
+          ) : null
+        }
+        footer={
+          selected ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {selected.status !== "revoked" ? (
+                <Button variant="ghost" size="sm" icon={<XCircle />} loading={busy === "revoke"} onClick={() => void revokeReport()} className="text-danger hover:bg-danger-soft hover:text-danger">
+                  Revoke link
+                </Button>
+              ) : (
+                <span />
+              )}
+              {isAdmin ? (
+                <Button variant="ghost" size="sm" icon={<Trash2 />} loading={busy === "delete"} onClick={() => void deleteReport()} className="text-danger hover:bg-danger-soft hover:text-danger">
+                  Delete permanently
+                </Button>
+              ) : null}
+            </div>
+          ) : null
+        }
+      >
+        {selected ? (
+          <div className="flex flex-col gap-6">
+            {isStaffNumber(selected.patient_mobile) ? (
+              <Alert tone="warning" title="Lab number used as the patient's mobile">
+                WhatsApp messages for this report would go to Nova, not the patient. Send it by email or ask the patient for their own number.
+              </Alert>
+            ) : null}
+            {duplicates.has(selected.id) ? (
+              <Alert tone="warning">Another report with the same mobile and test was uploaded the same day. Check it isn&apos;t a duplicate.</Alert>
+            ) : null}
+
+            <DetailList
+              items={[
+                { label: "Test", value: selected.test_name },
+                { label: "Report date", value: formatDateOnly(selected.report_date) },
+                { label: "Mobile", value: <span className="tabular">{selected.patient_mobile}</span> },
+                { label: "Email", value: selected.patient_email ?? "Not on file" },
+                { label: "Uploaded", value: formatDateTimeIST(selected.created_at) },
+                { label: "Opened", value: `${selected.download_count} time${selected.download_count === 1 ? "" : "s"}` },
+                selected.revoked_at ? { label: "Revoked", value: formatDateTimeIST(selected.revoked_at) } : null,
+              ]}
+            />
+
+            <Button variant="secondary" icon={<Download />} loading={busy === "pdf"} onClick={() => void openPdf()}>
+              Open PDF
+            </Button>
+
+            <section className="rounded-lg border border-line bg-canvas p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
+                  {activeToken ? <Link2 className="size-4 text-accent" aria-hidden="true" /> : <Link2Off className="size-4 text-fg-subtle" aria-hidden="true" />}
+                  {newToken ? "New patient link" : "Patient link"}
+                </h3>
+                {activeToken ? (
+                  <a href={reportUrl(activeToken)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                    <ExternalLink className="size-3.5" aria-hidden="true" /> Test link
+                  </a>
+                ) : null}
+              </div>
+
+              {activeToken ? (
+                <>
+                  <p className="mt-3 break-all rounded-md border border-line bg-surface px-3 py-2 font-mono text-xs text-fg-muted">{reportUrl(activeToken)}</p>
+                  <button type="button" onClick={() => setShowMessage((v) => !v)} className="mt-3 text-sm font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline">
+                    {showMessage ? "Hide WhatsApp message" : "Preview WhatsApp message"}
+                  </button>
+                  {showMessage ? (
+                    <pre className="mt-2 whitespace-pre-wrap break-all rounded-md border border-line bg-surface p-3 font-sans text-sm leading-6 text-fg">{buildMessage(selected, activeToken)}</pre>
+                  ) : null}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {wa ? (
+                      <Button href={wa} size="sm" icon={<MessageCircle />}>
+                        Open in WhatsApp
+                      </Button>
+                    ) : (
+                      <Button size="sm" disabled icon={<MessageCircle />}>
+                        {staffNo ? "Lab number, not sent" : "No valid mobile"}
+                      </Button>
+                    )}
+                    <Button variant="secondary" size="sm" icon={<Copy />} onClick={() => void copyMessage()}>
+                      Copy message
+                    </Button>
+                    {selected.patient_email ? (
+                      <Button variant="secondary" size="sm" icon={<Mail />} loading={busy === "email"} onClick={() => void sendEmail()}>
+                        Email link
+                      </Button>
+                    ) : null}
+                  </div>
+                  {!selected.patient_email ? <p className="mt-2 text-xs text-fg-subtle">No email on file, so send the link on WhatsApp.</p> : null}
+                </>
+              ) : (
+                <p className="mt-3 text-sm leading-6 text-fg-muted">
+                  {selected.status === "revoked"
+                    ? "This link was revoked, so the patient can't open the report. Issue a new link to restore access."
+                    : "This report was uploaded before links were stored, so the link can't be shown. Issue a new link to share it."}
+                </p>
+              )}
+
+              <div className="mt-4 border-t border-line pt-4">
+                <Button variant="secondary" size="sm" icon={<RefreshCw />} loading={busy === "link"} onClick={() => void regenerateLink()}>
+                  {activeToken ? "Issue a new link" : selected.status === "revoked" ? "Restore with new link" : "Create link"}
+                </Button>
+                {activeToken ? <p className="mt-2 text-xs text-fg-subtle">Issuing a new link stops the current one from working.</p> : null}
+              </div>
+            </section>
+
+            {selected.status === "revoked" ? (
+              <p className="flex items-center gap-2 text-sm text-fg-subtle">
+                <AlertTriangle className="size-4 text-warning" aria-hidden="true" /> The patient currently can&apos;t open this report.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </Drawer>
     </div>
   );
 }
 
 export default function AdminReportsPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-48 items-center justify-center"><div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-[#061A33]" /></div>}>
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <AdminReportsContent />
     </Suspense>
   );

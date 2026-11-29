@@ -1,128 +1,142 @@
 import Link from "next/link";
-import { Mail, MapPin, MessageCircle, Phone } from "lucide-react";
+import { Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { packages } from "@/data/packages";
 import { tests } from "@/data/tests";
-import { siteConfig } from "@/config/site";
-import { getCallUrl, getWhatsappUrl } from "@/lib/utils";
+import { hasValue, siteConfig } from "@/config/site";
+import { getCallUrl, getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
 
-const quickLinks = [
-  ["Tests", "/tests"],
-  ["Packages", "/packages"],
-  ["Home Collection", "/home-sample-collection"],
-  ["Upload Prescription", "/upload-prescription"],
-  ["Patient Login", "/patient/login"],
-  ["Download Report", "/reports"],
-  ["About", "/about"],
-  ["Contact", "/contact"],
+const columns: Array<{ title: string; links: Array<[string, string]> }> = [
+  {
+    title: "Book",
+    links: [
+      ["All tests", "/tests"],
+      ["Health packages", "/packages"],
+      ["Home sample collection", "/home-sample-collection"],
+      ["Upload prescription", "/upload-prescription"],
+    ],
+  },
+  {
+    title: "Reports",
+    links: [
+      ["Patient login", "/patient/login"],
+      ["Open a report link", "/reports"],
+    ],
+  },
+  {
+    title: "Nova Diagnostics",
+    links: [
+      ["About the lab", "/about"],
+      ["Contact", "/contact"],
+      ["Health articles", "/blog"],
+      ["Pathology lab in Vashi", "/pathology-lab-in-vashi"],
+    ],
+  },
 ];
 
+const linkClass = "text-sm text-fg-muted transition-colors hover:text-fg";
+
 export function Footer() {
+  const popularTests = tests.slice(0, 6);
+  const popularPackages = packages.slice(0, 3);
+
   return (
-    <footer className="border-t border-slate-200 bg-[#061A33] pb-24 text-white lg:pb-0">
-      <div className="container-page py-12 md:py-16">
-        <div className="grid gap-10 lg:grid-cols-[1.25fr_0.75fr_0.85fr_1.05fr]">
-          <div>
-            <div className="w-fit rounded-xl bg-white p-3">
-              <BrandLogo variant="footer" />
-            </div>
-            <p className="mt-5 max-w-sm text-sm leading-7 text-slate-300">
-              Blood tests, health checkups, prescription support and home sample collection for families in Vashi and nearby Navi Mumbai areas.
+    <footer className="border-t border-line bg-surface pb-24 lg:pb-0">
+      <div className="mx-auto w-full max-w-[1200px] px-4 py-14 sm:px-6 md:py-16 lg:px-8">
+        <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
+          <div className="max-w-sm">
+            <BrandLogo variant="footer" className="w-[150px]" />
+            <p className="mt-6 text-sm leading-6 text-fg-muted">
+              Blood tests, health checkups, prescription support and home sample collection for families in Vashi and
+              across Navi Mumbai.
             </p>
-            <p className="mt-4 text-xs leading-6 text-slate-400">
-              Information on this website is for general awareness only and should not replace advice from a qualified doctor.
-            </p>
-          </div>
 
-          <div>
-            <h2 className="text-sm font-semibold uppercase text-cyan-100">Quick links</h2>
-            <ul className="mt-4 grid gap-3 text-sm text-slate-200">
-              {quickLinks.map(([label, href]) => (
-                <li key={href}>
-                  <Link href={href} className="hover:text-white">
-                    {label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <h2 className="text-sm font-semibold uppercase text-cyan-100">Popular tests</h2>
-            <ul className="mt-4 grid gap-3 text-sm text-slate-200">
-              {tests.slice(0, 6).map((test) => (
-                <li key={test.slug}>
-                  <Link href={`/tests/${test.slug}`} className="hover:text-white">
-                    {test.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <h2 className="mt-8 text-sm font-semibold uppercase text-cyan-100">
-              Packages
-            </h2>
-            <ul className="mt-4 grid gap-3 text-sm text-slate-200">
-              {packages.slice(0, 3).map((healthPackage) => (
-                <li key={healthPackage.slug}>
-                  <Link href={`/packages/${healthPackage.slug}`} className="hover:text-white">
-                    {healthPackage.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <h2 className="text-sm font-semibold uppercase text-cyan-100">Contact</h2>
-            <ul className="mt-4 grid gap-4 text-sm text-slate-200">
-              <li className="flex gap-3">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-cyan-200" aria-hidden="true" />
-                <span>{siteConfig.address}</span>
-              </li>
-              <li>
-                <a href={getCallUrl()} className="flex gap-3 hover:text-white">
-                  <Phone className="mt-0.5 size-4 shrink-0 text-cyan-200" aria-hidden="true" />
-                  <span>{siteConfig.displayPhone}</span>
+            <ul className="mt-6 flex flex-col gap-3 text-sm">
+              <li className="flex gap-3 text-fg-muted">
+                <MapPin className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                <a href={getDirectionsUrl()} target="_blank" rel="noopener noreferrer" className="hover:text-fg">
+                  {siteConfig.address}
                 </a>
               </li>
               <li>
-                <a href={getWhatsappUrl()} className="flex gap-3 hover:text-white">
-                  <MessageCircle className="mt-0.5 size-4 shrink-0 text-cyan-200" aria-hidden="true" />
-                  <span>WhatsApp booking support</span>
+                <a href={getCallUrl()} className="flex gap-3 font-medium text-fg hover:text-accent">
+                  <Phone className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                  {siteConfig.displayPhone}
                 </a>
               </li>
-              {siteConfig.email && !siteConfig.email.startsWith("[") ? (
-                <li className="flex gap-3">
-                  <Mail className="mt-0.5 size-4 shrink-0 text-cyan-200" aria-hidden="true" />
-                  <span>{siteConfig.email}</span>
+              <li>
+                <a href={getWhatsappUrl()} className="flex gap-3 text-fg-muted hover:text-fg">
+                  <MessageCircle className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                  WhatsApp the lab
+                </a>
+              </li>
+              {hasValue(siteConfig.email) ? (
+                <li>
+                  <a href={`mailto:${siteConfig.email}`} className="flex gap-3 text-fg-muted hover:text-fg">
+                    <Mail className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                    {siteConfig.email}
+                  </a>
                 </li>
               ) : null}
-              {siteConfig.timings && !siteConfig.timings.startsWith("[") ? (
-                <li>
-                  <span className="font-semibold text-white">Timings:</span>{" "}
+              {hasValue(siteConfig.timings) ? (
+                <li className="flex gap-3 text-fg-muted">
+                  <Clock className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
                   {siteConfig.timings}
                 </li>
               ) : null}
             </ul>
-            <h2 className="mt-8 text-sm font-semibold uppercase text-cyan-100">
-              Medical leadership
-            </h2>
-            <ul className="mt-4 grid gap-3 text-sm text-slate-200">
-              {siteConfig.doctors.map((doctor) => (
-                <li key={doctor.name}>
-                  <a href={`tel:${doctor.phone}`} className="hover:text-white">
-                    {doctor.name}: {doctor.displayPhone}
-                  </a>
-                </li>
-              ))}
-            </ul>
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-4">
+            {columns.map((col) => (
+              <div key={col.title}>
+                <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-fg">{col.title}</h2>
+                <ul className="mt-4 flex flex-col gap-3">
+                  {col.links.map(([label, href]) => (
+                    <li key={href}>
+                      <Link href={href} className={linkClass}>
+                        {label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-fg">Popular</h2>
+              <ul className="mt-4 flex flex-col gap-3">
+                {popularTests.map((test) => (
+                  <li key={test.slug}>
+                    <Link href={`/tests/${test.slug}`} className={linkClass}>
+                      {test.name}
+                    </Link>
+                  </li>
+                ))}
+                {popularPackages.map((p) => (
+                  <li key={p.slug}>
+                    <Link href={`/packages/${p.slug}`} className={linkClass}>
+                      {p.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
-        <div className="mt-12 border-t border-white/10 pt-6 text-xs text-slate-300">
-          <p>
-            &copy; {new Date().getFullYear()} Nova Diagnostics, Vashi, Navi Mumbai. Information on this website is for general awareness and does not constitute medical advice.{" "}
-            <Link href="/privacy-policy" className="underline hover:text-white">Privacy Policy</Link> · <Link href="/terms" className="underline hover:text-white">Terms</Link>
+
+        <div className="mt-14 flex flex-col gap-4 border-t border-line pt-6 text-xs leading-5 text-fg-subtle md:flex-row md:items-center md:justify-between">
+          <p className="max-w-2xl">
+            © {new Date().getFullYear()} Nova Diagnostics, Vashi, Navi Mumbai. Information on this website is for general
+            awareness and is not a substitute for advice from a qualified doctor.
           </p>
+          <div className="flex gap-3">
+            <Link href="/privacy-policy" className="-mx-1 inline-flex min-h-6 items-center px-1 hover:text-fg">
+              Privacy policy
+            </Link>
+            <Link href="/terms" className="-mx-1 inline-flex min-h-6 items-center px-1 hover:text-fg">
+              Terms
+            </Link>
+          </div>
         </div>
       </div>
     </footer>

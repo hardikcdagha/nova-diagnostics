@@ -1,67 +1,62 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Clock, MessageCircle, Utensils } from "lucide-react";
+import { ArrowRight, Check, Clock, Utensils } from "lucide-react";
 import type { HealthPackage } from "@/data/packages";
-import { getWhatsappUrl } from "@/lib/utils";
+import { fastingLabel, hasPrice } from "@/lib/utils";
 
 export function PackageCard({ healthPackage }: { healthPackage: HealthPackage }) {
+  const shown = healthPackage.includedTests.slice(0, 4);
+  const more = healthPackage.includedTests.length - shown.length;
+
   return (
-    <article className="card-premium group flex h-full flex-col overflow-hidden">
-      <div className="border-b border-slate-100 bg-white p-4">
-        {healthPackage.highlight ? (
-          <p className="mb-3 inline-flex rounded-[8px] bg-white px-3 py-1 text-xs font-semibold text-teal-800 shadow-sm">
-            {healthPackage.highlight}
-          </p>
-        ) : null}
-        <h3 className="text-2xl font-semibold text-slate-950">
-          {healthPackage.name}
-        </h3>
-        <p className="mt-2 text-sm font-medium text-teal-800">
-          Ideal for: {healthPackage.idealFor}
-        </p>
-      </div>
-      <div className="flex flex-1 flex-col p-4">
-        <p className="text-sm leading-6 text-slate-600">
-          {healthPackage.description}
-        </p>
-        <div className="mt-5 grid gap-2 text-sm text-slate-700">
-          {healthPackage.includedTests.slice(0, 4).map((item) => (
-            <div key={item} className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-teal-700" aria-hidden="true" />
-              <span>{item}</span>
-            </div>
-          ))}
-          {healthPackage.includedTests.length > 4 && (
-            <p className="text-xs text-slate-400 mt-1">+{healthPackage.includedTests.length - 4} more</p>
+    <article className="group relative flex h-full flex-col rounded-lg border border-line bg-surface shadow-xs transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md">
+      <div className="p-6 pb-5">
+        <div className="flex items-start justify-between gap-4">
+          {healthPackage.highlight ? (
+            <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-800">
+              {healthPackage.highlight}
+            </span>
+          ) : (
+            <span />
           )}
+          {hasPrice(healthPackage.price) ? (
+            <span className="tabular text-sm font-semibold text-fg">{healthPackage.price}</span>
+          ) : null}
         </div>
-        <dl className="mt-5 grid gap-3 rounded-[8px] bg-slate-50 p-4 text-sm text-slate-600">
+        <h3 className="mt-4 font-display text-2xl font-medium text-fg">
+          <Link href={`/packages/${healthPackage.slug}`} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
+            {healthPackage.name}
+          </Link>
+        </h3>
+        <p className="mt-1.5 text-sm text-fg-subtle">For {healthPackage.idealFor.charAt(0).toLowerCase() + healthPackage.idealFor.slice(1)}</p>
+        <p className="mt-4 text-[0.9375rem] leading-7 text-fg-muted">{healthPackage.description}</p>
+      </div>
+      <div className="flex flex-1 flex-col border-t border-line p-6 pt-5">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-fg-subtle">Includes</p>
+        <ul className="mt-3 grid gap-2 text-sm text-fg">
+          {shown.map((item) => (
+            <li key={item} className="flex items-start gap-2.5">
+              <Check className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+          {more > 0 ? <li className="pl-6.5 text-fg-subtle">+ {more} more</li> : null}
+        </ul>
+        <dl className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-fg-muted">
           <div className="flex items-center gap-2">
-            <Utensils className="size-4 text-teal-700" aria-hidden="true" />
+            <Utensils className="size-4 text-fg-subtle" aria-hidden="true" />
             <dt className="sr-only">Fasting</dt>
-            <dd>Fasting: {healthPackage.fasting}</dd>
+            <dd>{fastingLabel(healthPackage.fasting)}</dd>
           </div>
           <div className="flex items-center gap-2">
-            <Clock className="size-4 text-teal-700" aria-hidden="true" />
+            <Clock className="size-4 text-fg-subtle" aria-hidden="true" />
             <dt className="sr-only">Report time</dt>
             <dd>{healthPackage.reportTime}</dd>
           </div>
-          <div className="font-semibold text-slate-950">{healthPackage.price}</div>
         </dl>
-        <div className="mt-auto grid gap-3 pt-6 sm:grid-cols-2">
-          <Link href={`/packages/${healthPackage.slug}`} className="btn-secondary justify-center">
-            View Package
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
-          <a
-            href={getWhatsappUrl(
-              `Hello Nova Diagnostics, I would like to book the ${healthPackage.name}.`,
-            )}
-            className="btn-primary justify-center"
-          >
-            <MessageCircle className="size-4" aria-hidden="true" />
-            Book
-          </a>
-        </div>
+        <span className="mt-auto inline-flex items-center gap-1.5 pt-6 text-sm font-semibold text-accent">
+          See what&apos;s included
+          <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
       </div>
     </article>
   );

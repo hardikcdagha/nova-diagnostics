@@ -1,13 +1,16 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
-import { UploadCloud } from "lucide-react";
-import { isValidIndianMobile } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
-import { errorClass, inputClass, labelClass } from "./formStyles";
+import { type FormEvent, useState } from "react";
+import { Send } from "lucide-react";
+import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
+import { siteConfig } from "@/config/site";
+import { cn, isValidIndianMobile } from "@/lib/utils";
+import { FileDrop } from "./FileDrop";
+import { FormSuccess } from "./FormSuccess";
+import { useFieldErrors } from "./useFieldErrors";
 
-const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const CONTACT_METHODS = ["WhatsApp", "Phone call", "Email"] as const;
 
 type FormState = {
   name: string;
@@ -18,6 +21,8 @@ type FormState = {
   consent: boolean;
 };
 
+type FieldKey = "file" | "name" | "mobile" | "email" | "consent";
+
 const initialState: FormState = {
   name: "",
   mobile: "",
@@ -27,52 +32,45 @@ const initialState: FormState = {
   consent: false,
 };
 
+const ids: Record<FieldKey | "notes", string> = {
+  file: "rx-file",
+  name: "rx-name",
+  mobile: "rx-mobile",
+  email: "rx-email",
+  notes: "rx-notes",
+  consent: "rx-consent",
+};
+
 export function PrescriptionUploadForm() {
   const [form, setForm] = useState(initialState);
   const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState("");
-  const [error, setError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [sentVia, setSentVia] = useState("WhatsApp");
   const [submitting, setSubmitting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { errors, check, clear, setErrors } = useFieldErrors<FieldKey>((k) => ids[k]);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    setFileError("");
-    const selected = event.target.files?.[0] ?? null;
-    if (!selected) { setFile(null); return; }
-
-    if (!ALLOWED_TYPES.includes(selected.type)) {
-      setFileError("Only PDF, JPG, PNG, or WEBP files are accepted.");
-      event.target.value = "";
-      setFile(null);
-      return;
-    }
-    if (selected.size > MAX_FILE_BYTES) {
-      setFileError("File must be under 5 MB.");
-      event.target.value = "";
-      setFile(null);
-      return;
-    }
-    setFile(selected);
+  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (key in ids) clear(key as FieldKey);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    setFileError("");
+    setSubmitError("");
 
-    if (!form.name.trim()) { setError("Please enter your full name."); return; }
-    if (!isValidIndianMobile(form.mobile)) { setError("Please enter a valid Indian mobile number."); return; }
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (!file) { setError("Please select your prescription file."); return; }
-    if (!form.consent) { setError("Please confirm consent before submitting."); return; }
+    const found: Partial<Record<FieldKey, string>> = {};
+    if (!file) found.file = errors.file ?? "Add a photo or PDF of your prescription.";
+    if (!form.name.trim()) found.name = "Enter your full name.";
+    if (!isValidIndianMobile(form.mobile)) found.mobile = "Enter a 10-digit Indian mobile number.";
+    if (form.contactMethod === "Email" && !form.email.trim()) found.email = "Add your email, or choose WhatsApp or a call.";
+    else if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter a valid email address, or leave it blank.";
+    if (!form.consent) found.consent = "Please tick this box so the lab can review your prescription.";
+    if (!check(found, ["file", "name", "mobile", "email", "consent"]) || !file) return;
 
     setSubmitting(true);
     try {
-      // Upload prescription file to private bucket
+      const { supabase } = await import("@/lib/supabase/client");
       const ext = file.name.split(".").pop() ?? "bin";
       const mobile = form.mobile.replace(/\D/g, "").slice(-10);
       const fileName = `${Date.now()}_${mobile}.${ext}`;
@@ -81,135 +79,158 @@ export function PrescriptionUploadForm() {
         .upload(fileName, file, { contentType: file.type, upsert: false });
 
       if (uploadError) {
-        console.error("[PrescriptionUploadForm] Storage upload error:", uploadError.message, uploadError);
-        throw new Error(`File upload failed: ${uploadError.message}`);
+        console.error("[PrescriptionUploadForm] upload failed:", uploadError.message);
+        throw uploadError;
       }
 
-      const { error: insertError } = await supabase
-        .from("prescription_requests")
-        .insert({
-          full_name: form.name.trim(),
-          mobile: mobile,
-          email: form.email.trim() || null,
-          preferred_service: form.contactMethod,
-          prescription_file_path: uploadData.path,
-          notes: form.notes.trim() || null,
-        });
+      const { error: insertError } = await supabase.from("prescription_requests").insert({
+        full_name: form.name.trim(),
+        mobile,
+        email: form.email.trim().toLowerCase() || null,
+        preferred_service: form.contactMethod,
+        prescription_file_path: uploadData.path,
+        notes: form.notes.trim() || null,
+      });
 
       if (insertError) {
-        console.error("[PrescriptionUploadForm] Supabase insert error:", insertError.code, insertError.message, insertError.details);
-        // Clean up uploaded file on insert failure
+        console.error("[PrescriptionUploadForm] insert failed:", insertError.code, insertError.message);
         await supabase.storage.from("prescriptions").remove([uploadData.path]);
         throw insertError;
       }
 
+      setSentVia(form.contactMethod);
       setSuccess(true);
       setFile(null);
       setForm(initialState);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    } catch (err) {
-      console.error("[PrescriptionUploadForm] Submit failed:", err);
-      setError("Something went wrong. Please try again or call us directly at +91 8433706778.");
+    } catch {
+      setSubmitError(`We couldn't upload your prescription. Please try again, or WhatsApp it to ${siteConfig.displayPhone}.`);
     } finally {
       setSubmitting(false);
     }
   }
 
+  if (success) {
+    return (
+      <FormSuccess title="Prescription received" onReset={() => setSuccess(false)} resetLabel="Upload another prescription">
+        Thank you. The lab team will review it and contact you by {sentVia === "Email" ? "email" : sentVia === "Phone call" ? "phone" : "WhatsApp"} with
+        the tests, preparation and booking options.
+      </FormSuccess>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="card-premium space-y-5 p-5 md:p-6">
-      {success ? (
-        <div className="rounded-[8px] border border-teal-200 bg-teal-50 p-4 text-sm font-medium text-teal-900">
-          Thank you. Your prescription has been received. Our team will review it and contact you shortly.
-        </div>
-      ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2">
-          <span className={labelClass}>Full name</span>
-          <input
-            className={inputClass}
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-xs sm:p-8">
+      <Field id={ids.file} label="Prescription" error={errors.file} required>
+        <FileDrop
+          id={ids.file}
+          file={file}
+          onChange={(f) => {
+            setFile(f);
+            clear("file");
+          }}
+          error={errors.file}
+          onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
+          maxBytes={MAX_FILE_BYTES}
+        />
+      </Field>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field id={ids.name} label="Full name" error={errors.name} required>
+          <Input
+            id={ids.name}
             value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-            placeholder="Your name"
+            onChange={(e) => update("name", e.target.value)}
             autoComplete="name"
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={describedBy(ids.name, { error: errors.name })}
           />
-        </label>
-        <label className="space-y-2">
-          <span className={labelClass}>Mobile number</span>
-          <input
-            className={inputClass}
+        </Field>
+        <Field id={ids.mobile} label="Mobile number" error={errors.mobile} required>
+          <Input
+            id={ids.mobile}
             value={form.mobile}
-            onChange={(event) => setForm({ ...form, mobile: event.target.value })}
-            placeholder="9876543210"
-            autoComplete="tel"
+            onChange={(e) => update("mobile", e.target.value)}
+            placeholder="98765 43210"
+            autoComplete="tel-national"
             inputMode="tel"
+            aria-invalid={errors.mobile ? true : undefined}
+            aria-describedby={describedBy(ids.mobile, { error: errors.mobile })}
           />
-        </label>
+        </Field>
       </div>
-      <label className="space-y-2">
-        <span className={labelClass}>Email <span className="font-normal text-slate-400">(optional)</span></span>
-        <input
-          className={inputClass}
+
+      <fieldset>
+        <legend className="text-sm font-medium text-fg">How should we contact you?</legend>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {CONTACT_METHODS.map((method) => {
+            const active = form.contactMethod === method;
+            return (
+              <label
+                key={method}
+                className={cn(
+                  "flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
+                  active ? "border-primary bg-primary text-fg-inverse" : "border-line-strong bg-surface text-fg-muted hover:border-ink-300",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="rx-contact"
+                  value={method}
+                  checked={active}
+                  onChange={() => update("contactMethod", method)}
+                  className="sr-only"
+                />
+                {method === "Phone call" ? "Call" : method}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <Field id={ids.email} label="Email" optional={form.contactMethod !== "Email"} required={form.contactMethod === "Email"} error={errors.email}>
+        <Input
+          id={ids.email}
+          type="email"
           value={form.email}
-          onChange={(event) => setForm({ ...form, email: event.target.value })}
-          placeholder="name@example.com"
+          onChange={(e) => update("email", e.target.value)}
+          placeholder="you@example.com"
           autoComplete="email"
           inputMode="email"
+          aria-invalid={errors.email ? true : undefined}
+          aria-describedby={describedBy(ids.email, { error: errors.email })}
         />
-      </label>
-      <div className="space-y-2">
-        <span className={labelClass}>Upload prescription</span>
-        <input
-          ref={fileInputRef}
-          className={inputClass}
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.webp"
-          onChange={handleFileChange}
-        />
-        {file && !fileError ? (
-          <span className="block text-xs text-teal-700">Selected: {file.name}</span>
-        ) : null}
-        {fileError ? <p className={errorClass}>{fileError}</p> : null}
-        <span className="block text-xs leading-5 text-slate-500">
-          Accepted formats: PDF, JPG, PNG, WEBP · Max 5 MB
-        </span>
-      </div>
-      <label className="space-y-2">
-        <span className={labelClass}>Preferred contact method</span>
-        <select
-          className={inputClass}
-          value={form.contactMethod}
-          onChange={(event) => setForm({ ...form, contactMethod: event.target.value })}
-        >
-          <option>WhatsApp</option>
-          <option>Phone call</option>
-          <option>Email</option>
-        </select>
-      </label>
-      <label className="space-y-2">
-        <span className={labelClass}>Notes</span>
-        <textarea
-          className={`${inputClass} min-h-28 resize-y`}
+      </Field>
+
+      <Field id={ids.notes} label="Notes" optional>
+        <Textarea
+          id={ids.notes}
           value={form.notes}
-          onChange={(event) => setForm({ ...form, notes: event.target.value })}
-          placeholder="Tell us if you need home collection, preferred timing, or package guidance"
+          onChange={(e) => update("notes", e.target.value)}
+          placeholder="Want home collection? Any questions about the tests?"
+          rows={3}
         />
-      </label>
-      <label className="flex items-start gap-3 text-sm leading-6 text-slate-600">
-        <input
-          type="checkbox"
-          className="mt-1 size-4 rounded border-slate-300 text-teal-700"
+      </Field>
+
+      <div>
+        <Checkbox
+          id={ids.consent}
           checked={form.consent}
-          onChange={(event) => setForm({ ...form, consent: event.target.checked })}
+          onChange={(e) => update("consent", e.target.checked)}
+          aria-invalid={errors.consent ? true : undefined}
+          aria-describedby={errors.consent ? `${ids.consent}-error` : undefined}
+          label="Nova Diagnostics may review my prescription and contact me about tests and booking."
         />
-        <span>
-          I consent to Nova Diagnostics reviewing my prescription request and contacting me about tests and booking options.
-        </span>
-      </label>
-      {error ? <p className={errorClass}>{error}</p> : null}
-      <button type="submit" disabled={submitting} className="btn-primary w-full disabled:opacity-60">
-        <UploadCloud className="size-4" aria-hidden="true" />
-        {submitting ? "Uploading…" : "Upload Prescription Request"}
-      </button>
+        {errors.consent ? (
+          <p id={`${ids.consent}-error`} className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
+            {errors.consent}
+          </p>
+        ) : null}
+      </div>
+
+      {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+      <Button type="submit" size="lg" block loading={submitting} icon={<Send />}>
+        {submitting ? "Uploading…" : "Send prescription"}
+      </Button>
     </form>
   );
 }

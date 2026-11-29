@@ -1,259 +1,161 @@
 "use client";
 
 /**
- * /patient/register — Patient registration with magic-link verification.
+ * /patient/register — patient sign-up with magic-link verification.
  *
- * Collects: full name, email, mobile (stored but unverified).
- * Sends Supabase magic-link email; after the patient clicks it they land on
- * /auth/callback → /patient/dashboard.
- *
- * Mobile number is stored in user_metadata for future phone-OTP verification
- * but is NOT used to match reports until verified.
- *
- * NOTE (MVP): Supabase built-in email is used. For production reliability,
- * configure Zoho SMTP in Supabase → Settings → Authentication → SMTP.
+ * Collects full name, email and mobile. The mobile is stored in user_metadata
+ * for future phone verification and is NOT used to match reports. Reports are
+ * matched only by the verified email.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowRight, Mail } from "lucide-react";
+import { Alert, Button, Field, Input, describedBy } from "@/components/ds";
+import { PatientHelp } from "@/components/patient/PatientShell";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
-import { ArrowRight, Mail, Phone, User } from "lucide-react";
-import { inputClass, labelClass, errorClass } from "@/components/forms/formStyles";
+import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+
+type Key = "fullName" | "email" | "mobile";
+const ids: Record<Key, string> = { fullName: "reg-name", email: "reg-email", mobile: "reg-mobile" };
 
 export default function PatientRegisterPage() {
   const router = useRouter();
   const [form, setForm] = useState({ fullName: "", email: "", mobile: "" });
+  const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState("");
+  const [submitError, setSubmitError] = useState("");
 
-  // If already logged in, go straight to dashboard
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) router.replace("/patient/dashboard");
     });
   }, [router]);
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k: Key, v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    setErrors((e) => ({ ...e, [k]: undefined }));
+  };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setError("");
-
-    const { error: authError } = await supabase.auth.signInWithOtp({
-      email: form.email,
-      options: {
-        emailRedirectTo: "https://novadiagnosticslab.com/auth/callback/",
-        data: {
-          full_name: form.fullName,
-          // Mobile stored for future phone-OTP verification; not used for report matching yet
-          mobile_unverified: form.mobile,
-        },
-      },
-    });
-
-    setLoading(false);
-
-    if (authError) {
-      if (authError.message.toLowerCase().includes("redirect")) {
-        setError("Could not send confirmation email. Please contact Nova Diagnostics support.");
-      } else if (authError.message.toLowerCase().includes("rate")) {
-        setError("Too many attempts. Please wait a few minutes and try again.");
-      } else {
-        setError(`Could not create account: ${authError.message}`);
-      }
+    setSubmitError("");
+    const found: Partial<Record<Key, string>> = {};
+    if (!form.fullName.trim()) found.fullName = "Enter your full name.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter the email address you gave the lab.";
+    if (form.mobile && !isValidIndianMobile(form.mobile)) found.mobile = "Enter a 10-digit Indian mobile number, or leave it blank.";
+    setErrors(found);
+    const first = (Object.keys(found) as Key[])[0];
+    if (first) {
+      document.getElementById(ids[first])?.focus();
       return;
     }
 
+    setLoading(true);
+    const { error: authError } = await supabase.auth.signInWithOtp({
+      email: form.email.trim().toLowerCase(),
+      options: {
+        emailRedirectTo: "https://novadiagnosticslab.com/auth/callback/",
+        data: {
+          full_name: form.fullName.trim(),
+          // Stored for future phone verification; never used to match reports.
+          mobile_unverified: form.mobile ? normalizeIndianMobile(form.mobile) : "",
+        },
+      },
+    });
+    setLoading(false);
+
+    if (authError) {
+      setSubmitError(
+        authError.message.toLowerCase().includes("rate")
+          ? "Too many attempts. Please wait a few minutes and try again."
+          : "We couldn't create your account just now. Please try again, or call the lab for help.",
+      );
+      return;
+    }
     setSent(true);
   };
 
-  /* ── "Verify your email" state ────────────────────────────────────────── */
   if (sent) {
     return (
-      <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md">
-          <div className="card-premium overflow-hidden">
-            {/* Teal accent line */}
-            <div className="h-1 bg-gradient-to-r from-teal-400 to-teal-600" />
-
-            <div className="px-8 pb-8 pt-8 text-center">
-              {/* Double-ring icon */}
-              <div className="mx-auto mb-6 inline-flex size-20 items-center justify-center rounded-full bg-teal-50 ring-[6px] ring-teal-50/60">
-                <div className="flex size-14 items-center justify-center rounded-full bg-teal-100">
-                  <Mail className="size-7 text-teal-600" />
-                </div>
-              </div>
-
-              <h1 className="text-2xl font-semibold text-slate-950">Verify your email</h1>
-              <p className="mt-3 text-sm leading-6 text-slate-500">
-                A confirmation link has been sent to
-              </p>
-              <p className="mt-1.5 inline-block rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800">
-                {form.email}
-              </p>
-
-              {/* Numbered steps */}
-              <div className="mt-8 space-y-3 text-left">
-                {[
-                  "Open the email from Nova Diagnostics",
-                  "Tap the confirmation link",
-                  "Your account will be created and you will be signed in",
-                ].map((step, i) => (
-                  <div key={i} className="flex items-center gap-3">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#061A33] text-xs font-bold text-white">
-                      {i + 1}
-                    </span>
-                    <p className="text-sm text-slate-600">{step}</p>
-                  </div>
-                ))}
-              </div>
-
-              {/* Spam folder notice */}
-              <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left">
-                <p className="text-xs font-medium leading-5 text-amber-800">
-                  Can&apos;t find the email? Check your spam or junk folder.
-                </p>
-              </div>
-            </div>
-
-            {/* Card footer */}
-            <div className="border-t border-slate-100 bg-slate-50/80 px-8 py-4 text-center">
-              <p className="text-sm text-slate-500">
-                Need to use a different email?{" "}
-                <button
-                  onClick={() => setSent(false)}
-                  className="font-semibold text-teal-600 hover:text-teal-700"
-                >
-                  Try again
-                </button>
-              </p>
-            </div>
-          </div>
+      <div className="mx-auto w-full max-w-md px-4 py-10 sm:py-16">
+        <div role="status" className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
+          <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-50 text-accent">
+            <Mail className="size-7" aria-hidden="true" />
+          </span>
+          <h1 className="mt-5 font-display text-display-md font-medium text-fg">Confirm your email</h1>
+          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">We sent a confirmation link to</p>
+          <p className="mt-1 break-all font-semibold text-fg">{form.email.trim().toLowerCase()}</p>
+          <p className="mt-4 text-sm leading-6 text-fg-muted">Tap the link in that email and your account is ready. Your reports will open straight away.</p>
+          <p className="mt-6 rounded-md bg-surface-muted px-4 py-3 text-sm text-fg-muted">Not there after a minute? Check your spam or junk folder.</p>
+          <button type="button" onClick={() => setSent(false)} className="mt-5 text-sm font-semibold text-accent underline-offset-4 hover:underline">
+            Use a different email
+          </button>
         </div>
       </div>
     );
   }
 
-  /* ── Registration form ────────────────────────────────────────────────── */
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md space-y-4">
-
-        {/* Page heading */}
-        <div className="mb-8 text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-teal-700">
-            Patient Portal
-          </p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-            Create your account
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-slate-500">
-            Register to view reports linked to your verified email address.
-          </p>
-        </div>
-
-        {/* Registration form card */}
-        <div className="card-premium overflow-hidden">
-          <div className="h-1 bg-gradient-to-r from-teal-400 to-teal-600" />
-
-          <form onSubmit={handleRegister} className="space-y-4 p-6">
-            {/* Full name */}
-            <div>
-              <label className={labelClass}>Full name</label>
-              <div className="relative mt-1.5">
-                <User className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  value={form.fullName}
-                  onChange={set("fullName")}
-                  className={`${inputClass} pl-9`}
-                  placeholder="Your full name"
-                  autoComplete="name"
-                />
-              </div>
-            </div>
-
-            {/* Email */}
-            <div>
-              <label className={labelClass}>Email address</label>
-              <div className="relative mt-1.5">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={set("email")}
-                  className={`${inputClass} pl-9`}
-                  placeholder="you@email.com"
-                  autoComplete="email"
-                />
-              </div>
-            </div>
-
-            {/* Mobile — stored but unverified */}
-            <div>
-              <label className={labelClass}>
-                Mobile number{" "}
-                <span className="ml-1 font-normal text-slate-400">(optional)</span>
-              </label>
-              <div className="relative mt-1.5">
-                <Phone className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="tel"
-                  value={form.mobile}
-                  onChange={set("mobile")}
-                  className={`${inputClass} pl-9`}
-                  placeholder="10-digit mobile number"
-                  inputMode="tel"
-                  maxLength={10}
-                  autoComplete="tel"
-                />
-              </div>
-              <p className="mt-1.5 text-xs text-slate-400">
-                Collected for support and contact purposes. Report matching by mobile will be
-                enabled only after phone verification is added.
-              </p>
-            </div>
-
-            {error && <p className={errorClass}>{error}</p>}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-primary w-full justify-center gap-2 disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                  Creating account…
-                </>
-              ) : (
-                <>
-                  Create Account
-                  <ArrowRight className="size-4" />
-                </>
-              )}
-            </button>
-
-            <p className="text-center text-xs text-slate-400">
-              By registering, you consent to Nova Diagnostics processing your information
-              for report delivery and patient support.
-            </p>
-          </form>
-        </div>
-
-        <p className="text-center text-sm text-slate-500">
-          Already have an account?{" "}
-          <Link href="/patient/login" className="font-semibold text-teal-600 hover:text-teal-700">
-            Sign in
-          </Link>
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 py-10 sm:py-16">
+      <div className="text-center">
+        <h1 className="font-display text-display-lg font-medium text-fg">Create your account</h1>
+        <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
+          See all your Nova reports in one place. Use the same email you give the lab when you book.
         </p>
       </div>
+
+      <form onSubmit={handleRegister} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm sm:p-8">
+        <Field id={ids.fullName} label="Full name" required error={errors.fullName}>
+          <Input
+            id={ids.fullName}
+            value={form.fullName}
+            onChange={(e) => set("fullName", e.target.value)}
+            autoComplete="name"
+            aria-invalid={errors.fullName ? true : undefined}
+            aria-describedby={describedBy(ids.fullName, { error: errors.fullName })}
+          />
+        </Field>
+        <Field id={ids.email} label="Email address" required error={errors.email}>
+          <Input
+            id={ids.email}
+            type="email"
+            value={form.email}
+            onChange={(e) => set("email", e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            inputMode="email"
+            aria-invalid={errors.email ? true : undefined}
+            aria-describedby={describedBy(ids.email, { error: errors.email })}
+          />
+        </Field>
+        <Field id={ids.mobile} label="Mobile number" optional hint="Kept on your account so the lab can reach you." error={errors.mobile}>
+          <Input
+            id={ids.mobile}
+            value={form.mobile}
+            onChange={(e) => set("mobile", e.target.value)}
+            placeholder="98765 43210"
+            autoComplete="tel-national"
+            inputMode="tel"
+            aria-invalid={errors.mobile ? true : undefined}
+            aria-describedby={describedBy(ids.mobile, { hint: true, error: errors.mobile })}
+          />
+        </Field>
+        {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+        <Button type="submit" size="lg" block loading={loading} trailingIcon={loading ? undefined : <ArrowRight />}>
+          {loading ? "Sending link…" : "Create account"}
+        </Button>
+      </form>
+
+      <p className="text-center text-sm text-fg-subtle">
+        Already have an account?{" "}
+        <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
+          Sign in
+        </Link>
+      </p>
+      <PatientHelp message="Hello Nova Diagnostics, I need help creating my patient account." />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BlogCard } from "@/components/BlogCard";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { Container, Section } from "@/components/ds";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { blogPosts } from "@/data/blog";
 
 export const metadata: Metadata = {
@@ -16,26 +16,19 @@ export const metadata: Metadata = {
 export default function BlogPage() {
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Health Guides" }]} />
-          <SectionHeading
-            eyebrow="Blog / Health Guides"
-            level="h1"
-            title="Simple, safe guides for patients"
-            description="Educational articles for general awareness. They do not replace medical advice from a qualified doctor."
-          />
-        </div>
-      </section>
-
-      <section className="section-pad">
-        <div className="container-page grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <PageHeader
+        breadcrumbs={[{ label: "Health guides" }]}
+        eyebrow="Health guides"
+        title="Plain-language guides for patients"
+        description="Short articles on preparing for tests and understanding common checkups. For general awareness only; they don't replace advice from your doctor."
+      />
+      <Section>
+        <Container className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {blogPosts.map((post) => (
             <BlogCard key={post.slug} post={post} />
           ))}
-        </div>
-      </section>
-
+        </Container>
+      </Section>
     </>
   );
 }

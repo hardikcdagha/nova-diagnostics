@@ -1,12 +1,19 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import { Inter, Newsreader } from "next/font/google";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
+});
+
+const newsreader = Newsreader({
+  variable: "--font-newsreader",
+  subsets: ["latin"],
+  display: "swap",
+  style: ["normal", "italic"],
 });
 
 export const metadata: Metadata = {
@@ -16,10 +23,9 @@ export const metadata: Metadata = {
     template: "%s | Nova Diagnostics",
   },
   description: siteConfig.description,
+  // No title/description here: pages without their own Open Graph tags fall
+  // back to their page title, instead of every page sharing as the homepage.
   openGraph: {
-    title: "Nova Diagnostics | Blood Tests and Health Checkups in Vashi, Navi Mumbai",
-    description: siteConfig.description,
-    url: siteConfig.url,
     siteName: siteConfig.businessName,
     locale: "en_IN",
     type: "website",
@@ -36,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en-IN" className={manrope.variable}>
+    <html lang="en-IN" className={`${inter.variable} ${newsreader.variable}`}>
       <body>{children}</body>
     </html>
   );

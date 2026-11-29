@@ -21,24 +21,16 @@ export function BrandLogo({ variant = "header", className }: BrandLogoProps) {
             alt="NOVA"
             fill
             sizes="(min-width: 640px) 158px, 130px"
-            className="object-contain object-left"
+            className="object-contain object-left mix-blend-multiply"
             priority
             unoptimized
           />
         </span>
         <span
           aria-hidden="true"
-          className="mt-0.5 block font-semibold uppercase leading-none tracking-[0.32em] text-slate-600 text-[10px] sm:text-[11px]"
+          className="mt-1 block text-[10px] font-medium uppercase leading-none tracking-[0.34em] text-fg-muted sm:text-[11px]"
         >
           Diagnostics
-        </span>
-        <span
-          aria-hidden="true"
-          className="flex mt-1 items-center gap-1.5 leading-none text-slate-400 text-[8px]"
-        >
-          <span className="h-px w-5 bg-slate-300" />
-          Committed to Care!
-          <span className="h-px w-5 bg-slate-300" />
         </span>
       </span>
     );
@@ -72,7 +64,7 @@ export function BrandLogo({ variant = "header", className }: BrandLogoProps) {
         width={2000}
         height={2000}
         sizes={sizes}
-        className="w-full object-contain"
+        className="w-full object-contain mix-blend-multiply"
         unoptimized
       />
     </span>

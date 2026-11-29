@@ -1,57 +1,84 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Search } from "lucide-react";
 import type { LabTest } from "@/data/tests";
 
-export function TestSearch({ tests }: { tests: LabTest[] }) {
+/** Instant test finder. Shows popular tests until the patient types. */
+export function TestSearch({ tests, popular }: { tests: LabTest[]; popular?: string[] }) {
   const [query, setQuery] = useState("");
+  const inputId = useId();
 
   const results = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-
-    if (!normalized) {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      if (popular?.length) {
+        const bySlug = new Map(tests.map((t) => [t.slug, t]));
+        return popular.map((slug) => bySlug.get(slug)).filter((t): t is LabTest => Boolean(t)).slice(0, 6);
+      }
       return tests.slice(0, 6);
     }
-
     return tests
-      .filter((test) =>
-        `${test.name} ${test.category} ${test.description}`
-          .toLowerCase()
-          .includes(normalized),
-      )
+      .filter((t) => `${t.name} ${t.category} ${t.description}`.toLowerCase().includes(q))
       .slice(0, 6);
-  }, [query, tests]);
+  }, [query, tests, popular]);
 
   return (
-    <div className="card-premium p-4 md:p-5">
-      <label className="relative block">
-        <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-teal-700" aria-hidden="true" />
-        <span className="sr-only">Search tests</span>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="min-h-14 w-full rounded-[8px] border border-slate-200 bg-white pl-12 pr-4 text-base outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-4 focus:ring-teal-100"
-          placeholder="Search CBC, Thyroid, Vitamin D, HbA1c, Lipid Profile..."
-        />
+    <div>
+      <label htmlFor={inputId} className="sr-only">
+        Search tests
       </label>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {results.map((test) => (
-          <Link
-            key={test.slug}
-            href={`/tests/${test.slug}`}
-            className="rounded-[8px] border border-slate-200 bg-slate-50 p-4 transition hover:border-teal-200 hover:bg-cyan-50"
-          >
-            <span className="block text-sm font-semibold text-slate-950">{test.name}</span>
-            <span className="mt-1 block text-xs text-slate-500">
-              {test.sampleType} / Fasting: {test.fasting}
-            </span>
-          </Link>
-        ))}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+        <input
+          id={inputId}
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          autoComplete="off"
+          className="min-h-16 w-full rounded-lg border border-line-input bg-surface pl-14 pr-5 text-base text-fg shadow-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle hover:border-ink-300 focus:border-focus focus:shadow-focus"
+          placeholder="Search CBC, thyroid, vitamin D, HbA1c…"
+        />
       </div>
-      <Link href="/tests" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950">
-        View full test catalogue
+
+      <p className="mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-fg-subtle" aria-live="polite">
+        {query.trim() ? (results.length ? `${results.length} matching tests` : "No matching tests") : "Popular tests"}
+      </p>
+
+      {results.length ? (
+        <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {results.map((test) => (
+            <li key={test.slug}>
+              <Link
+                href={`/tests/${test.slug}`}
+                className="group flex h-full items-start justify-between gap-4 rounded-md border border-line bg-surface p-4 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-sm"
+              >
+                <span className="min-w-0">
+                  <span className="block font-semibold text-fg">{test.name}</span>
+                  <span className="mt-1 block text-sm text-fg-subtle">
+                    {test.sampleType} · {test.fasting === "No" ? "No fasting" : `Fasting: ${test.fasting}`}
+                  </span>
+                </span>
+                <ArrowUpRight
+                  className="mt-0.5 size-4 shrink-0 text-fg-subtle transition-colors group-hover:text-accent"
+                  aria-hidden="true"
+                />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 rounded-md border border-dashed border-line-strong bg-surface p-5 text-sm leading-6 text-fg-muted">
+          Can&apos;t find your test? Upload your prescription or WhatsApp the test name and the team will help.
+        </p>
+      )}
+
+      <Link
+        href="/tests"
+        className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-accent hover:text-accent-hover"
+      >
+        Browse all tests
         <ArrowRight className="size-4" aria-hidden="true" />
       </Link>
     </div>
