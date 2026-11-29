@@ -498,7 +498,7 @@ export function RequestQueue<T extends QueueRow>({
       >
         {selected ? (
           <div className="flex flex-col gap-6">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2 [&>*]:min-w-0 [&>*]:px-2">
               <Button href={`tel:${selected.mobile}`} variant="secondary" size="sm" icon={<Phone />}>
                 Call
               </Button>
