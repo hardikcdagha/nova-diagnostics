@@ -180,3 +180,17 @@ that refuses the delete unless the signed-in user is an active staff user
 with role 'admin'. Deletes with no signed-in user (owner, scripts) still work.
 Check that every person in ADMIN_EMAILS (src/lib/staff.ts) has role 'admin'
 in staff_users, or their delete buttons will be refused.
+
+## 20261130170000_doctor_referral_fees.sql (referral fees and doctor payouts)
+
+Additive; admins only.
+
+- `lab_visits.referral_fee_inr`: the referring doctor's fee for the order,
+  filled in at registration from the doctor's referral % (after discount) or
+  typed by an admin. Kept on the order so rate changes don't alter the past.
+- `lab_doctor_payouts`: payments to doctors (amount, date, mode, reference,
+  note), part or full, any time. Only admins (staff_users role 'admin') can
+  read or write it.
+
+Before it is applied, Doctor payouts shows fees from each doctor's % but
+can't record payments.

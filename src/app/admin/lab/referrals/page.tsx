@@ -8,6 +8,7 @@ import { explain, LabError } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Visit = {
   id: string;
@@ -46,6 +47,7 @@ const patientKey = (v: Visit) => v.patient_id ?? `${v.mobile ?? v.id}|${v.patien
 const who = (v: Visit) => v.doctor_name?.split(",")[0].trim() || "Walk-in / no referrer";
 
 export default function ReferralsPage() {
+  const { isAdmin } = useStaff();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [visits, setVisits] = useState<Visit[]>([]);
   const [doctor, setDoctor] = useState<string | null>(null);
@@ -130,6 +132,11 @@ export default function ReferralsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Doctor statements</h1>
           <p className="mt-1 text-sm text-fg-subtle">Patients, tests, billing and dues by referring doctor for orders registered in the month (India time). Received and outstanding are as of now.</p>
+          {isAdmin ? (
+            <Link href="/admin/lab/payouts" className="mt-1 inline-flex text-sm font-medium text-accent hover:underline">
+              Doctor payouts: referral fees and balances →
+            </Link>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); setDoctor(null); }} className="w-44" />
