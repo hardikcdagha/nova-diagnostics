@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ChevronRight, Home } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Breadcrumb = {
+export type Breadcrumb = {
   label: string;
   href?: string;
 };
@@ -10,50 +10,36 @@ type Breadcrumb = {
 export function Breadcrumbs({
   items,
   tone = "light",
+  className,
 }: {
   items: Breadcrumb[];
   tone?: "light" | "dark";
+  className?: string;
 }) {
   const isDark = tone === "dark";
+  const all: Breadcrumb[] = [{ label: "Home", href: "/" }, ...items];
 
   return (
-    <nav
-      aria-label="Breadcrumb"
-      className={cn(
-        "mb-8 flex items-center gap-2 text-sm",
-        isDark ? "text-cyan-100" : "text-slate-500",
-      )}
-    >
-      <Link
-        href="/"
-        className={cn(
-          "inline-flex items-center gap-1",
-          isDark ? "hover:text-white" : "hover:text-teal-700",
-        )}
-      >
-        <Home className="size-4" aria-hidden="true" />
-        Home
-      </Link>
-      {items.map((item) => (
-        <span key={item.label} className="inline-flex items-center gap-2">
-          <ChevronRight
-            className={cn("size-4", isDark ? "text-cyan-200" : "text-slate-400")}
-            aria-hidden="true"
-          />
-          {item.href ? (
-            <Link
-              href={item.href}
-              className={isDark ? "hover:text-white" : "hover:text-teal-700"}
-            >
-              {item.label}
-            </Link>
-          ) : (
-            <span className={cn("font-medium", isDark ? "text-white" : "text-slate-800")}>
-              {item.label}
-            </span>
-          )}
-        </span>
-      ))}
+    <nav aria-label="Breadcrumb" className={cn("text-sm", className)}>
+      <ol className={cn("flex flex-wrap items-center gap-1.5", isDark ? "text-ink-200" : "text-fg-subtle")}>
+        {all.map((item, i) => {
+          const last = i === all.length - 1;
+          return (
+            <li key={`${item.label}-${i}`} className="inline-flex items-center gap-1.5">
+              {i > 0 ? <ChevronRight className="size-3.5 opacity-60" aria-hidden="true" /> : null}
+              {item.href && !last ? (
+                <Link href={item.href} className={cn("hover:underline", isDark ? "hover:text-white" : "hover:text-fg")}>
+                  {item.label}
+                </Link>
+              ) : (
+                <span aria-current={last ? "page" : undefined} className={cn("font-medium", isDark ? "text-white" : "text-fg-muted")}>
+                  {item.label}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </nav>
   );
 }

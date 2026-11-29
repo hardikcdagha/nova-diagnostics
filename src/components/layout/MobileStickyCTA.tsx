@@ -1,48 +1,35 @@
 import Link from "next/link";
-import { CalendarCheck, MapPinned, MessageCircle, Phone } from "lucide-react";
-import { getCallUrl, getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
+import { CalendarCheck, MessageCircle, Phone } from "lucide-react";
+import { getCallUrl, getWhatsappUrl } from "@/lib/utils";
 
+/** Bottom action bar on phones: the three ways patients actually book. */
 export function MobileStickyCTA() {
-  const items = [
-    { label: "Call", href: getCallUrl(), icon: Phone },
-    { label: "WhatsApp", href: getWhatsappUrl(), icon: MessageCircle },
-    { label: "Book", href: "/contact", icon: CalendarCheck },
-    { label: "Directions", href: getDirectionsUrl(), icon: MapPinned, external: true },
-  ];
-
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 shadow-2xl shadow-slate-900/15 backdrop-blur-xl lg:hidden">
-      <div className="grid grid-cols-4">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const className =
-            "flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold text-slate-700 hover:bg-cyan-50 hover:text-teal-800";
-
-          if (item.external) {
-            return (
-              <a key={item.label} href={item.href} target="_blank" className={className}>
-                <Icon className="size-5" aria-hidden="true" />
-                {item.label}
-              </a>
-            );
-          }
-
-          if (item.href.startsWith("/")) {
-            return (
-              <Link key={item.label} href={item.href} className={className}>
-                <Icon className="size-5" aria-hidden="true" />
-                {item.label}
-              </Link>
-            );
-          }
-
-          return (
-            <a key={item.label} href={item.href} className={className}>
-              <Icon className="size-5" aria-hidden="true" />
-              {item.label}
-            </a>
-          );
-        })}
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgb(6_26_51/0.06)] backdrop-blur-md lg:hidden">
+      <div className="mx-auto grid max-w-lg grid-cols-[1fr_1fr_1.4fr] gap-2">
+        <a
+          href={getCallUrl()}
+          className="flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface text-sm font-semibold text-fg"
+        >
+          <Phone className="size-4 text-accent" aria-hidden="true" />
+          Call
+        </a>
+        <a
+          href={getWhatsappUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface text-sm font-semibold text-fg"
+        >
+          <MessageCircle className="size-4 text-accent" aria-hidden="true" />
+          WhatsApp
+        </a>
+        <Link
+          href="/contact"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-fg-inverse"
+        >
+          <CalendarCheck className="size-4" aria-hidden="true" />
+          Book a test
+        </Link>
       </div>
     </div>
   );

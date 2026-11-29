@@ -1,23 +1,14 @@
 import type { Metadata } from "next";
-import type { LucideIcon } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  CalendarCheck,
-  CheckCircle2,
-  Clock,
-  Droplets,
-  Home,
-  MessageCircle,
-  Utensils,
-} from "lucide-react";
+import { CalendarCheck, Check, Clock, Droplets, Home, IndianRupee, MessageCircle, Phone, Utensils } from "lucide-react";
+import { Button, Container, Section, SectionHeader } from "@/components/ds";
+import { FactList, PageHeader } from "@/components/marketing/PageHeader";
 import { TestCard } from "@/components/TestCard";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
-import { SectionHeading } from "@/components/ui/SectionHeading";
+import { siteConfig } from "@/config/site";
 import { getRelatedTests, getTestBySlug, tests } from "@/data/tests";
-import { getWhatsappUrl } from "@/lib/utils";
+import { fastingLabel, getCallUrl, getWhatsappUrl, hasPrice } from "@/lib/utils";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -55,160 +46,130 @@ export default async function TestDetailPage({ params }: PageProps) {
   }
 
   const relatedTests = getRelatedTests(test.relatedTests);
-  const detailItems: Array<[string, string, LucideIcon]> = [
-    ["Sample type", test.sampleType, Droplets],
-    ["Fasting", test.fasting, Utensils],
-    ["Report time", test.reportTime, Clock],
-    ["Home collection", test.homeCollection ? "Available" : "Confirm with lab", Home],
-    ["Price", test.price, CheckCircle2],
+  const bookHref = `/contact/?test=${encodeURIComponent(test.name)}#book`;
+  const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I would like to book ${test.name}.`);
+  const facts = [
+    { icon: <Droplets />, label: "Sample", value: test.sampleType },
+    { icon: <Utensils />, label: "Fasting", value: fastingLabel(test.fasting) },
+    { icon: <Clock />, label: "Report time", value: test.reportTime },
+    { icon: <Home />, label: "Home collection", value: test.homeCollection ? "Available in Vashi and nearby" : "Confirm with the lab" },
+    ...(hasPrice(test.price) ? [{ icon: <IndianRupee />, label: "Price", value: test.price }] : []),
   ];
   const faqs = [
     {
       question: `Is fasting required for ${test.name}?`,
       answer:
         test.fasting === "Yes"
-          ? "Fasting is usually required. Confirm exact preparation instructions while booking."
+          ? "Fasting is usually required. The team will confirm exact preparation when you book."
           : test.fasting === "No"
             ? "Fasting is usually not required unless your doctor gives specific instructions."
-            : `${test.fasting}. Confirm exact preparation details with the lab team while booking.`,
+            : `${test.fasting}. The team will confirm exact preparation when you book.`,
     },
     {
-      question: "Is home collection available?",
+      question: "Can the sample be collected at home?",
       answer: test.homeCollection
-        ? "Yes, home sample collection can be requested based on area and slot availability."
-        : "Please contact Nova Diagnostics to confirm availability for this test.",
+        ? "Yes. Home sample collection can be booked in Vashi and nearby areas, subject to slot availability."
+        : "Please contact Nova Diagnostics to confirm home collection for this test.",
     },
     {
       question: "How do I book this test?",
-      answer:
-        "Use the booking button, WhatsApp Nova Diagnostics, call the lab, or upload your prescription for help.",
+      answer: "Use the booking form, WhatsApp or call the lab, or upload your prescription and the team will help.",
     },
   ];
 
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Tests", href: "/tests" }, { label: test.name }]} />
-          <div className="grid gap-8 lg:grid-cols-[1.08fr_0.92fr] lg:items-start">
-            <div>
-              <p className="text-sm font-semibold uppercase text-teal-700">
-                {test.category}
-              </p>
-              <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight text-slate-950 md:text-5xl">
-                {test.name}
-              </h1>
-              <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">
-                {test.description}
-              </p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Link href="/contact" className="btn-primary">
-                  <CalendarCheck className="size-4" aria-hidden="true" />
-                  Book Test
-                </Link>
-                <a
-                  href={getWhatsappUrl(`Hello Nova Diagnostics, I would like to book ${test.name}.`)}
-                  className="btn-secondary"
-                >
-                  <MessageCircle className="size-4" aria-hidden="true" />
-                  WhatsApp
-                </a>
-              </div>
-            </div>
-            <div className="card-premium p-5 md:p-6">
-              <dl className="grid gap-4">
-                {detailItems.map(([label, value, Icon]) => (
-                  <div key={label} className="flex items-center gap-3 rounded-[8px] bg-slate-50 p-4">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-cyan-50 text-teal-700">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <dt className="text-xs font-semibold uppercase text-slate-500">{label}</dt>
-                      <dd className="mt-1 font-semibold text-slate-950">{value}</dd>
-                    </div>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        breadcrumbs={[{ label: "Tests", href: "/tests" }, { label: test.name }]}
+        eyebrow={test.category === "Fever/Infection" ? "Fever and infection" : test.category}
+        title={test.name}
+        description={test.description}
+        actions={
+          <>
+            <Button href={bookHref} icon={<CalendarCheck />}>
+              Book this test
+            </Button>
+            <Button href={whatsappHref} variant="secondary" icon={<MessageCircle />}>
+              WhatsApp
+            </Button>
+          </>
+        }
+        aside={<FactList items={facts} />}
+      />
 
-      <section className="section-pad">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.72fr_0.28fr]">
-          <article className="space-y-10">
+      <Section tone="surface">
+        <Container className="grid gap-12 lg:grid-cols-[1fr_20rem] lg:gap-16">
+          <article className="flex min-w-0 flex-col gap-12">
             <section>
-              <h2 className="text-2xl font-semibold text-slate-950">What is this test?</h2>
-              <p className="mt-4 leading-7 text-slate-600">{test.whatIsIt}</p>
+              <h2 className="font-display text-display-md font-medium text-fg">About this test</h2>
+              <p className="mt-4 text-lg leading-8 text-fg-muted">{test.whatIsIt}</p>
             </section>
             <section>
-              <h2 className="text-2xl font-semibold text-slate-950">When is it commonly recommended?</h2>
-              <ul className="mt-4 grid gap-3">
+              <h2 className="font-display text-display-md font-medium text-fg">When doctors commonly ask for it</h2>
+              <ul className="mt-5 grid gap-3">
                 {test.commonlyRecommended.map((item) => (
-                  <li key={item} className="flex gap-3 text-slate-600">
-                    <CheckCircle2 className="mt-1 size-5 shrink-0 text-teal-700" aria-hidden="true" />
+                  <li key={item} className="flex gap-3 text-[0.9375rem] leading-7 text-fg-muted">
+                    <Check className="mt-1 size-4 shrink-0 text-accent" aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
             </section>
             <section>
-              <h2 className="text-2xl font-semibold text-slate-950">Preparation instructions</h2>
-              <ul className="mt-4 grid gap-3">
-                {test.preparation.map((item) => (
-                  <li key={item} className="flex gap-3 text-slate-600">
-                    <CheckCircle2 className="mt-1 size-5 shrink-0 text-teal-700" aria-hidden="true" />
+              <h2 className="font-display text-display-md font-medium text-fg">How to prepare</h2>
+              <ol className="mt-5 grid gap-3">
+                {test.preparation.map((item, i) => (
+                  <li key={item} className="flex gap-4 rounded-md border border-line bg-canvas p-4 text-[0.9375rem] leading-7 text-fg">
+                    <span className="tabular grid size-7 shrink-0 place-items-center rounded-full bg-surface text-sm font-semibold text-accent ring-1 ring-line">
+                      {i + 1}
+                    </span>
                     <span>{item}</span>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </section>
             <section>
-              <h2 className="text-2xl font-semibold text-slate-950">Sample and report details</h2>
-              <p className="mt-4 leading-7 text-slate-600">
-                Sample type: {test.sampleType}. Report turnaround: {test.reportTime}. Home sample collection can be requested in supported areas and confirmed based on route and slot availability.
-              </p>
-            </section>
-            <section>
-              <h2 className="text-2xl font-semibold text-slate-950">FAQ</h2>
+              <h2 className="font-display text-display-md font-medium text-fg">Questions</h2>
               <div className="mt-4">
                 <FAQAccordion items={faqs} />
               </div>
             </section>
             <DisclaimerBox />
           </article>
-          <aside className="space-y-5 lg:sticky lg:top-32 lg:self-start">
-            <div className="card-premium p-5">
-              <h2 className="text-xl font-semibold text-slate-950">Book {test.name}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                Contact Nova Diagnostics for preparation, pricing and slot confirmation.
+
+          <aside className="lg:sticky lg:top-24 lg:self-start">
+            <div className="rounded-lg border border-line bg-canvas p-6">
+              <h2 className="text-lg font-semibold text-fg">Book {test.name}</h2>
+              <p className="mt-2 text-sm leading-6 text-fg-muted">
+                Tell us when suits you. The team confirms the slot, price and preparation by phone or WhatsApp.
               </p>
               <div className="mt-5 grid gap-3">
-                <Link href="/contact" className="btn-primary">
-                  <CalendarCheck className="size-4" aria-hidden="true" />
-                  Book Test
-                </Link>
-                <a href={getWhatsappUrl(`Hello Nova Diagnostics, I would like to book ${test.name}.`)} className="btn-secondary">
-                  <MessageCircle className="size-4" aria-hidden="true" />
+                <Button href={bookHref} block icon={<CalendarCheck />}>
+                  Book this test
+                </Button>
+                <Button href={whatsappHref} variant="secondary" block icon={<MessageCircle />}>
                   WhatsApp
-                </a>
+                </Button>
+                <Button href={getCallUrl()} variant="ghost" block icon={<Phone />}>
+                  {siteConfig.displayPhone}
+                </Button>
               </div>
             </div>
           </aside>
-        </div>
-      </section>
+        </Container>
+      </Section>
 
       {relatedTests.length ? (
-        <section className="section-pad bg-white">
-          <div className="container-page">
-            <SectionHeading title="Related tests" description="Other tests patients commonly review with this test." />
-            <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <Section className="border-t border-line">
+          <Container>
+            <SectionHeader title="Often checked alongside" description="Other tests patients commonly review with this one." size="md" />
+            <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               {relatedTests.map((relatedTest) => (
                 <TestCard key={relatedTest.slug} test={relatedTest} />
               ))}
             </div>
-          </div>
-        </section>
+          </Container>
+        </Section>
       ) : null}
     </>
   );

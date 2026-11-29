@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { CheckCircle2, HeartHandshake, MapPin, Microscope, Phone, Timer } from "lucide-react";
+import Image from "next/image";
+import { Check, Phone } from "lucide-react";
+import { Button, Container, Section, SectionHeader } from "@/components/ds";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { MedicalLeadership } from "@/components/people/MedicalLeadership";
 import { TeamSection } from "@/components/people/TeamSection";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { CTASection } from "@/components/ui/CTASection";
-import { SectionHeading } from "@/components/ui/SectionHeading";
-import { TrustBadge } from "@/components/ui/TrustBadge";
+import { MapBlock } from "@/components/ui/MapBlock";
 import { siteConfig } from "@/config/site";
 import { getCallUrl } from "@/lib/utils";
 
@@ -18,142 +19,96 @@ export const metadata: Metadata = {
   },
 };
 
-const focusAreas = [
-  "Careful sample handling",
-  "Timely reporting focus",
-  "Clean processes",
-  "Clear communication",
-  "Convenient testing",
+const services = [
+  "Blood tests and routine diagnostics",
+  "Health packages and preventive checkups",
+  "Home sample collection",
+  "Prescription reading and test identification",
+  "Digital reports by secure link or email",
+  "Help with booking and preparation",
+];
+
+const principles: Array<[string, string]> = [
+  ["Careful sample handling", "Methodical collection and processing, whether at the lab or at your home."],
+  ["Clear communication", "Plain answers on preparation, timing and what your test involves."],
+  ["Convenience", "Walk in, book a home visit, or send a prescription on WhatsApp."],
 ];
 
 export default function AboutPage() {
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FFFEFB_0%,#EAF8F9_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "About" }]} />
-          <div className="grid gap-8 lg:grid-cols-[1fr_0.75fr] lg:items-center">
-            <div className="max-w-4xl">
-              <p className="text-sm font-semibold uppercase text-teal-700">
-                About Nova Diagnostics
-              </p>
-              <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight text-slate-950 md:text-5xl">
-                Diagnostic care shaped by trust, clarity and local accessibility
-              </h1>
-              <p className="mt-5 text-lg leading-8 text-slate-600">
-                Nova Diagnostics supports families in Vashi and nearby Navi Mumbai areas with blood tests, health checkups, home sample collection and practical prescription support.
-              </p>
-              <a href={getCallUrl()} className="btn-primary mt-7">
-                <Phone className="size-4" aria-hidden="true" />
-                Call {siteConfig.displayPhone}
-              </a>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-2">
-              {[
-                ["34+", "Years of service"],
-                ["Vashi", "Navi Mumbai"],
-                ["Home", "Sample collection"],
-                ["Digital", "Report delivery"],
-              ].map(([val, lbl]) => (
-                <div key={lbl} className="rounded-xl border border-teal-100 bg-white/60 p-5 text-center backdrop-blur">
-                  <p className="text-2xl font-bold text-[#061A33]">{val}</p>
-                  <p className="mt-1 text-sm text-slate-600">{lbl}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section-pad">
-        <div className="container-page grid gap-10 lg:grid-cols-[1fr_0.9fr] lg:items-center">
-          <div>
-            <SectionHeading
-              eyebrow="Our Approach to Diagnostic Care"
-              title="Simple booking, clear information and patient-first support"
-              description="Our focus is on what patients need: clear test information, simple booking, prescription guidance, home collection and friendly support at every step."
+      <PageHeader
+        breadcrumbs={[{ label: "About" }]}
+        eyebrow="About Nova Diagnostics"
+        title="Over three decades of diagnostic experience, close to home"
+        description="Nova Diagnostics serves families in Vashi and across Navi Mumbai with blood tests, health checkups, home sample collection and help with prescriptions."
+        actions={
+          <Button href={getCallUrl()} icon={<Phone />}>
+            Call {siteConfig.displayPhone}
+          </Button>
+        }
+        aside={
+          <div className="relative aspect-[4/3] overflow-hidden rounded-lg border border-line bg-surface-muted">
+            <Image
+              src="/images/nova-lab-hero.webp"
+              alt="Reception area at Nova Diagnostics, Vashi"
+              fill
+              sizes="(min-width: 1024px) 40vw, 100vw"
+              className="object-cover"
+              priority
+              unoptimized
             />
-            <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              <TrustBadge icon={Microscope} label="Quality-focused diagnostic services" />
-              <TrustBadge icon={MapPin} label="Convenient Vashi location" />
-              <TrustBadge icon={Timer} label="Timely reporting focus" />
-              <TrustBadge icon={HeartHandshake} label="Patient-first support" />
-            </div>
-            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
-              {[
-                "Blood tests and routine diagnostics",
-                "Health packages and preventive checkups",
-                "Home sample collection",
-                "Prescription support and test identification",
-                "Digital report sharing",
-                "Patient-friendly booking support",
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-3 rounded-lg border border-slate-100 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-                  <CheckCircle2 className="size-4 shrink-0 text-teal-700" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
           </div>
-          <div className="hidden lg:block" />
-        </div>
-      </section>
+        }
+      />
+
+      <Section>
+        <Container className="grid gap-12 lg:grid-cols-2 lg:gap-20">
+          <SectionHeader
+            eyebrow="What we do"
+            title="Everyday diagnostics, done carefully"
+            description="Most of what patients need from a lab, in one place, with a team that picks up the phone."
+          />
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {services.map((item) => (
+              <li key={item} className="flex items-start gap-3 rounded-md border border-line bg-surface px-4 py-3.5 text-[0.9375rem] text-fg">
+                <Check className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </Container>
+      </Section>
 
       <MedicalLeadership />
 
       <TeamSection />
 
-      <section className="section-pad bg-white">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.85fr_1.15fr]">
-          <SectionHeading
-            eyebrow="Quality, Care and Patient Support"
-            title="Built around calm processes and clear communication"
-            description="At Nova Diagnostics, every process is shaped by patient comfort, careful sample handling, timely reporting and clear communication."
-          />
-          <div className="flex flex-wrap gap-2">
-            {focusAreas.map((item) => (
-              <span key={item} className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700">
-                <CheckCircle2 className="size-3.5 shrink-0 text-teal-700" aria-hidden="true" />
-                {item}
-              </span>
+      <Section tone="surface" className="border-y border-line">
+        <Container>
+          <SectionHeader eyebrow="How we work" title="What patients can expect" />
+          <ul className="mt-12 grid gap-10 md:grid-cols-3">
+            {principles.map(([title, desc], i) => (
+              <li key={title}>
+                <span className="font-display text-3xl font-medium text-accent" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <h3 className="mt-3 text-lg font-semibold text-fg">{title}</h3>
+                <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
+              </li>
             ))}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </Container>
+      </Section>
 
-      <section className="section-pad">
-        <div className="container-page">
-          <div className="card-premium divide-y divide-slate-100 overflow-hidden">
-            <div className="flex gap-6 p-6 md:p-8">
-              <MapPin className="mt-1 size-8 shrink-0 text-teal-700" aria-hidden="true" />
-              <div>
-                <h2 className="text-xl font-semibold text-slate-950">
-                  Location and Accessibility
-                </h2>
-                <p className="mt-3 leading-7 text-slate-600">
-                  {siteConfig.address}
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-6 p-6 md:p-8">
-              <HeartHandshake className="mt-1 size-8 shrink-0 text-teal-700" aria-hidden="true" />
-              <div>
-                <h2 className="text-xl font-semibold text-slate-950">
-                  Support for local patients
-                </h2>
-                <p className="mt-3 leading-7 text-slate-600">
-                  Patients can call, WhatsApp, upload prescriptions, request home collection and get directions without navigating a complex portal.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      <Section>
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
+          <SectionHeader eyebrow="Visit" title="Find us in Sector 14, Vashi" description="Shop No. 27, Daffodils CHS, Sector 14. Call ahead and we'll confirm timings and preparation." />
+          <MapBlock />
+        </Container>
+      </Section>
 
-      <CTASection
-        title="Visit or book with Nova Diagnostics"
-        description="Use WhatsApp, call, booking forms or directions to connect with the lab team."
-      />
+      <CTASection title="Book with Nova Diagnostics" description="Call, WhatsApp or send a booking request and the team will take it from there." />
     </>
   );
 }

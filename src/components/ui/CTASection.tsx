@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { ArrowRight, MessageCircle, Phone } from "lucide-react";
+import { Button } from "@/components/ds";
 import { siteConfig } from "@/config/site";
 import { getCallUrl, getWhatsappUrl } from "@/lib/utils";
 
@@ -12,39 +12,51 @@ type CTASectionProps = {
 
 export function CTASection({
   title = "Book your test with Nova Diagnostics",
-  description = "Share your test name or prescription and the team will help you with booking, preparation and home collection options.",
+  description = "Share your test name or prescription and the team will help with booking, preparation and home collection.",
   primaryHref = "/contact",
-  primaryLabel = "Book a Test",
+  primaryLabel = "Book a test",
 }: CTASectionProps) {
   return (
-    <section className="section-pad">
-      <div className="container-page">
-        <div className="overflow-hidden rounded-[8px] bg-[#061A33] p-6 text-white shadow-2xl shadow-slate-900/20 md:p-10">
-          <div className="grid gap-8 md:grid-cols-[1.2fr_0.8fr] md:items-center">
+    <section className="py-16 sm:py-20">
+      <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-6 lg:px-8">
+        <div className="relative overflow-hidden rounded-2xl bg-ink-950 px-6 py-12 text-fg-inverse sm:px-12 sm:py-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-teal-500/20 blur-3xl"
+          />
+          <div className="relative grid gap-10 lg:grid-cols-[1.3fr_1fr] lg:items-center">
             <div>
-              <p className="text-sm font-semibold uppercase text-cyan-200">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-teal-300">
                 {siteConfig.area}, {siteConfig.city}
               </p>
-              <h2 className="mt-3 text-balance text-3xl font-semibold md:text-4xl">
-                {title}
-              </h2>
-              <p className="mt-4 max-w-2xl text-pretty leading-7 text-slate-200">
-                {description}
-              </p>
+              <h2 className="mt-4 text-balance font-display text-display-lg font-medium">{title}</h2>
+              <p className="mt-4 max-w-xl text-pretty leading-7 text-ink-200">{description}</p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-1 lg:grid-cols-3">
-              <Link href={primaryHref} className="btn-primary bg-white text-[#061A33] hover:bg-cyan-50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap lg:justify-end">
+              <Button
+                href={primaryHref}
+                size="lg"
+                trailingIcon={<ArrowRight />}
+                variant="inverse"
+              >
                 {primaryLabel}
-                <ArrowRight className="size-4" aria-hidden="true" />
-              </Link>
-              <a href={getWhatsappUrl()} className="btn-primary bg-white text-[#061A33] hover:bg-cyan-50">
-                <MessageCircle className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                href={getWhatsappUrl()}
+                size="lg"
+                icon={<MessageCircle />}
+                variant="inverse-outline"
+              >
                 WhatsApp
-              </a>
-              <a href={getCallUrl()} className="btn-primary bg-white text-[#061A33] hover:bg-cyan-50">
-                <Phone className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                href={getCallUrl()}
+                size="lg"
+                icon={<Phone />}
+                variant="inverse-outline"
+              >
                 Call
-              </a>
+              </Button>
             </div>
           </div>
         </div>

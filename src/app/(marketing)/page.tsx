@@ -2,22 +2,25 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
-  CalendarCheck,
   ClipboardList,
   FileText,
   FileUp,
   FlaskConical,
   Home,
   Link2,
+  MessageCircle,
   ShieldCheck,
   User,
 } from "lucide-react";
+import { Button, Container, Section, SectionHeader } from "@/components/ds";
+import { TestSearch } from "@/components/TestSearch";
+import { tests } from "@/data/tests";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
 import { CTASection } from "@/components/ui/CTASection";
 import { siteConfig } from "@/config/site";
-import { safeJsonLd } from "@/lib/utils";
+import { getWhatsappUrl, safeJsonLd } from "@/lib/utils";
 import Image from "next/image";
 
 export const metadata: Metadata = {
@@ -64,27 +67,43 @@ const services = [
   {
     icon: FlaskConical,
     title: "Blood Tests",
-    description: "Routine and specialised blood tests with clear preparation guidance.",
+    description: "Routine and specialised blood tests, with clear guidance on fasting and preparation.",
     href: "/tests",
+    cta: "Browse tests",
   },
   {
     icon: ClipboardList,
     title: "Health Packages",
     description: "Full-body checkups, diabetes, thyroid, senior citizen and wellness panels.",
     href: "/packages",
+    cta: "View packages",
   },
   {
     icon: Home,
     title: "Home Collection",
-    description: "Sample collection from your home across Vashi and nearby areas.",
+    description: "A collector from the lab visits your home in Vashi and nearby areas at a time that suits you.",
     href: "/home-sample-collection",
+    cta: "Book a visit",
   },
   {
     icon: FileUp,
     title: "Upload Prescription",
-    description: "Share your prescription and we'll identify the tests and assist with booking.",
+    description: "Send a photo of your doctor's prescription and we'll identify the tests and help you book.",
     href: "/upload-prescription",
+    cta: "Upload now",
   },
+];
+
+const homeSteps = [
+  { title: "Choose a test or send your prescription", text: "Pick from the catalogue, or share a photo of your prescription and we'll identify the tests." },
+  { title: "Pick a convenient slot", text: "The team confirms your time, address and any fasting instructions by phone or WhatsApp." },
+  { title: "Sample collected, report sent digitally", text: "Your report arrives as a secure link on WhatsApp or by email when it's ready." },
+];
+
+const reportPoints = [
+  { icon: Link2, title: "Secure download links", desc: "Each report link is unique to you and can be revoked by the lab if it's shared by mistake." },
+  { icon: User, title: "Patient sign-in", desc: "Sign in with your email to see every report linked to your account in one place." },
+  { icon: ShieldCheck, title: "Shared by the lab team", desc: "Reports are released by Nova staff after processing, never sent automatically." },
 ];
 
 export default function HomePage() {
@@ -115,196 +134,194 @@ export default function HomePage() {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
 
-      {/* ── Hero ─────────────────────────────────────────────── */}
       <HeroSection />
 
-      {/* ── Stats strip ──────────────────────────────────────── */}
-      <div className="border-y border-slate-100 bg-white">
-        <div className="container-page">
-          <dl className="grid grid-cols-2 divide-x divide-y divide-slate-100 lg:grid-cols-4 lg:divide-y-0">
-            {[
-              ["34+", "Years of experience"],
-              ["Home", "Sample collection"],
-              ["Digital", "Report delivery"],
-              ["Vashi", "Navi Mumbai"],
-            ].map(([value, label]) => (
-              <div key={label} className="flex flex-col items-center px-6 py-7 text-center">
-                <dt className="text-2xl font-bold text-[#061A33] md:text-3xl">{value}</dt>
-                <dd className="mt-1 text-sm font-medium text-slate-500">{label}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-
-      {/* ── Core services grid ───────────────────────────────── */}
-      <section className="section-pad bg-[#FAFCFD]">
-        <div className="container-page">
-          <div className="mb-12 text-center">
-            <p className="text-sm font-semibold uppercase tracking-widest text-teal-700">Services</p>
-            <h2 className="mt-3 text-3xl font-semibold text-slate-950 md:text-4xl">
-              Diagnostics made simpler for patients and families.
-            </h2>
+      {/* Find a test */}
+      <Section tone="canvas" className="border-t border-line">
+        <Container>
+          <div className="grid gap-10 lg:grid-cols-[0.8fr_1.6fr] lg:items-start lg:gap-16">
+            <SectionHeader
+              eyebrow="Find a test"
+              title="Know what you need? Start here."
+              description="Search 20+ common tests to see sample type and preparation. Not sure which test? Upload your prescription and the team will tell you."
+            />
+            <TestSearch tests={tests} popular={siteConfig.popularTests} />
           </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        </Container>
+      </Section>
+
+      {/* Services */}
+      <Section tone="surface">
+        <Container>
+          <SectionHeader
+            eyebrow="How we can help"
+            title="Testing that fits around your day"
+            description="Walk in to the lab, book a home visit, or send a prescription and let the team handle the rest."
+          />
+          <ul className="mt-12 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
             {services.map((s) => {
               const Icon = s.icon;
               return (
-                <Link
-                  key={s.href}
-                  href={s.href}
-                  className="group card-premium flex flex-col p-6 transition-all hover:-translate-y-1"
-                >
-                  <span className="flex size-12 items-center justify-center rounded-[8px] bg-cyan-50 text-teal-700 transition group-hover:bg-[#061A33] group-hover:text-white">
-                    <Icon className="size-6" aria-hidden="true" />
-                  </span>
-                  <h3 className="mt-5 text-lg font-semibold text-slate-950">{s.title}</h3>
-                  <p className="mt-2 flex-1 text-sm leading-6 text-slate-500">{s.description}</p>
-                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition group-hover:gap-2.5">
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </span>
-                </Link>
+                <li key={s.href} className="bg-surface">
+                  <Link
+                    href={s.href}
+                    className="group flex h-full flex-col p-6 transition-colors hover:bg-canvas sm:p-7"
+                  >
+                    <span className="grid size-11 place-items-center rounded-md bg-teal-50 text-accent">
+                      <Icon className="size-5" aria-hidden="true" />
+                    </span>
+                    <h3 className="mt-6 text-lg font-semibold text-fg">{s.title}</h3>
+                    <p className="mt-2 flex-1 text-[0.9375rem] leading-7 text-fg-muted">{s.description}</p>
+                    <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
+                      {s.cta}
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
               );
             })}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </Container>
+      </Section>
 
-      {/* ── Home sample collection ───────────────────────────── */}
-      <section className="section-pad bg-[linear-gradient(135deg,#061A33_0%,#0B3B75_56%,#0F766E_100%)] text-white">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+      {/* Home sample collection */}
+      <Section tone="ink" className="relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-32 top-0 size-[28rem] rounded-full bg-teal-500/15 blur-3xl"
+        />
+        <Container className="relative grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-20">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-cyan-300">
-              Home sample collection
-            </p>
-            <h2 className="mt-3 text-balance text-3xl font-semibold md:text-4xl">
-              Get tested from the comfort of your home
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-teal-300">Home sample collection</p>
+            <h2 className="mt-4 text-balance font-display text-display-lg font-medium">
+              We come to you, across Vashi and nearby
             </h2>
-            <p className="mt-4 text-lg leading-8 text-slate-300">
-              Ideal for senior citizens, busy professionals, and families who prefer testing at home. Available across Vashi and nearby Navi Mumbai areas.
+            <p className="mt-5 max-w-lg text-pretty text-lg leading-8 text-ink-200">
+              Useful for senior citizens, busy mornings and fasting tests. Book a slot and a collector from the lab visits your home.
             </p>
-            <div className="mt-6 flex flex-wrap gap-2">
+            <ul className="mt-8 flex flex-wrap gap-2" aria-label="Areas served">
               {siteConfig.serviceAreas.map((area) => (
-                <span key={area} className="rounded-[8px] border border-white/20 bg-white/10 px-3 py-1.5 text-sm text-cyan-100">
+                <li key={area} className="rounded-full border border-white/15 px-3 py-1 text-sm text-ink-100">
                   {area}
-                </span>
+                </li>
               ))}
+            </ul>
+            <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+              <Button href="/home-sample-collection" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
+                Book home collection
+              </Button>
+              <Button href={getWhatsappUrl("Hello Nova Diagnostics, I would like to book a home sample collection.")} variant="inverse-outline" size="lg" icon={<MessageCircle />}>
+                Ask on WhatsApp
+              </Button>
             </div>
-            <Link href="/home-sample-collection" className="btn-primary mt-8 bg-white text-[#061A33] hover:bg-cyan-50">
-              Book Home Collection
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-            {[
-              ["1", "Choose a test or share your prescription"],
-              ["2", "Select a convenient time slot"],
-              ["3", "Sample collected and reports shared digitally"],
-            ].map(([n, text]) => (
-              <div key={n} className="rounded-[8px] border border-white/15 bg-white/10 p-5 backdrop-blur">
-                <span className="flex size-10 items-center justify-center rounded-[8px] bg-white text-lg font-bold text-[#061A33]">
-                  {n}
+          <ol className="grid gap-4">
+            {homeSteps.map((step, i) => (
+              <li key={step.title} className="flex gap-5 rounded-lg border border-white/10 bg-white/[0.04] p-6">
+                <span className="font-display text-3xl font-medium leading-none text-teal-300" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
                 </span>
-                <p className="mt-4 text-sm font-medium leading-6 text-slate-100">{text}</p>
-              </div>
+                <div>
+                  <h3 className="font-semibold text-fg-inverse">{step.title}</h3>
+                  <p className="mt-1.5 text-[0.9375rem] leading-7 text-ink-200">{step.text}</p>
+                </div>
+              </li>
             ))}
-          </div>
-        </div>
-      </section>
+          </ol>
+        </Container>
+      </Section>
 
-      {/* ── Digital reports ──────────────────────────────────── */}
-      <section className="section-pad bg-white">
-        <div className="container-page grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+      {/* Reports */}
+      <Section tone="surface">
+        <Container className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-20">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-teal-700">Patient portal</p>
-            <h2 className="mt-3 text-balance text-3xl font-semibold text-slate-950 md:text-4xl">Reports made simple and secure.</h2>
-            <p className="mt-5 text-lg leading-8 text-slate-500">Patients can receive secure report download links, or access reports linked to their verified email. Reports can also be shared by staff via WhatsApp.</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/patient/login" className="btn-primary">Patient Login <ArrowRight className="size-4" aria-hidden="true" /></Link>
-              <Link href="/reports" className="btn-secondary">Download Report <FileText className="size-4" aria-hidden="true" /></Link>
+            <SectionHeader
+              eyebrow="Your reports"
+              title="Reports on your phone, without the paperwork"
+              description="When your report is ready, the lab sends a secure download link by WhatsApp or email. Registered patients can also sign in to see every report linked to their email."
+            />
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Button href="/patient/login" icon={<FileText />}>
+                Sign in to your reports
+              </Button>
+              <Button href="/reports" variant="secondary">
+                Open a report link
+              </Button>
             </div>
           </div>
-          <div className="grid gap-4">
-            {[
-              { icon: Link2, title: "Secure download links", desc: "Reports shared via WhatsApp or email include a time-limited secure link." },
-              { icon: User, title: "Patient login", desc: "Registered patients can log in with their email to view reports linked to their account." },
-              { icon: ShieldCheck, title: "Staff-verified sharing", desc: "Reports are shared only through confirmed lab processes, not automated uploads." },
-            ].map(({ icon: Icon, title, desc }) => (
-              <div key={title} className="flex gap-4 rounded-xl border border-slate-100 bg-slate-50 p-5">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-teal-700 shadow-sm"><Icon className="size-5" aria-hidden="true" /></span>
-                <div><p className="font-semibold text-slate-950">{title}</p><p className="mt-1 text-sm leading-6 text-slate-500">{desc}</p></div>
-              </div>
+          <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line">
+            {reportPoints.map(({ icon: Icon, title, desc }) => (
+              <li key={title} className="flex gap-4 bg-surface p-6">
+                <span className="grid size-10 shrink-0 place-items-center rounded-md bg-surface-muted text-accent">
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="font-semibold text-fg">{title}</h3>
+                  <p className="mt-1 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
+                </div>
+              </li>
             ))}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </Container>
+      </Section>
 
-      {/* ── Medical leadership teaser ────────────────────────── */}
-      <section className="section-pad bg-[#FAFCFD]">
-        <div className="container-page">
-          <div className="mb-12 text-center">
-            <p className="text-sm font-semibold uppercase tracking-widest text-teal-700">Medical leadership</p>
-            <h2 className="mt-3 text-3xl font-semibold text-slate-950 md:text-4xl">
-              Doctor-guided diagnostic care.
-            </h2>
-            <p className="mt-4 max-w-2xl mx-auto text-lg text-slate-500">
-              Nova Diagnostics is shaped by medical leadership committed to diagnostic accuracy and patient-centred care.
-            </p>
-          </div>
-          <div className="grid gap-6 sm:grid-cols-2 max-w-2xl mx-auto">
+      {/* Leadership */}
+      <Section tone="canvas" className="border-y border-line">
+        <Container>
+          <SectionHeader
+            eyebrow="Leadership"
+            title="The people behind your results"
+            description="Nova Diagnostics is run by an experienced laboratory team with a consultant pathologist."
+            actions={
+              <Button href="/about#medical-leadership" variant="secondary" trailingIcon={<ArrowRight />}>
+                About the lab
+              </Button>
+            }
+          />
+          <div className="mt-12 grid gap-6 md:grid-cols-2">
             {siteConfig.doctors.map((doctor) => (
               <DoctorTeaser key={doctor.name} doctor={doctor} />
             ))}
           </div>
-          <div className="mt-10 text-center">
-            <Link href="/about#medical-leadership" className="btn-secondary">
-              Meet our doctors
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      {/* ── Location and contact ─────────────────────────────── */}
-      <section className="section-pad bg-white">
-        <div className="container-page">
-          <div className="mb-10">
-            <p className="text-sm font-semibold uppercase tracking-widest text-teal-700">Location</p>
-            <h2 className="mt-3 text-3xl font-semibold text-slate-950 md:text-4xl">
-              Visit us in Vashi
-            </h2>
-          </div>
+      {/* Visit */}
+      <Section tone="surface">
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
+          <SectionHeader
+            eyebrow="Visit the lab"
+            title="Sector 14, Vashi"
+            description="Walk in for sample collection, or call ahead and we'll confirm timings and any preparation for your test."
+          />
           <MapBlock />
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      {/* ── FAQ ──────────────────────────────────────────────── */}
-      <section className="section-pad bg-[#FAFCFD]">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.75fr_1.25fr] lg:items-start">
+      {/* FAQ */}
+      <Section tone="canvas" className="border-t border-line">
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-teal-700">FAQ</p>
-            <h2 className="mt-3 text-3xl font-semibold text-slate-950">
-              Common questions
-            </h2>
-            <p className="mt-4 leading-7 text-slate-500">
-              Answers to what patients most commonly ask before booking.
-            </p>
-            <Link href="/contact" className="btn-primary mt-7">
-              <CalendarCheck className="size-4" aria-hidden="true" />
-              Book a test
-            </Link>
+            <SectionHeader
+              eyebrow="Questions"
+              title="Before you book"
+              description="Quick answers to what patients ask most. For anything else, WhatsApp the lab."
+            />
+            <Button href={getWhatsappUrl()} variant="secondary" icon={<MessageCircle />} className="mt-8">
+              Ask a question
+            </Button>
           </div>
           <FAQAccordion items={homeFaqs} />
-        </div>
-      </section>
+        </Container>
+      </Section>
 
       <CTASection />
     </>
   );
 }
 
-/* Compact doctor teaser for homepage only */
-function DoctorTeaser({ doctor }: { doctor: typeof siteConfig.doctors[0] }) {
+/* Leadership card for the homepage */
+function DoctorTeaser({ doctor }: { doctor: (typeof siteConfig.doctors)[number] }) {
   const initials = doctor.name
     .replace(/^Dr\.\s*/i, "")
     .split(" ")
@@ -313,30 +330,29 @@ function DoctorTeaser({ doctor }: { doctor: typeof siteConfig.doctors[0] }) {
     .slice(0, 2);
 
   return (
-    <div className="card-premium flex items-center gap-5 p-5">
-      <div className="relative size-20 shrink-0 overflow-hidden rounded-[8px] bg-[#061A33]">
+    <article className="flex flex-col gap-6 rounded-lg border border-line bg-surface p-6 shadow-xs sm:flex-row sm:items-center sm:p-7">
+      <div className="relative size-28 shrink-0 overflow-hidden rounded-md bg-ink-950 sm:size-32">
         {doctor.imageAvailable !== false ? (
           <Image
             src={doctor.image}
-            alt={doctor.name}
+            alt={`Portrait of ${doctor.name}`}
             fill
-            sizes="80px"
+            sizes="128px"
             className="object-cover object-top"
             unoptimized
           />
         ) : (
-          <span className="flex size-full items-center justify-center text-lg font-bold text-white">
-            {initials}
-          </span>
+          <span className="grid size-full place-items-center font-display text-2xl text-fg-inverse">{initials}</span>
         )}
       </div>
-      <div>
-        <p className="font-semibold text-slate-950">{doctor.name}</p>
+      <div className="min-w-0">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">{doctor.role}</p>
+        <h3 className="mt-2 font-display text-2xl font-medium text-fg">{doctor.name}</h3>
         {doctor.degree && !doctor.degree.startsWith("[") ? (
-          <p className="mt-0.5 text-sm text-teal-700">{doctor.degree}</p>
+          <p className="mt-1 text-sm font-medium text-fg-muted">{doctor.degree}</p>
         ) : null}
-        <p className="mt-1 text-xs leading-5 text-slate-500">Medical Leadership, Nova Diagnostics</p>
+        <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">{doctor.summary}</p>
       </div>
-    </div>
+    </article>
   );
 }

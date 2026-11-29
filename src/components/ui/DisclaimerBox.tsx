@@ -1,21 +1,15 @@
-import { AlertTriangle } from "lucide-react";
+import { Info } from "lucide-react";
 
-type DisclaimerBoxProps = {
-  children?: React.ReactNode;
-};
-
-export function DisclaimerBox({ children }: DisclaimerBoxProps) {
+export function DisclaimerBox({ children }: { children?: React.ReactNode }) {
   return (
-    <aside className="rounded-[8px] border border-amber-200 bg-amber-50/80 p-5 text-sm leading-6 text-amber-950">
-      <div className="flex gap-3">
-        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" aria-hidden="true" />
-        <div>
-          <p className="font-semibold">Medical information disclaimer</p>
-          <p className="mt-1">
-            {children ??
-              "Information on this website is for general awareness only and should not replace advice from a qualified doctor."}
-          </p>
-        </div>
+    <aside className="flex gap-3 rounded-md border border-line bg-surface-muted p-5 text-sm leading-6 text-fg-muted">
+      <Info className="mt-0.5 size-[1.125rem] shrink-0 text-fg-subtle" aria-hidden="true" />
+      <div>
+        <p className="font-semibold text-fg">Medical information</p>
+        <p className="mt-1">
+          {children ??
+            "Information on this website is for general awareness only and should not replace advice from a qualified doctor."}
+        </p>
       </div>
     </aside>
   );

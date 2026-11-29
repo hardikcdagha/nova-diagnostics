@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import { Inter, Newsreader } from "next/font/google";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
+});
+
+const newsreader = Newsreader({
+  variable: "--font-newsreader",
+  subsets: ["latin"],
+  display: "swap",
+  style: ["normal", "italic"],
+  axes: ["opsz"],
 });
 
 export const metadata: Metadata = {
@@ -36,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en-IN" className={manrope.variable}>
+    <html lang="en-IN" className={`${inter.variable} ${newsreader.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -8,17 +8,13 @@ type TrustBadgeProps = {
 
 export function TrustBadge({ icon: Icon, label, description }: TrustBadgeProps) {
   return (
-    <div className="flex items-start gap-3 rounded-[8px] border border-cyan-100 bg-white/85 p-4 shadow-sm shadow-slate-200/70 backdrop-blur">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-cyan-50 text-teal-700">
+    <div className="flex items-start gap-3 rounded-md border border-line bg-surface p-4">
+      <span className="grid size-10 shrink-0 place-items-center rounded-md bg-teal-50 text-accent">
         <Icon className="size-5" aria-hidden="true" />
       </span>
       <span>
-        <span className="block text-sm font-semibold text-slate-950">{label}</span>
-        {description ? (
-          <span className="mt-1 block text-sm leading-5 text-slate-600">
-            {description}
-          </span>
-        ) : null}
+        <span className="block text-sm font-semibold text-fg">{label}</span>
+        {description ? <span className="mt-1 block text-sm leading-5 text-fg-muted">{description}</span> : null}
       </span>
     </div>
   );

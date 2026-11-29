@@ -1,69 +1,49 @@
 import Link from "next/link";
-import { ArrowRight, Clock, Droplets, Home, MessageCircle, Utensils } from "lucide-react";
+import { ArrowRight, Clock, Droplets, Home, Utensils } from "lucide-react";
 import type { LabTest } from "@/data/tests";
-import { getWhatsappUrl } from "@/lib/utils";
+import { fastingLabel, hasPrice } from "@/lib/utils";
 
 export function TestCard({ test }: { test: LabTest }) {
   return (
-    <article className="card-premium group flex h-full flex-col p-4">
+    <article className="group relative flex h-full flex-col rounded-lg border border-line bg-surface p-6 shadow-xs transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase text-teal-700">
-            {test.category}
-          </p>
-          <h3 className="mt-2 text-xl font-semibold text-slate-950">
-            {test.name}
-          </h3>
-        </div>
-        <span className="rounded-[8px] bg-cyan-50 px-3 py-1 text-xs font-semibold text-teal-800">
-          {test.price}
-        </span>
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">{test.category}</p>
+        {hasPrice(test.price) ? <span className="tabular text-sm font-semibold text-fg">{test.price}</span> : null}
       </div>
-      <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">
-        {test.description}
-      </p>
-      <dl className="mt-5 grid gap-3 text-sm text-slate-600">
+      <h3 className="mt-3 text-xl font-semibold text-fg">
+        <Link href={`/tests/${test.slug}`} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
+          {test.name}
+        </Link>
+      </h3>
+      <p className="mt-2 line-clamp-2 text-[0.9375rem] leading-7 text-fg-muted">{test.description}</p>
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-line pt-5 text-sm text-fg-muted">
         <div className="flex items-center gap-2">
-          <Droplets className="size-4 text-teal-700" aria-hidden="true" />
-          <dt className="sr-only">Sample type</dt>
+          <Droplets className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+          <dt className="sr-only">Sample</dt>
           <dd>{test.sampleType}</dd>
         </div>
         <div className="flex items-center gap-2">
-          <Utensils className="size-4 text-teal-700" aria-hidden="true" />
+          <Utensils className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
           <dt className="sr-only">Fasting</dt>
-          <dd>Fasting: {test.fasting}</dd>
+          <dd>{fastingLabel(test.fasting)}</dd>
         </div>
-        <div className="flex items-center gap-2">
-          <Clock className="size-4 text-teal-700" aria-hidden="true" />
+        <div className="col-span-2 flex items-center gap-2">
+          <Clock className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
           <dt className="sr-only">Report time</dt>
           <dd>{test.reportTime}</dd>
         </div>
         {test.homeCollection ? (
-          <div className="flex items-center gap-2">
-            <Home className="size-4 text-teal-700" aria-hidden="true" />
+          <div className="col-span-2 flex items-center gap-2">
+            <Home className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
             <dt className="sr-only">Home collection</dt>
             <dd>Home collection available</dd>
           </div>
         ) : null}
       </dl>
-      <div className="mt-auto flex items-center justify-between gap-3 pt-5">
-        <Link
-          href={`/tests/${test.slug}`}
-          className="flex items-center gap-1 text-sm font-semibold text-teal-700 hover:underline"
-        >
-          View Details
-          <ArrowRight className="size-3.5" aria-hidden="true" />
-        </Link>
-        <a
-          href={getWhatsappUrl(
-            `Hello Nova Diagnostics, I would like to book ${test.name}.`,
-          )}
-          className="btn-primary px-4 py-2 text-sm"
-        >
-          <MessageCircle className="size-3.5" aria-hidden="true" />
-          Book
-        </a>
-      </div>
+      <span className="mt-auto inline-flex items-center gap-1.5 pt-6 text-sm font-semibold text-accent">
+        Details and preparation
+        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
     </article>
   );
 }

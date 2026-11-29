@@ -1,105 +1,91 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  FileText,
-  Home,
-  StethoscopeIcon,
-} from "lucide-react";
+import { ArrowRight, FileText, FileUp, MapPin } from "lucide-react";
+import { Button } from "@/components/ds";
+import { siteConfig } from "@/config/site";
+import { getDirectionsUrl } from "@/lib/utils";
 
-const trustItems = [
-  { icon: StethoscopeIcon, text: "Doctor-led reporting" },
-  { icon: Home, text: "Home sample collection" },
-  { icon: FileText, text: "Secure digital reports" },
+const facts = [
+  { value: "34+ years", label: "of diagnostic experience" },
+  { value: "Home collection", label: "across Vashi and nearby" },
+  { value: "Digital reports", label: "by secure link or email" },
 ];
 
 export function HeroSection() {
   return (
-    <section className="relative overflow-hidden bg-white">
-      {/* Subtle top accent line matching logo colors */}
-      <div
-        className="absolute inset-x-0 top-0 h-1"
-        style={{ background: "linear-gradient(90deg,#D83A31 0%,#E8A020 25%,#4C9A3A 50%,#2E8BAD 75%,#D83A31 100%)" }}
-        aria-hidden="true"
-      />
-
-      <div className="container-page grid min-w-0 gap-10 py-16 md:py-20 lg:grid-cols-2 lg:items-center lg:py-24 xl:gap-16">
-
-        {/* Left — editorial text block */}
+    <section className="relative overflow-hidden bg-surface">
+      <div className="mx-auto grid w-full max-w-[1200px] gap-12 px-4 pb-16 pt-12 sm:px-6 md:pt-16 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:px-8 lg:pb-24 lg:pt-20">
         <div className="min-w-0 animate-fade-up">
-          <h1 className="text-[2.1rem] font-bold leading-[1.15] tracking-tight text-slate-950 md:text-[2.6rem] lg:text-[2.875rem]">
-            Accurate diagnostics, committed to care.
-          </h1>
-
-          <p className="mt-6 max-w-lg text-lg leading-8 text-slate-500">
-            Blood tests, preventive health packages, home sample collection, and secure digital reports from Nova Diagnostics.
+          <p className="inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-medium text-fg-muted">
+            <span className="size-1.5 rounded-full bg-teal-500" aria-hidden="true" />
+            Pathology laboratory in Sector 14, Vashi
           </p>
 
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/contact" className="btn-primary gap-2.5 px-6 py-3.5 text-[15px]">
-              Book a Test
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-            <Link href="/tests" className="btn-secondary gap-2.5 px-6 py-3.5 text-[15px]">
-              View Tests
-            </Link>
-            <Link href="/reports" className="btn-secondary gap-2.5 px-6 py-3.5 text-[15px]">
-              <FileText className="size-4" aria-hidden="true" />
-              Download Report
-            </Link>
-          </div>
+          <h1 className="mt-6 text-balance font-display text-display-2xl font-medium text-fg">
+            Accurate diagnostics, <em className="font-normal text-accent">committed to care.</em>
+          </h1>
 
-          <div className="mt-8 flex flex-wrap gap-2.5">
-            {trustItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.text} className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 shadow-sm">
-                  <Icon className="size-3.5 shrink-0 text-teal-700" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-slate-700">{item.text}</span>
-                </div>
-              );
-            })}
+          <p className="mt-6 max-w-xl text-pretty text-lg leading-8 text-fg-muted">
+            Blood tests, preventive health packages and home sample collection, with reports delivered securely to your phone
+            or inbox.
+          </p>
+
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button href="/contact" size="lg" trailingIcon={<ArrowRight />}>
+              Book a test
+            </Button>
+            <Button href="/upload-prescription" size="lg" variant="secondary" icon={<FileUp />}>
+              Upload prescription
+            </Button>
           </div>
+          <Link
+            href="/reports"
+            className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+          >
+            <FileText className="size-4 text-accent" aria-hidden="true" />
+            Have a report link? Download your report
+          </Link>
+
+          <dl className="mt-12 grid grid-cols-1 gap-6 border-t border-line pt-8 sm:grid-cols-3">
+            {facts.map((f) => (
+              <div key={f.value}>
+                <dt className="text-base font-semibold text-fg">{f.value}</dt>
+                <dd className="mt-1 text-sm text-fg-subtle">{f.label}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
 
-        {/* Right — lab image */}
-        <div className="min-w-0 animate-fade-up animation-delay-150">
-          <div className="relative overflow-hidden rounded-2xl shadow-2xl shadow-slate-900/15">
-            {/* Logo-colour accent bar */}
-            <div
-              className="absolute inset-x-0 top-0 z-10 h-1.5"
-              style={{ background: "linear-gradient(90deg,#D83A31,#E8A020,#4C9A3A,#2E8BAD)" }}
-              aria-hidden="true"
-            />
-            <div className="relative aspect-[16/11]">
+        <div className="relative min-w-0 animate-fade-up [animation-delay:120ms]">
+          <div className="relative overflow-hidden rounded-2xl border border-line bg-surface-muted shadow-lg">
+            <div className="relative aspect-[4/5] sm:aspect-[5/4] lg:aspect-[4/5]">
               <Image
                 src="/images/nova-lab-hero.webp"
-                alt="Nova Diagnostics laboratory in Vashi, Navi Mumbai"
+                alt="Reception and waiting area at Nova Diagnostics, Vashi"
                 fill
                 priority
                 unoptimized
-                sizes="(min-width: 1024px) 50vw, 100vw"
+                sizes="(min-width: 1024px) 45vw, 100vw"
                 className="object-cover"
               />
-              {/* Bottom overlay */}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#061A33]/80 via-[#061A33]/10 to-transparent" aria-hidden="true" />
-            </div>
-            <div className="absolute inset-x-5 bottom-5 rounded-xl border border-white/20 bg-white/95 p-4 backdrop-blur md:inset-x-6 md:bottom-6 md:p-5">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="font-semibold text-slate-950">Nova Diagnostics</p>
-                  <p className="mt-0.5 text-sm text-slate-500">Daffodils CHS, Sector-14, Vashi · Navi Mumbai</p>
-                </div>
-                <Link
-                  href="/tests"
-                  className="flex shrink-0 items-center gap-2 rounded-lg bg-[#061A33] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0b3b75]"
-                >
-                  Find a test
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              </div>
             </div>
           </div>
+          <a
+            href={getDirectionsUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute -bottom-6 left-4 right-4 flex items-center gap-4 rounded-lg border border-line bg-surface p-4 shadow-md transition-shadow hover:shadow-lg sm:left-6 sm:right-auto sm:max-w-sm"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-md bg-teal-50 text-accent">
+              <MapPin className="size-5" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-fg">Daffodils CHS, Sector 14, Vashi</span>
+              <span className="block text-sm text-fg-subtle">
+                {siteConfig.city} {siteConfig.postalCode} · Get directions
+              </span>
+            </span>
+          </a>
         </div>
       </div>
     </section>

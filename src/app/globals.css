@@ -1,59 +1,217 @@
 @import "tailwindcss";
 
-:root {
-  --background: #fafcfd;
-  --foreground: #111827;
-  --navy: #061a33;
-  --rich-blue: #0b3b75;
-  --teal: #00a6a6;
-  --soft-cyan: #e6f7fa;
-  --muted: #64748b;
-  --border: #e2e8f0;
+/*
+ * Nova Diagnostics design tokens.
+ *
+ * One source of truth for colour, type, radius and elevation. Use the semantic
+ * names (bg-canvas, text-fg-muted, border-line, bg-primary, text-accent ...) in
+ * new code. The teal scale is retuned to the teal of the logo's "A", so older
+ * teal-* classes pick up the brand colour automatically.
+ */
+@theme {
+  /* Type */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-display: var(--font-newsreader), ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --text-display-2xl: clamp(2.75rem, 1.9rem + 3.6vw, 4.5rem);
+  --text-display-2xl--line-height: 1.04;
+  --text-display-2xl--letter-spacing: -0.025em;
+  --text-display-xl: clamp(2.25rem, 1.7rem + 2.4vw, 3.5rem);
+  --text-display-xl--line-height: 1.08;
+  --text-display-xl--letter-spacing: -0.02em;
+  --text-display-lg: clamp(1.875rem, 1.5rem + 1.6vw, 2.75rem);
+  --text-display-lg--line-height: 1.12;
+  --text-display-lg--letter-spacing: -0.015em;
+  --text-display-md: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
+  --text-display-md--line-height: 1.2;
+  --text-display-md--letter-spacing: -0.01em;
+
+  /* Brand: ink (navy) for primary actions and headings */
+  --color-ink-50: #f2f5f9;
+  --color-ink-100: #e1e8f1;
+  --color-ink-200: #c3d0e1;
+  --color-ink-300: #97adc9;
+  --color-ink-400: #6582a8;
+  --color-ink-500: #45638b;
+  --color-ink-600: #324d71;
+  --color-ink-700: #243c5c;
+  --color-ink-800: #172c48;
+  --color-ink-900: #0d2039;
+  --color-ink-950: #061a33;
+
+  /* Brand: teal, matched to the logo */
+  --color-teal-50: #f0f9fa;
+  --color-teal-100: #d8f0f3;
+  --color-teal-200: #b3e1e7;
+  --color-teal-300: #7ecbd5;
+  --color-teal-400: #44adbb;
+  --color-teal-500: #2593a3;
+  --color-teal-600: #1a7889;
+  --color-teal-700: #186170;
+  --color-teal-800: #19505c;
+  --color-teal-900: #19434e;
+  --color-teal-950: #0a2a33;
+
+  /* Surfaces and lines */
+  --color-canvas: #f7f7f4;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f2ee;
+  --color-surface-sunken: #eaece6;
+  --color-line: #e3e5df;
+  --color-line-strong: #cdd1c8;
+
+  /* Text */
+  --color-fg: #0f1b2b;
+  --color-fg-muted: #4a5565;
+  --color-fg-subtle: #6b7380;
+  --color-fg-inverse: #ffffff;
+
+  /* Roles */
+  --color-primary: var(--color-ink-950);
+  --color-primary-hover: var(--color-ink-800);
+  --color-accent: var(--color-teal-600);
+  --color-accent-hover: var(--color-teal-700);
+  --color-accent-soft: var(--color-teal-50);
+  --color-focus: var(--color-teal-500);
+
+  /* Status */
+  --color-success: #17734a;
+  --color-success-soft: #e8f5ee;
+  --color-success-line: #b7dfc8;
+  --color-warning: #8a5300;
+  --color-warning-soft: #fdf4e3;
+  --color-warning-line: #f0d39a;
+  --color-danger: #b4232f;
+  --color-danger-soft: #fdeeee;
+  --color-danger-line: #f3c2c5;
+  --color-info: #1d5fa8;
+  --color-info-soft: #ebf3fc;
+  --color-info-line: #bcd5f1;
+
+  /* Shape */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+
+  /* Elevation: soft, low-contrast shadows tinted with ink */
+  --shadow-xs: 0 1px 2px rgb(6 26 51 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(6 26 51 / 0.04), 0 2px 6px rgb(6 26 51 / 0.04);
+  --shadow-md: 0 2px 4px rgb(6 26 51 / 0.04), 0 8px 24px rgb(6 26 51 / 0.07);
+  --shadow-lg: 0 4px 8px rgb(6 26 51 / 0.04), 0 18px 48px rgb(6 26 51 / 0.1);
+  --shadow-focus: 0 0 0 3px rgb(37 147 163 / 0.28);
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-up: fade-up 600ms var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 300ms ease-out both;
+  --animate-toast-in: toast-in 260ms var(--ease-out-soft) both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-manrope);
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100vh;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  a,
+  button {
+    text-underline-offset: 4px;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  /* Visible, consistent keyboard focus everywhere */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-teal-100);
+    color: var(--color-ink-950);
+  }
+
+  /* Public pages: serif display headings. Staff and patient screens stay sans. */
+  [data-surface="marketing"] :where(h1, h2) {
+    font-family: var(--font-display);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+
+  [data-surface="marketing"] :where(h3) {
+    letter-spacing: -0.005em;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 15% 0%, rgba(0, 166, 166, 0.08), transparent 30rem),
-    var(--background);
-  color: var(--foreground);
-  font-family: var(--font-manrope), Arial, Helvetica, sans-serif;
-}
-
-a,
-button {
-  text-underline-offset: 4px;
-}
-
-button,
-input,
-textarea,
-select {
-  font: inherit;
-}
-
-::selection {
-  background: #bff3f4;
-  color: #061a33;
-}
-
+/*
+ * Legacy helpers used across existing pages. Kept so those pages pick up the
+ * new tokens now; new code should use the components in src/components/ds.
+ */
 @layer components {
   .container-page {
-    width: min(100% - 2rem, 1180px);
+    width: min(100% - 2rem, 1200px);
     margin-inline: auto;
   }
 
@@ -64,93 +222,70 @@ select {
   .btn-primary,
   .btn-secondary {
     display: inline-flex;
-    min-height: 2.875rem;
+    min-height: 2.75rem;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border-radius: 8px;
-    padding: 0.75rem 1.05rem;
-    font-size: 0.875rem;
-    font-weight: 700;
+    border-radius: var(--radius-md);
+    padding: 0.7rem 1.15rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
     line-height: 1.2;
     transition:
-      background-color 180ms ease,
-      border-color 180ms ease,
-      color 180ms ease,
-      box-shadow 180ms ease,
-      transform 180ms ease;
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease,
+      box-shadow 160ms ease;
   }
 
   .btn-primary {
-    border: 1px solid #061a33;
-    background: #061a33;
-    color: #ffffff;
-    box-shadow: 0 16px 34px rgba(6, 26, 51, 0.18);
+    border: 1px solid var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-fg-inverse);
+    box-shadow: var(--shadow-sm);
   }
 
   .btn-primary:hover {
-    background: #0b3b75;
-    border-color: #0b3b75;
-    box-shadow: 0 18px 38px rgba(0, 166, 166, 0.22);
-    transform: translateY(-1px);
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
   }
 
   .btn-secondary {
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #0f172a;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    color: var(--color-fg);
   }
 
   .btn-secondary:hover {
-    border-color: #99e6e6;
-    background: #e6f7fa;
-    color: #075985;
-    transform: translateY(-1px);
+    border-color: var(--color-ink-300);
+    background: var(--color-surface-muted);
   }
 
   .card-premium {
-    border: 1px solid rgba(226, 232, 240, 0.9);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.92);
-    box-shadow: 0 18px 45px rgba(15, 23, 42, 0.07);
-    backdrop-filter: blur(14px);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
     transition:
-      border-color 180ms ease,
-      box-shadow 180ms ease,
-      transform 180ms ease;
+      border-color 160ms ease,
+      box-shadow 160ms ease;
   }
 
   .card-premium:hover {
-    border-color: rgba(0, 166, 166, 0.28);
-    box-shadow: 0 22px 52px rgba(15, 23, 42, 0.1);
-    transform: translateY(-2px);
+    border-color: var(--color-line-strong);
+    box-shadow: var(--shadow-md);
   }
 
   .map-grid {
     background-image:
-      linear-gradient(rgba(6, 26, 51, 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(6, 26, 51, 0.05) 1px, transparent 1px);
+      linear-gradient(rgb(6 26 51 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(6 26 51 / 0.05) 1px, transparent 1px);
     background-size: 28px 28px;
   }
-}
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
+  .animation-delay-150 {
+    animation-delay: 150ms;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-up {
-  animation: fade-up 700ms ease both;
-}
-
-.animation-delay-150 {
-  animation-delay: 150ms;
 }
 
 @media (prefers-reduced-motion: reduce) {

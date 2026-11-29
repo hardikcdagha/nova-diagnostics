@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowRight, CheckCircle2, MapPinned, MessageCircle } from "lucide-react";
+import { ArrowRight, Check, MapPinned, MessageCircle } from "lucide-react";
+import { Button, Container, Section, SectionHeader } from "@/components/ds";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { PackageCard } from "@/components/PackageCard";
 import { TestCard } from "@/components/TestCard";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
-import { SectionHeading } from "@/components/ui/SectionHeading";
 import { packages } from "@/data/packages";
 import { getTestBySlug } from "@/data/tests";
 import { siteConfig } from "@/config/site";
@@ -20,6 +19,15 @@ export const metadata: Metadata = {
     canonical: "/pathology-lab-in-vashi",
   },
 };
+
+const offerings = [
+  "Blood tests and routine profiles",
+  "Health packages and full body checkups",
+  "Home sample collection nearby",
+  "Digital reports by secure link or email",
+  "Help reading your prescription",
+  "Walk-in sample collection at the lab",
+];
 
 const faqs = [
   {
@@ -40,7 +48,7 @@ const faqs = [
   {
     question: "Are digital reports available?",
     answer:
-      "Digital report sharing can be coordinated through Nova Diagnostics' defined lab process.",
+      "Yes. When your report is ready, the lab sends a secure download link by WhatsApp or email. Registered patients can also sign in to see their reports.",
   },
 ];
 
@@ -60,113 +68,99 @@ export default function PathologyLabInVashiPage() {
 
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Pathology Lab in Vashi" }]} />
-          <div className="max-w-4xl">
-            <p className="text-sm font-semibold uppercase text-teal-700">
-              Local pathology lab
-            </p>
-            <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight text-slate-950 md:text-5xl">
-              Pathology Lab in Vashi, Navi Mumbai
-            </h1>
-            <p className="mt-5 text-lg leading-8 text-slate-600">
-              Nova Diagnostics helps local patients book blood tests, health packages, prescription-based testing and home sample collection in Vashi and nearby Navi Mumbai areas.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <a href={getWhatsappUrl("Hello Nova Diagnostics, I am looking for a pathology lab in Vashi.")} className="btn-primary">
-                <MessageCircle className="size-4" aria-hidden="true" />
-                WhatsApp
-              </a>
-              <a href={getDirectionsUrl()} target="_blank" className="btn-secondary">
-                <MapPinned className="size-4" aria-hidden="true" />
-                Get Directions
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        breadcrumbs={[{ label: "Pathology lab in Vashi" }]}
+        eyebrow="Local pathology lab"
+        title="Pathology lab in Vashi, Navi Mumbai"
+        description="Book blood tests, health packages and home sample collection with Nova Diagnostics in Sector 14, Vashi. Call or WhatsApp the lab to confirm preparation and timing."
+        actions={
+          <>
+            <Button href={getWhatsappUrl("Hello Nova Diagnostics, I am looking for a pathology lab in Vashi.")} icon={<MessageCircle />}>
+              WhatsApp the lab
+            </Button>
+            <Button href={getDirectionsUrl()} variant="secondary" icon={<MapPinned />}>
+              Get directions
+            </Button>
+          </>
+        }
+      />
 
-      <section className="section-pad">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
-          <SectionHeading
+      <Section>
+        <Container className="grid gap-12 lg:grid-cols-2 lg:gap-20">
+          <SectionHeader
             eyebrow="What you can book"
-            title="Tests, packages and home collection from one local lab website"
-            description="The page is written naturally for local search without keyword stuffing or unsupported claims."
+            title="Tests, checkups and home visits from one local lab"
+            description="Walk in to the lab in Sector 14, or book a home collection anywhere in Vashi and nearby areas."
           />
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[
-              "Blood tests and routine profiles",
-              "Health packages and full body checkups",
-              "Home sample collection in nearby areas",
-              "Digital reports through defined lab process",
-              "Prescription upload request support",
-              "Directions and walk-in contact information",
-            ].map((item) => (
-              <div key={item} className="card-premium flex gap-3 p-5">
-                <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-teal-700" aria-hidden="true" />
-                <span className="font-semibold text-slate-950">{item}</span>
-              </div>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {offerings.map((item) => (
+              <li key={item} className="flex items-start gap-3 rounded-md border border-line bg-surface px-4 py-3.5 text-[0.9375rem] text-fg">
+                <Check className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                {item}
+              </li>
             ))}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </Container>
+      </Section>
 
-      <section className="section-pad bg-white">
-        <div className="container-page">
-          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-            <SectionHeading
-              eyebrow="Popular tests in Vashi"
-              title="Common tests patients search for"
-            />
-            <Link href="/tests" className="btn-secondary w-fit">
-              View all tests
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <Section tone="surface" className="border-y border-line">
+        <Container>
+          <SectionHeader
+            eyebrow="Popular tests"
+            title="Common tests patients ask for"
+            size="md"
+            actions={
+              <Button href="/tests" variant="secondary" trailingIcon={<ArrowRight />}>
+                All tests
+              </Button>
+            }
+          />
+          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {highlightedTests.map((test) => (
               <TestCard key={test.slug} test={test} />
             ))}
           </div>
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      <section className="section-pad">
-        <div className="container-page">
-          <SectionHeading
+      <Section>
+        <Container>
+          <SectionHeader
             eyebrow="Health packages"
             title="Preventive checkups for local families"
+            size="md"
+            actions={
+              <Button href="/packages" variant="secondary" trailingIcon={<ArrowRight />}>
+                All packages
+              </Button>
+            }
           />
-          <div className="mt-8 grid gap-5 lg:grid-cols-3">
+          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {packages.slice(0, 3).map((healthPackage) => (
               <PackageCard key={healthPackage.slug} healthPackage={healthPackage} />
             ))}
           </div>
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      <section className="section-pad bg-white">
-        <div className="container-page grid gap-8 lg:grid-cols-[0.8fr_1.2fr]">
-          <SectionHeading
+      <Section tone="surface" className="border-y border-line">
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
+          <SectionHeader
             eyebrow="Location"
-            title="Nova Diagnostics in Vashi"
-            description={`Areas served include ${siteConfig.serviceAreas.join(", ")}.`}
+            title="Nova Diagnostics, Vashi"
+            description={`Home collection covers ${siteConfig.serviceAreas.filter((a) => !a.startsWith("Nearby")).join(", ")} and nearby areas.`}
+            size="md"
           />
           <MapBlock />
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      <section className="section-pad">
-        <div className="container-page grid gap-8 lg:grid-cols-[0.8fr_1.2fr]">
-          <SectionHeading
-            eyebrow="FAQ"
-            title="Local search questions"
-            description="Useful answers for people searching for a pathology lab near Vashi."
-          />
+      <Section>
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+          <SectionHeader eyebrow="Questions" title="About the lab" size="md" />
           <FAQAccordion items={faqs} />
-        </div>
-      </section>
+        </Container>
+      </Section>
     </>
   );
 }

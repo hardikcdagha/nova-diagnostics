@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CalendarDays } from "lucide-react";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { BlogCard } from "@/components/BlogCard";
+import { Container, Section } from "@/components/ds";
+import { PageHeader } from "@/components/marketing/PageHeader";
+import { CTASection } from "@/components/ui/CTASection";
 import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
-import { getBlogPostBySlug, blogPosts } from "@/data/blog";
+import { blogPosts, getBlogPostBySlug, postReadingTime } from "@/data/blog";
+import { formatPublishDate } from "@/lib/utils";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -40,45 +43,53 @@ export default async function BlogPostPage({ params }: PageProps) {
     notFound();
   }
 
+  const others = blogPosts.filter((p) => p.slug !== post.slug).slice(0, 2);
+
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Blog", href: "/blog" }, { label: post.title }]} />
-          <div className="max-w-4xl">
-            <p className="text-sm font-semibold uppercase text-teal-700">
-              Health guide
-            </p>
-            <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight text-slate-950 md:text-5xl">
-              {post.title}
-            </h1>
-            <div className="mt-5 flex items-center gap-2 text-sm font-medium text-slate-500">
-              <CalendarDays className="size-4 text-teal-700" aria-hidden="true" />
-              <time dateTime={post.date}>{post.date}</time>
-              <span aria-hidden="true">/</span>
-              <span>{post.readingTime}</span>
-            </div>
-            <p className="mt-5 text-lg leading-8 text-slate-600">{post.excerpt}</p>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        breadcrumbs={[{ label: "Health guides", href: "/blog" }, { label: post.title }]}
+        eyebrow="Health guide"
+        title={post.title}
+        description={post.excerpt}
+      >
+        <p className="mt-6 text-sm text-fg-subtle">
+          <time dateTime={post.date}>{formatPublishDate(post.date)}</time>
+          <span aria-hidden="true"> · </span>
+          {postReadingTime(post)}
+          <span aria-hidden="true"> · </span>
+          Nova Diagnostics
+        </p>
+      </PageHeader>
 
-      <article className="section-pad">
-        <div className="container-page max-w-3xl">
-          <div className="space-y-9">
+      <Section tone="surface">
+        <Container size="narrow">
+          <article className="flex flex-col gap-10">
             {post.sections.map((section) => (
               <section key={section.heading}>
-                <h2 className="text-2xl font-semibold text-slate-950">
-                  {section.heading}
-                </h2>
-                <p className="mt-4 leading-7 text-slate-600">{section.body}</p>
+                <h2 className="font-display text-display-md font-medium text-fg">{section.heading}</h2>
+                <p className="mt-4 text-lg leading-8 text-fg-muted">{section.body}</p>
               </section>
             ))}
             <DisclaimerBox />
-          </div>
-        </div>
-      </article>
+          </article>
+        </Container>
+      </Section>
 
+      {others.length ? (
+        <Section className="border-t border-line" spacing="md">
+          <Container>
+            <h2 className="font-display text-display-md font-medium text-fg">More guides</h2>
+            <div className="mt-8 grid gap-6 md:grid-cols-2">
+              {others.map((p) => (
+                <BlogCard key={p.slug} post={p} />
+              ))}
+            </div>
+          </Container>
+        </Section>
+      ) : null}
+
+      <CTASection />
     </>
   );
 }

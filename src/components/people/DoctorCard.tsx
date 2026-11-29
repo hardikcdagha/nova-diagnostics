@@ -6,11 +6,7 @@ import { Phone } from "lucide-react";
 import type { DoctorProfile } from "@/config/site";
 import { getDoctorCallUrl } from "@/lib/utils";
 
-type DoctorCardProps = {
-  doctor: DoctorProfile;
-};
-
-export function DoctorCard({ doctor }: DoctorCardProps) {
+export function DoctorCard({ doctor }: { doctor: DoctorProfile }) {
   const [imageFailed, setImageFailed] = useState(false);
   const initials = doctor.name
     .replace(/^Dr\.\s*/i, "")
@@ -20,48 +16,40 @@ export function DoctorCard({ doctor }: DoctorCardProps) {
     .slice(0, 2);
   const showImage = doctor.imageAvailable !== false && !imageFailed;
 
-  // Extract reg number from bio if present
-  const regMatch = doctor.bio.match(/Reg\s*No[:\s]+([^\s.]+)/i);
+  // The registration number lives in the bio; show it once, as its own line.
+  const regMatch = doctor.bio.match(/Reg\s*No[:\s]+([^\s]+?)\.?(\s|$)/i);
   const regNo = regMatch ? regMatch[1] : null;
+  const bio = doctor.bio.replace(/\s*Reg\s*No[:\s]+[^\s]+/i, "").trim();
 
   return (
-    <article className="card-premium overflow-hidden">
-      <div className="relative aspect-[4/3] bg-[#061A33]">
+    <article className="grid overflow-hidden rounded-lg border border-line bg-surface shadow-xs sm:grid-cols-[13rem_1fr]">
+      <div className="relative aspect-[4/3] bg-ink-950 sm:aspect-auto sm:min-h-full">
         {showImage ? (
           <Image
             src={doctor.image}
-            alt={`${doctor.name}, Nova Diagnostics`}
+            alt={`Portrait of ${doctor.name}`}
             fill
-            sizes="(min-width: 1024px) 36vw, 100vw"
+            sizes="(min-width: 640px) 208px, 100vw"
             className="object-cover object-top"
             onError={() => setImageFailed(true)}
+            unoptimized
           />
         ) : (
-          <div className="flex h-72 items-center justify-center p-8 text-center">
-            <div>
-              <span className="mx-auto flex size-24 items-center justify-center rounded-[8px] bg-white/10 text-3xl font-bold text-white">
-                {initials}
-              </span>
-              <p className="mt-5 text-base font-semibold text-white/80">{doctor.name}</p>
-            </div>
-          </div>
+          <span className="grid size-full min-h-56 place-items-center font-display text-4xl text-fg-inverse">{initials}</span>
         )}
       </div>
-      <div className="p-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-teal-700">
-          Medical Leadership
-        </p>
-        <h3 className="mt-2 text-2xl font-semibold text-slate-950">
-          {doctor.name}
-        </h3>
+      <div className="flex flex-col p-6 sm:p-7">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">{doctor.role}</p>
+        <h3 className="mt-2 font-display text-display-md font-medium text-fg">{doctor.name}</h3>
         {doctor.degree && !doctor.degree.startsWith("[") ? (
-          <p className="mt-1 text-sm font-semibold text-slate-500">{doctor.degree}</p>
+          <p className="mt-1 text-sm font-medium text-fg-muted">{doctor.degree}</p>
         ) : null}
-        {regNo ? (
-          <p className="mt-1 text-xs text-slate-400">Reg No: {regNo}</p>
-        ) : null}
-        <p className="mt-4 text-sm leading-6 text-slate-600">{doctor.bio}</p>
-        <a href={getDoctorCallUrl(doctor.phone)} className="btn-secondary mt-5 w-full">
+        {regNo ? <p className="mt-1 text-xs text-fg-subtle">Registration no. {regNo}</p> : null}
+        <p className="mt-4 flex-1 text-[0.9375rem] leading-7 text-fg-muted">{bio}</p>
+        <a
+          href={getDoctorCallUrl(doctor.phone)}
+          className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-fg-muted hover:text-accent"
+        >
           <Phone className="size-4" aria-hidden="true" />
           {doctor.displayPhone}
         </a>

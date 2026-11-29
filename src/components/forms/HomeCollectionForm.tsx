@@ -1,12 +1,15 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { CalendarCheck } from "lucide-react";
+import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
 import { supabase } from "@/lib/supabase/client";
-import { errorClass, inputClass, labelClass } from "./formStyles";
+import { FileDrop } from "./FileDrop";
+import { FormSuccess } from "./FormSuccess";
+import { useFieldErrors } from "./useFieldErrors";
 
-const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 type FormState = {
@@ -21,6 +24,8 @@ type FormState = {
   consent: boolean;
 };
 
+type FieldKey = "name" | "mobile" | "email" | "area" | "preferredDate" | "file" | "consent";
+
 const initialState: FormState = {
   name: "",
   mobile: "",
@@ -33,54 +38,65 @@ const initialState: FormState = {
   consent: false,
 };
 
+const ids: Record<FieldKey | "preferredTime" | "testRequired" | "notes", string> = {
+  name: "hc-name",
+  mobile: "hc-mobile",
+  email: "hc-email",
+  area: "hc-area",
+  preferredDate: "hc-date",
+  preferredTime: "hc-time",
+  testRequired: "hc-test",
+  notes: "hc-notes",
+  file: "hc-file",
+  consent: "hc-consent",
+};
+
+/** Today's date in India (YYYY-MM-DD), so past dates can't be picked. */
+function todayInIST() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
 export function HomeCollectionForm() {
   const [form, setForm] = useState(initialState);
   const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState("");
-  const [error, setError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [minDate, setMinDate] = useState("");
+  const { errors, check, clear, setErrors } = useFieldErrors<FieldKey>((k) => ids[k]);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    setFileError("");
-    const selected = event.target.files?.[0] ?? null;
-    if (!selected) { setFile(null); return; }
+  useEffect(() => {
+    const picked = new URLSearchParams(window.location.search).get("test")?.trim().slice(0, 120);
+    void (async () => {
+      await Promise.resolve();
+      setMinDate(todayInIST());
+      if (picked) setForm((f) => (f.testRequired ? f : { ...f, testRequired: picked }));
+    })();
+  }, []);
 
-    if (!ALLOWED_TYPES.includes(selected.type)) {
-      setFileError("Only PDF, JPG, PNG, or WEBP files are accepted.");
-      event.target.value = "";
-      setFile(null);
-      return;
-    }
-    if (selected.size > MAX_FILE_BYTES) {
-      setFileError("File must be under 5 MB.");
-      event.target.value = "";
-      setFile(null);
-      return;
-    }
-    setFile(selected);
+  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (key in ids) clear(key as FieldKey);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    setFileError("");
+    setSubmitError("");
 
-    if (!form.name.trim()) { setError("Please enter your full name."); return; }
-    if (!isValidIndianMobile(form.mobile)) { setError("Please enter a valid Indian mobile number."); return; }
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (!form.area.trim()) { setError("Please enter your area or location."); return; }
-    if (!form.consent) { setError("Please confirm consent before submitting."); return; }
+    const found: Partial<Record<FieldKey, string>> = {};
+    if (!form.name.trim()) found.name = "Enter the patient's full name.";
+    if (!isValidIndianMobile(form.mobile)) found.mobile = "Enter a 10-digit Indian mobile number.";
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter a valid email address, or leave it blank.";
+    if (!form.area.trim()) found.area = "Enter your area so we can plan the visit.";
+    if (form.preferredDate && minDate && form.preferredDate < minDate) found.preferredDate = "Choose today or a later date.";
+    if (errors.file) found.file = errors.file;
+    if (!form.consent) found.consent = "Please tick this box so the lab can contact you.";
+    if (!check(found, ["name", "mobile", "email", "area", "preferredDate", "file", "consent"])) return;
 
     setSubmitting(true);
     try {
       let prescriptionFilePath: string | null = null;
 
-      // Upload prescription file if provided
       if (file) {
         const ext = file.name.split(".").pop() ?? "bin";
         const mobile = form.mobile.replace(/\D/g, "").slice(-10);
@@ -90,33 +106,28 @@ export function HomeCollectionForm() {
           .upload(fileName, file, { contentType: file.type, upsert: false });
 
         if (uploadError) {
-          console.error("[HomeCollectionForm] Storage upload error:", uploadError.message, uploadError);
-          throw new Error(`File upload failed: ${uploadError.message}`);
+          console.error("[HomeCollectionForm] upload failed:", uploadError.message);
+          throw uploadError;
         }
         prescriptionFilePath = uploadData.path;
       }
 
-      const { error: insertError } = await supabase
-        .from("home_collection_requests")
-        .insert({
-          full_name: form.name.trim(),
-          mobile: form.mobile.replace(/\D/g, "").slice(-10),
-          email: form.email.trim() || null,
-          area_location: form.area.trim(),
-          preferred_date: form.preferredDate || null,
-          preferred_time_slot: form.preferredTime,
-          test_package_required: form.testRequired.trim() || null,
-          notes: form.notes.trim() || null,
-          prescription_file_path: prescriptionFilePath,
-        });
+      const { error: insertError } = await supabase.from("home_collection_requests").insert({
+        full_name: form.name.trim(),
+        mobile: form.mobile.replace(/\D/g, "").slice(-10),
+        email: form.email.trim().toLowerCase() || null,
+        area_location: form.area.trim(),
+        preferred_date: form.preferredDate || null,
+        preferred_time_slot: form.preferredTime,
+        test_package_required: form.testRequired.trim() || null,
+        notes: form.notes.trim() || null,
+        prescription_file_path: prescriptionFilePath,
+      });
 
       if (insertError) {
-        console.error("[HomeCollectionForm] Supabase insert error:", insertError.code, insertError.message, insertError.details);
-        // Clean up uploaded file on insert failure
+        console.error("[HomeCollectionForm] insert failed:", insertError.code, insertError.message);
         if (prescriptionFilePath) {
-          await supabase.storage
-            .from("home-collection-prescriptions")
-            .remove([prescriptionFilePath]);
+          await supabase.storage.from("home-collection-prescriptions").remove([prescriptionFilePath]);
         }
         throw insertError;
       }
@@ -124,141 +135,158 @@ export function HomeCollectionForm() {
       setSuccess(true);
       setFile(null);
       setForm(initialState);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    } catch (err) {
-      console.error("[HomeCollectionForm] Submit failed:", err);
-      setError("Something went wrong. Please try again or call us directly at +91 8433706778.");
+    } catch {
+      setSubmitError(`We couldn't send your request. Please try again, or call ${siteConfig.displayPhone}.`);
     } finally {
       setSubmitting(false);
     }
   }
 
+  if (success) {
+    return (
+      <FormSuccess title="Home collection requested" onReset={() => setSuccess(false)} resetLabel="Book for someone else">
+        Thank you. The lab team will call or WhatsApp you to confirm the time, address and any fasting instructions.
+      </FormSuccess>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="card-premium space-y-5 p-5 md:p-6">
-      {success ? (
-        <div className="rounded-[8px] border border-teal-200 bg-teal-50 p-4 text-sm font-medium text-teal-900">
-          Thank you. Your home collection request has been received. Our team will contact you shortly to confirm availability.
-        </div>
-      ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2">
-          <span className={labelClass}>Full name</span>
-          <input
-            className={inputClass}
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-xs sm:p-8">
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field id={ids.name} label="Patient's full name" error={errors.name} required>
+          <Input
+            id={ids.name}
             value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-            placeholder="Your name"
+            onChange={(e) => update("name", e.target.value)}
             autoComplete="name"
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={describedBy(ids.name, { error: errors.name })}
           />
-        </label>
-        <label className="space-y-2">
-          <span className={labelClass}>Mobile number</span>
-          <input
-            className={inputClass}
+        </Field>
+        <Field id={ids.mobile} label="Mobile number" error={errors.mobile} required>
+          <Input
+            id={ids.mobile}
             value={form.mobile}
-            onChange={(event) => setForm({ ...form, mobile: event.target.value })}
-            placeholder="9876543210"
-            autoComplete="tel"
+            onChange={(e) => update("mobile", e.target.value)}
+            placeholder="98765 43210"
+            autoComplete="tel-national"
             inputMode="tel"
+            aria-invalid={errors.mobile ? true : undefined}
+            aria-describedby={describedBy(ids.mobile, { error: errors.mobile })}
           />
-        </label>
+        </Field>
       </div>
-      <label className="space-y-2">
-        <span className={labelClass}>
-          Email <span className="font-normal text-slate-400">(optional — for appointment confirmation)</span>
-        </span>
-        <input
-          className={inputClass}
+
+      <Field id={ids.email} label="Email" optional hint="We'll email your appointment confirmation." error={errors.email}>
+        <Input
+          id={ids.email}
           type="email"
           value={form.email}
-          onChange={(event) => setForm({ ...form, email: event.target.value })}
+          onChange={(e) => update("email", e.target.value)}
           placeholder="you@example.com"
           autoComplete="email"
           inputMode="email"
+          aria-invalid={errors.email ? true : undefined}
+          aria-describedby={describedBy(ids.email, { hint: true, error: errors.email })}
         />
-      </label>
-      <label className="space-y-2">
-        <span className={labelClass}>Area/location</span>
-        <input
-          className={inputClass}
+      </Field>
+
+      <Field id={ids.area} label="Area" error={errors.area} required>
+        <Input
+          id={ids.area}
           value={form.area}
-          onChange={(event) => setForm({ ...form, area: event.target.value })}
-          placeholder="Vashi, Sanpada, Nerul..."
+          onChange={(e) => update("area", e.target.value)}
+          list="hc-areas"
+          placeholder="e.g. Sector 17, Vashi"
+          autoComplete="address-level3"
+          aria-invalid={errors.area ? true : undefined}
+          aria-describedby={describedBy(ids.area, { error: errors.area })}
         />
-      </label>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2">
-          <span className={labelClass}>Preferred date</span>
-          <input
-            className={inputClass}
+        <datalist id="hc-areas">
+          {siteConfig.serviceAreas
+            .filter((a) => !a.startsWith("Nearby"))
+            .map((a) => (
+              <option key={a} value={a} />
+            ))}
+        </datalist>
+      </Field>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field id={ids.preferredDate} label="Preferred date" optional error={errors.preferredDate}>
+          <Input
+            id={ids.preferredDate}
             type="date"
+            min={minDate || undefined}
             value={form.preferredDate}
-            onChange={(event) => setForm({ ...form, preferredDate: event.target.value })}
+            onChange={(e) => update("preferredDate", e.target.value)}
+            aria-invalid={errors.preferredDate ? true : undefined}
+            aria-describedby={describedBy(ids.preferredDate, { error: errors.preferredDate })}
           />
-        </label>
-        <label className="space-y-2">
-          <span className={labelClass}>Preferred time slot</span>
-          <select
-            className={inputClass}
-            value={form.preferredTime}
-            onChange={(event) => setForm({ ...form, preferredTime: event.target.value })}
-          >
+        </Field>
+        <Field id={ids.preferredTime} label="Preferred time">
+          <Select id={ids.preferredTime} value={form.preferredTime} onChange={(e) => update("preferredTime", e.target.value)}>
             <option>Morning</option>
             <option>Afternoon</option>
             <option>Evening</option>
             <option>As available</option>
-          </select>
-        </label>
+          </Select>
+        </Field>
       </div>
-      <label className="space-y-2">
-        <span className={labelClass}>Test/package required</span>
-        <input
-          className={inputClass}
+
+      <Field id={ids.testRequired} label="Tests or package" optional hint="Not sure? Upload the prescription below instead.">
+        <Input
+          id={ids.testRequired}
           value={form.testRequired}
-          onChange={(event) => setForm({ ...form, testRequired: event.target.value })}
-          placeholder="CBC, Thyroid Profile, Full Body Checkup..."
+          onChange={(e) => update("testRequired", e.target.value)}
+          placeholder="e.g. CBC, Thyroid Profile"
+          aria-describedby={describedBy(ids.testRequired, { hint: true })}
         />
-      </label>
-      <div className="space-y-2">
-        <span className={labelClass}>Prescription upload <span className="font-normal text-slate-400">(optional)</span></span>
-        <input
-          ref={fileInputRef}
-          className={inputClass}
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.webp"
-          onChange={handleFileChange}
+      </Field>
+
+      <Field id={ids.file} label="Prescription" optional error={errors.file}>
+        <FileDrop
+          id={ids.file}
+          file={file}
+          onChange={(f) => {
+            setFile(f);
+            clear("file");
+          }}
+          error={errors.file}
+          onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
+          maxBytes={MAX_FILE_BYTES}
         />
-        {file && !fileError ? (
-          <span className="block text-xs text-teal-700">Selected: {file.name}</span>
-        ) : null}
-        {fileError ? <p className={errorClass}>{fileError}</p> : null}
-        <span className="block text-xs text-slate-500">PDF, JPG, PNG, WEBP · Max 5 MB</span>
-      </div>
-      <label className="space-y-2">
-        <span className={labelClass}>Notes</span>
-        <textarea
-          className={`${inputClass} min-h-28 resize-y`}
+      </Field>
+
+      <Field id={ids.notes} label="Notes for the collector" optional>
+        <Textarea
+          id={ids.notes}
           value={form.notes}
-          onChange={(event) => setForm({ ...form, notes: event.target.value })}
-          placeholder="Any instructions, patient age, fasting preference, landmark..."
+          onChange={(e) => update("notes", e.target.value)}
+          placeholder="Landmark, building access, patient's age, anything else"
+          rows={3}
         />
-      </label>
-      <label className="flex items-start gap-3 text-sm leading-6 text-slate-600">
-        <input
-          type="checkbox"
-          className="mt-1 size-4 rounded border-slate-300 text-teal-700"
+      </Field>
+
+      <div>
+        <Checkbox
+          id={ids.consent}
           checked={form.consent}
-          onChange={(event) => setForm({ ...form, consent: event.target.checked })}
+          onChange={(e) => update("consent", e.target.checked)}
+          aria-invalid={errors.consent ? true : undefined}
+          aria-describedby={errors.consent ? `${ids.consent}-error` : undefined}
+          label="Nova Diagnostics may contact me to schedule this collection."
         />
-        <span>
-          I consent to Nova Diagnostics contacting me for home sample collection scheduling.
-        </span>
-      </label>
-      {error ? <p className={errorClass}>{error}</p> : null}
-      <button type="submit" disabled={submitting} className="btn-primary w-full disabled:opacity-60">
-        <CalendarCheck className="size-4" aria-hidden="true" />
-        {submitting ? "Submitting…" : "Request Home Collection"}
-      </button>
+        {errors.consent ? (
+          <p id={`${ids.consent}-error`} className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
+            {errors.consent}
+          </p>
+        ) : null}
+      </div>
+
+      {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+      <Button type="submit" size="lg" block loading={submitting} icon={<CalendarCheck />}>
+        {submitting ? "Sending…" : "Request home collection"}
+      </Button>
     </form>
   );
 }

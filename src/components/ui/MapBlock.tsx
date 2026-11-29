@@ -1,42 +1,60 @@
-import Link from "next/link";
-import { MapPin, Navigation } from "lucide-react";
-import { siteConfig } from "@/config/site";
-import { getDirectionsUrl } from "@/lib/utils";
+import { Clock, MapPin, MessageCircle, Navigation, Phone } from "lucide-react";
+import { Button } from "@/components/ds";
+import { hasValue, siteConfig } from "@/config/site";
+import { getCallUrl, getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
 
+/**
+ * Lab location card: address, contact and directions. Opening hours show
+ * once they are filled in src/config/site.ts.
+ */
 export function MapBlock({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-sm shadow-slate-200/70">
-      <div className={compact ? "p-5" : "p-6 md:p-8"}>
+    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-xs">
+      <div className={compact ? "p-5" : "p-6 sm:p-8"}>
         <div className="flex items-start gap-4">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-[8px] bg-cyan-50 text-teal-700">
-            <MapPin className="size-6" aria-hidden="true" />
+          <span className="grid size-11 shrink-0 place-items-center rounded-md bg-teal-50 text-accent">
+            <MapPin className="size-5" aria-hidden="true" />
           </span>
-          <div>
-            <p className="text-sm font-semibold uppercase text-teal-700">
-              Visit the lab
-            </p>
-            <h3 className="mt-1 text-xl font-semibold text-slate-950">
-              Nova Diagnostics, Vashi
-            </h3>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              {siteConfig.address}
-            </p>
+          <div className="min-w-0">
+            <h3 className="text-lg font-semibold text-fg">Nova Diagnostics, Vashi</h3>
+            <p className="mt-1.5 text-[0.9375rem] leading-7 text-fg-muted">{siteConfig.address}</p>
           </div>
         </div>
+
+        <dl className="mt-6 grid gap-4 border-t border-line pt-6 text-sm sm:grid-cols-2">
+          <div className="flex gap-3">
+            <Phone className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            <div>
+              <dt className="text-fg-subtle">Phone and WhatsApp</dt>
+              <dd className="mt-0.5 font-medium text-fg">
+                <a href={getCallUrl()} className="hover:text-accent">
+                  {siteConfig.displayPhone}
+                </a>
+              </dd>
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <Clock className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            <div>
+              <dt className="text-fg-subtle">Timings</dt>
+              <dd className="mt-0.5 font-medium text-fg">
+                {hasValue(siteConfig.timings) ? siteConfig.timings : "Call or WhatsApp to confirm today's timings"}
+              </dd>
+            </div>
+          </div>
+        </dl>
       </div>
-      <div className="map-grid flex min-h-64 items-center justify-center border-y border-slate-200 bg-cyan-50/70 p-6 text-center">
-        <div>
-          <p className="font-semibold text-slate-950">Daffodils CHS, Sector-14, Vashi</p>
-          <p className="mt-2 max-w-md text-sm leading-6 text-slate-600">
-            Shop No. 27, Plot No 1-1 &amp; 1-2, Sector-14, Vashi, Navi Mumbai — 400703
-          </p>
-        </div>
-      </div>
-      <div className={compact ? "p-5" : "p-6"}>
-        <Link href={getDirectionsUrl()} className="btn-primary w-full" target="_blank">
-          <Navigation className="size-4" aria-hidden="true" />
-          Get Directions
-        </Link>
+
+      <div className={`grid gap-3 border-t border-line bg-surface-muted/60 sm:grid-cols-3 ${compact ? "p-4" : "p-5 sm:px-8"}`}>
+        <Button href={getDirectionsUrl()} icon={<Navigation />} block>
+          Get directions
+        </Button>
+        <Button href={getCallUrl()} variant="secondary" icon={<Phone />} block>
+          Call
+        </Button>
+        <Button href={getWhatsappUrl()} variant="secondary" icon={<MessageCircle />} block>
+          WhatsApp
+        </Button>
       </div>
     </div>
   );

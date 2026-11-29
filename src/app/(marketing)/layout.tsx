@@ -10,7 +10,9 @@ export default function MarketingLayout({
   return (
     <>
       <Header />
-      <main>{children}</main>
+      <main id="main" data-surface="marketing">
+        {children}
+      </main>
       <Footer />
       <MobileStickyCTA />
     </>

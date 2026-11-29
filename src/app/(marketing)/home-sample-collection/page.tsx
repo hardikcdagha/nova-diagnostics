@@ -1,19 +1,10 @@
 import type { Metadata } from "next";
 import type { LucideIcon } from "lucide-react";
-import Link from "next/link";
-import {
-  CalendarCheck,
-  CheckCircle2,
-  ClipboardList,
-  Home,
-  MessageCircle,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+import { CalendarCheck, Check, ClipboardList, Home, MessageCircle, ShieldCheck, UserRound } from "lucide-react";
+import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { HomeCollectionForm } from "@/components/forms/HomeCollectionForm";
-import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
+import { PageHeader } from "@/components/marketing/PageHeader";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
-import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TrustBadge } from "@/components/ui/TrustBadge";
 import { siteConfig } from "@/config/site";
 import { getWhatsappUrl } from "@/lib/utils";
@@ -35,10 +26,16 @@ const whoShouldUse: Array<[string, LucideIcon]> = [
   ["People preferring convenience", ShieldCheck],
 ];
 
+const steps: Array<[string, string]> = [
+  ["Request a slot", "Use the form or WhatsApp with your test names or prescription."],
+  ["The team confirms", "We confirm the time, address and any fasting instructions."],
+  ["Sample collected at home", "Your report is sent as a secure link when it's ready."],
+];
+
 const checklist = [
   "Keep prescription ready if available",
   "Confirm fasting requirement",
-  "Keep ID/contact details ready",
+  "Keep the patient's ID and contact details handy",
   "Drink water unless fasting instructions say otherwise",
 ];
 
@@ -61,125 +58,101 @@ const faqs = [
   {
     question: "Are uploaded prescriptions stored?",
     answer:
-      "Prescription details shared via the form are used only to assist with test identification and booking coordination.",
+      "Prescriptions you upload are stored privately and used only by the lab team to identify tests and coordinate your booking.",
   },
 ];
 
 export default function HomeSampleCollectionPage() {
   return (
     <>
-      <section className="bg-[linear-gradient(135deg,#FAFCFD_0%,#E6F7FA_100%)] py-12 md:py-16">
-        <div className="container-page">
-          <Breadcrumbs items={[{ label: "Home Sample Collection" }]} />
-          <div className="max-w-2xl">
-            <p className="text-sm font-semibold uppercase text-teal-700">
-              Home sample collection
-            </p>
-            <h1 className="mt-3 text-balance text-4xl font-semibold leading-tight text-slate-950 md:text-5xl">
-              Blood tests at home, coordinated by Nova Diagnostics.
-            </h1>
-            <p className="mt-5 text-lg leading-8 text-slate-600">
-              Request a home sample collection slot and our team will confirm availability before the visit. Available across Vashi and nearby Navi Mumbai areas.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <a href={getWhatsappUrl("Hello Nova Diagnostics, I would like to book home sample collection.")} className="btn-primary">
-                <MessageCircle className="size-4" aria-hidden="true" />
-                WhatsApp Booking
-              </a>
-              <Link href="/upload-prescription" className="btn-secondary">
-                Upload Prescription
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Steps strip */}
-      <div className="border-b border-slate-100 bg-white">
-        <div className="container-page">
-          <div className="grid divide-x divide-slate-100 sm:grid-cols-3">
-            {[
-              ["1", "Request a slot", "Fill the form or WhatsApp with your test name or prescription."],
-              ["2", "Team confirms", "Staff confirms slot availability and preparation instructions."],
-              ["3", "Sample collected", "Phlebotomist visits and reports are shared digitally."],
-            ].map(([n, title, desc]) => (
-              <div key={n} className="px-6 py-6">
-                <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#061A33] text-xs font-bold text-white">{n}</span>
-                <p className="mt-3 font-semibold text-slate-950">{title}</p>
-                <p className="mt-1 text-sm leading-6 text-slate-500">{desc}</p>
-              </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Home sample collection" }]}
+        eyebrow="Home sample collection"
+        title="Blood tests at home, across Vashi and nearby"
+        description="Request a slot and the lab team confirms the time, address and any fasting instructions before a collector visits. Reports arrive on your phone."
+        actions={
+          <>
+            <Button href="#book" icon={<CalendarCheck />}>
+              Request a slot
+            </Button>
+            <Button
+              href={getWhatsappUrl("Hello Nova Diagnostics, I would like to book home sample collection.")}
+              variant="secondary"
+              icon={<MessageCircle />}
+            >
+              Book on WhatsApp
+            </Button>
+          </>
+        }
+        aside={
+          <ol className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-canvas">
+            {steps.map(([title, desc], i) => (
+              <li key={title} className="flex gap-4 px-5 py-4">
+                <span className="font-display text-2xl font-medium leading-none text-accent" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <p className="font-semibold text-fg">{title}</p>
+                  <p className="mt-0.5 text-sm leading-6 text-fg-muted">{desc}</p>
+                </div>
+              </li>
             ))}
-          </div>
-        </div>
-      </div>
+          </ol>
+        }
+      />
 
-      <section className="section-pad">
-        <div className="container-page grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
-          <div>
-            <SectionHeading
-              eyebrow="Book a slot"
-              title="Request home collection"
-              description="Submit your details and the Nova Diagnostics team will confirm slot availability and coordinate your home collection appointment."
-            />
-            <div className="mt-8 grid gap-4">
-              <h2 className="text-lg font-semibold text-slate-950">Service areas</h2>
-              <div className="flex flex-wrap gap-2">
+      <Section>
+        <Container className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+          <div id="book" className="scroll-mt-24 lg:col-start-2 lg:row-start-1">
+            <h2 className="font-display text-display-md font-medium text-fg">Request a home collection</h2>
+            <p className="mb-6 mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+              We&apos;ll call or WhatsApp you to confirm. Nothing is booked until the team confirms with you.
+            </p>
+            <HomeCollectionForm />
+          </div>
+          <div className="flex flex-col gap-10 lg:col-start-1 lg:row-start-1">
+            <div>
+              <h2 className="font-display text-display-md font-medium text-fg">Areas we cover</h2>
+              <ul className="mt-5 flex flex-wrap gap-2">
                 {siteConfig.serviceAreas.map((area) => (
-                  <span key={area} className="rounded-[8px] border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm font-semibold text-teal-800">
+                  <li key={area} className="rounded-full border border-line-strong bg-surface px-3 py-1.5 text-sm text-fg-muted">
                     {area}
-                  </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
+              <p className="mt-4 text-sm leading-6 text-fg-subtle">Slots depend on route and availability. The team confirms before the visit.</p>
+            </div>
+            <div>
+              <h2 className="font-display text-display-md font-medium text-fg">Before the visit</h2>
+              <ul className="mt-5 grid gap-3">
+                {checklist.map((item) => (
+                  <li key={item} className="flex gap-3 text-[0.9375rem] leading-7 text-fg-muted">
+                    <Check className="mt-1 size-4 shrink-0 text-accent" aria-hidden="true" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h2 className="font-display text-display-md font-medium text-fg">Especially helpful for</h2>
+              <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                {whoShouldUse.map(([label, Icon]) => (
+                  <li key={label}>
+                    <TrustBadge label={label} icon={Icon} />
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
-          <HomeCollectionForm />
-        </div>
-      </section>
+        </Container>
+      </Section>
 
-      <section className="section-pad bg-white">
-        <div className="container-page grid gap-10 lg:grid-cols-2">
-          <div>
-            <SectionHeading
-              eyebrow="Who benefits"
-              title="Convenient for routine monitoring and family care"
-              description="Home collection is useful when travel is inconvenient, preparation needs coordination, or multiple family members need testing."
-            />
-            <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              {whoShouldUse.map(([label, Icon]) => (
-                <TrustBadge key={label as string} label={label as string} icon={Icon} />
-              ))}
-            </div>
-          </div>
-          <div className="card-premium flex flex-col p-6">
-            <h2 className="text-2xl font-semibold text-slate-950">Preparation checklist</h2>
-            <ul className="mt-5 grid gap-4">
-              {checklist.map((item) => (
-                <li key={item} className="flex gap-3 text-slate-600">
-                  <CheckCircle2 className="mt-1 size-5 shrink-0 text-teal-700" aria-hidden="true" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 flex-1 rounded-[8px] bg-[#061A33]/5 p-4">
-              <p className="text-sm font-semibold text-slate-950">Before your appointment</p>
-              <p className="mt-1.5 text-sm leading-6 text-slate-600">
-                Our team will confirm preparation instructions, fasting requirements, and expected report timelines when coordinating your home collection slot.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section-pad">
-        <div className="container-page grid gap-8 lg:grid-cols-[0.8fr_1.2fr]">
-          <SectionHeading
-            eyebrow="FAQ"
-            title="Home collection questions"
-            description="Quick answers before you request a slot."
-          />
+      <Section tone="surface" className="border-t border-line">
+        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+          <SectionHeader eyebrow="Questions" title="Home collection questions" size="md" />
           <FAQAccordion items={faqs} />
-        </div>
-      </section>
+        </Container>
+      </Section>
     </>
   );
 }
