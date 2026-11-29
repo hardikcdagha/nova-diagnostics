@@ -69,21 +69,58 @@ function SampleLabelsDrawer({ visit, tests, onClose }: { visit: LabelVisit; test
   const size = SIZES[sizeKey];
   const labels = useMemo(() => (tubes ?? []).flatMap((t) => Array.from({ length: copies }, () => t)), [tubes, copies]);
 
+  // Print only the labels, from a separate print frame sized to the label. Printing the page
+  // itself (with everything else hidden) gave blank pages, because the hidden page still takes space.
   const print = () => {
     try {
       localStorage.setItem("nova-label-size", sizeKey);
     } catch {
       /* ignore */
     }
-    const style = document.createElement("style");
-    style.textContent = `@page { size: ${size.w}mm ${size.h}mm; margin: 0; }`;
-    document.head.appendChild(style);
-    document.body.classList.add("print-labels");
-    window.print();
+    const area = document.getElementById("label-area");
+    if (!area) return;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow;
+    if (!doc || !win) return frame.remove();
+    // The app's own styles (fonts, sizes), then the label page size with no margins.
+    const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((n) => n.outerHTML).join("");
+    doc.open();
+    doc.write(
+      `<!doctype html><html><head><meta charset="utf-8">${styles}<style>
+        @page { size: ${size.w}mm ${size.h}mm; margin: 0; }
+        html, body { margin: 0; padding: 0; background: #fff; }
+        .label-page { width: ${size.w}mm; height: ${size.h}mm; overflow: hidden; break-after: page; page-break-after: always; }
+        .label-page:last-child { break-after: auto; page-break-after: auto; }
+      </style></head><body>${area.innerHTML}</body></html>`,
+    );
+    doc.close();
+    const go = () => {
+      win.focus();
+      win.print();
+      window.setTimeout(() => frame.remove(), 1000);
+    };
+    // Wait for the copied stylesheets to load so the label prints with its layout.
+    const links = [...doc.querySelectorAll('link[rel="stylesheet"]')] as HTMLLinkElement[];
+    let pending = links.length;
+    if (!pending) return void window.setTimeout(go, 50);
+    const done = () => {
+      pending -= 1;
+      if (pending <= 0) window.setTimeout(go, 50);
+    };
+    links.forEach((l) => {
+      l.addEventListener("load", done);
+      l.addEventListener("error", done);
+    });
     window.setTimeout(() => {
-      document.body.classList.remove("print-labels");
-      style.remove();
-    }, 500);
+      if (pending > 0) {
+        pending = 0;
+        go();
+      }
+    }, 3000);
   };
 
   return (
