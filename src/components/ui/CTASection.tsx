@@ -13,7 +13,7 @@ type CTASectionProps = {
 export function CTASection({
   title = "Book your test with Nova Diagnostics",
   description = "Share your test name or prescription and the team will help with booking, preparation and home collection.",
-  primaryHref = "/contact",
+  primaryHref = "/book/",
   primaryLabel = "Book a test",
 }: CTASectionProps) {
   return (

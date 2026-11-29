@@ -1,64 +1,58 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, FileText, FileUp, MapPin } from "lucide-react";
+import { CalendarCheck, CheckCircle2, Download, FileUp, Home, MapPin, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ds";
-import { siteConfig } from "@/config/site";
-import { getDirectionsUrl } from "@/lib/utils";
+import { HeroSearch, PincodeCheck } from "@/components/home/HeroSearch";
+import { getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
 
-const facts = [
-  { value: "34+ years", label: "of diagnostic experience" },
-  { value: "Home collection", label: "across Vashi and nearby" },
-  { value: "Digital reports", label: "by secure link or email" },
+const quick = [
+  { href: "/book/", icon: Home, title: "Home collection", text: "Pick a date and time" },
+  { href: "/upload-prescription/", icon: FileUp, title: "Upload prescription", text: "We'll read it for you" },
+  { href: "/reports/", icon: Download, title: "Download report", text: "Report number and mobile" },
+  { href: getDirectionsUrl(), icon: MapPin, title: "Visit the lab", text: "Sector 14, Vashi", external: true },
 ];
 
 export function HeroSection() {
   return (
-    <section className="relative overflow-hidden bg-surface">
-      <div className="mx-auto grid w-full max-w-[1200px] gap-12 px-4 pb-16 pt-12 sm:px-6 md:pt-16 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:px-8 lg:pb-24 lg:pt-20">
+    <section className="bg-surface">
+      <div className="mx-auto grid w-full max-w-[1200px] gap-12 px-4 pb-10 pt-10 sm:px-6 md:pt-14 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14 lg:px-8 lg:pb-14">
         <div className="min-w-0 animate-fade-up">
           <p className="inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-medium text-fg-muted">
             <span className="size-1.5 rounded-full bg-teal-500" aria-hidden="true" />
-            Pathology laboratory in Sector 14, Vashi
+            Pathology lab in Sector 14, Vashi · 34+ years
           </p>
-
-          <h1 className="mt-6 text-balance font-display text-display-2xl font-medium text-fg">
-            Accurate diagnostics, <em className="font-normal text-accent">committed to care.</em>
+          <h1 className="mt-5 text-balance font-display text-display-xl font-medium text-fg sm:text-display-2xl lg:text-display-xl xl:text-[3.75rem] xl:leading-[1.05]">
+            Lab tests at home in Navi Mumbai. <em className="font-normal text-accent">Reports on WhatsApp.</em>
           </h1>
-
-          <p className="mt-6 max-w-xl text-pretty text-lg leading-8 text-fg-muted">
-            Blood tests, preventive health packages and home sample collection, with reports delivered securely to your phone
-            or inbox.
+          <p className="mt-5 max-w-xl text-pretty text-lg leading-8 text-fg-muted">
+            Book a test or a health package, or send your prescription. A collector visits at a time that suits you, and your report arrives as a secure link.
           </p>
 
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Button href="/contact" size="lg" trailingIcon={<ArrowRight />}>
+          <div className="mt-8">
+            <HeroSearch />
+          </div>
+
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button href="/book/" size="lg" icon={<CalendarCheck />}>
               Book a test
             </Button>
-            <Button href="/upload-prescription" size="lg" variant="secondary" icon={<FileUp />}>
+            <Button href="/upload-prescription/" size="lg" variant="secondary" icon={<FileUp />}>
               Upload prescription
             </Button>
+            <Button
+              href={getWhatsappUrl()}
+              size="lg"
+              variant="secondary"
+              icon={<MessageCircle className="text-[#1f9d55]" />}
+            >
+              Book on WhatsApp
+            </Button>
           </div>
-          <Link
-            href="/reports"
-            className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
-          >
-            <FileText className="size-4 text-accent" aria-hidden="true" />
-            Have a report link? Download your report
-          </Link>
-
-          <dl className="mt-12 grid grid-cols-1 gap-6 border-t border-line pt-8 sm:grid-cols-3">
-            {facts.map((f) => (
-              <div key={f.value}>
-                <dt className="text-base font-semibold text-fg">{f.value}</dt>
-                <dd className="mt-1 text-sm text-fg-subtle">{f.label}</dd>
-              </div>
-            ))}
-          </dl>
         </div>
 
-        <div className="relative min-w-0 animate-fade-up [animation-delay:120ms]">
+        <div className="flex min-w-0 flex-col gap-4 animate-fade-up [animation-delay:120ms]">
           <div className="relative overflow-hidden rounded-2xl border border-line bg-surface-muted shadow-lg">
-            <div className="relative aspect-[4/5] sm:aspect-[5/4] lg:aspect-[4/5]">
+            <div className="relative aspect-[4/3] lg:aspect-[5/4]">
               <Image
                 src="/images/nova-lab-hero.webp"
                 alt="Reception and waiting area at Nova Diagnostics, Vashi"
@@ -69,24 +63,38 @@ export function HeroSection() {
                 className="object-cover"
               />
             </div>
+            <div className="absolute bottom-4 right-4 w-64 rounded-xl border border-line bg-surface p-4 shadow-md" aria-hidden="true">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-fg">Your report is ready</span>
+                <CheckCircle2 className="size-4 text-success" />
+              </div>
+              <p className="mt-1 text-xs leading-5 text-fg-subtle">Sent as a secure link on WhatsApp, and saved in your account.</p>
+            </div>
           </div>
-          <a
-            href={getDirectionsUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="absolute -bottom-6 left-4 right-4 flex items-center gap-4 rounded-lg border border-line bg-surface p-4 shadow-md transition-shadow hover:shadow-lg sm:left-6 sm:right-auto sm:max-w-sm"
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-md bg-teal-50 text-accent">
-              <MapPin className="size-5" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-fg">Daffodils CHS, Sector 14, Vashi</span>
-              <span className="block text-sm text-fg-subtle">
-                {siteConfig.city} {siteConfig.postalCode} · Get directions
-              </span>
-            </span>
-          </a>
+          <PincodeCheck />
         </div>
+      </div>
+
+      <div className="mx-auto w-full max-w-[1200px] px-4 pb-12 sm:px-6 lg:px-8">
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {quick.map(({ href, icon: Icon, title, text, external }) => (
+            <li key={title}>
+              <Link
+                href={href}
+                {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="group flex h-full flex-col items-start gap-2.5 rounded-xl border border-line bg-canvas p-4 transition-colors hover:border-line-strong hover:bg-surface sm:flex-row sm:items-center sm:gap-3"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-teal-50 text-accent">
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold text-fg">{title}</span>
+                  <span className="block text-sm text-fg-subtle">{text}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

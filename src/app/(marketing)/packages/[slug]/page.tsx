@@ -46,7 +46,7 @@ export default async function PackageDetailPage({ params }: PageProps) {
   }
 
   const relatedPackages = getRelatedPackages(healthPackage.slug);
-  const bookHref = `/contact/?test=${encodeURIComponent(healthPackage.name)}#book`;
+  const bookHref = `/book/?item=${healthPackage.slug}`;
   const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I would like to book the ${healthPackage.name}.`);
   const facts = [
     { icon: <Users />, label: "Suits", value: healthPackage.idealFor },

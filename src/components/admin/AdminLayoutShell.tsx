@@ -8,6 +8,15 @@ import {
   Activity,
   ClipboardList,
   FileText,
+  BarChart3,
+  Boxes,
+  ClipboardCheck,
+  NotebookText,
+  ShieldCheck,
+  Stethoscope,
+  FlaskConical,
+  ListChecks,
+  UserPlus,
   Home,
   LayoutDashboard,
   LogOut,
@@ -61,6 +70,20 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
+    label: "Nova Lab",
+    items: [
+      { href: "/admin/lab", label: "Worklist", icon: ListChecks },
+      { href: "/admin/lab/register", label: "New registration", icon: UserPlus },
+      { href: "/admin/lab/worksheet", label: "Worksheets", icon: ClipboardCheck },
+      { href: "/admin/lab/qc", label: "Quality control", icon: ShieldCheck },
+      { href: "/admin/lab/insights", label: "Insights", icon: BarChart3 },
+      { href: "/admin/lab/daybook", label: "Day book", icon: NotebookText },
+      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
+      { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
+      { href: "/admin/lab/master", label: "Test master", icon: FlaskConical },
+    ],
+  },
+  {
     label: "Patient requests",
     items: [
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
@@ -77,7 +100,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  if (href === "/admin/reports") return path === href;
+  if (href === "/admin/reports" || href === "/admin/lab") return path === href || (href === "/admin/lab" && path.startsWith("/admin/lab/visit"));
   return path === href || path.startsWith(`${href}/`);
 }
 

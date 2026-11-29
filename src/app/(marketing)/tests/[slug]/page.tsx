@@ -46,7 +46,7 @@ export default async function TestDetailPage({ params }: PageProps) {
   }
 
   const relatedTests = getRelatedTests(test.relatedTests);
-  const bookHref = `/contact/?test=${encodeURIComponent(test.name)}#book`;
+  const bookHref = `/book/?item=${test.slug}`;
   const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I would like to book ${test.name}.`);
   const facts = [
     { icon: <Droplets />, label: "Sample", value: test.sampleType },

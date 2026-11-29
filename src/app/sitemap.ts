@@ -12,6 +12,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "",
     "/tests",
     "/packages",
+    "/book",
     "/home-sample-collection",
     "/upload-prescription",
     "/about",

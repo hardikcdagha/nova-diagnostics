@@ -2,19 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
-  ClipboardList,
   FileText,
-  FileUp,
-  FlaskConical,
-  Home,
-  Link2,
+  LineChart,
   MessageCircle,
   ShieldCheck,
   User,
 } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
-import { TestSearch } from "@/components/TestSearch";
-import { tests } from "@/data/tests";
+import { BrowseByConcern, MostBooked } from "@/components/home/BrowseAndPopular";
+import { SmartReportPreview, WhyNova } from "@/components/home/SmartReportPreview";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
@@ -55,7 +51,7 @@ const homeFaqs = [
   {
     question: "How do I book a test?",
     answer:
-      "Call, WhatsApp, or use the online booking form. You can also upload your prescription for assistance.",
+      "Book online in five short steps (tests, address, patient, time, review), or call or WhatsApp the lab. You can also upload a prescription and we'll suggest the tests.",
   },
   {
     question: "When will I receive my reports?",
@@ -63,40 +59,19 @@ const homeFaqs = [
       "Many routine tests are ready same day or next day. Some tests take longer. Timelines are confirmed at booking.",
   },
   {
+    question: "Can I see my results online?",
+    answer:
+      "Yes. Every report comes as a secure link, and if you sign in with the email you gave the lab, you can see all your reports in one place. Reports from the lab's new system can also be read on screen, with each value shown against its normal range and how it has changed since your last test.",
+  },
+  {
+    question: "Can I book for my parents or family?",
+    answer:
+      "Yes. Book for anyone, and if you have an account, save family members once and pick them in one tap next time.",
+  },
+  {
     question: "Which areas do you serve for home collection?",
     answer:
       "Vashi, Sanpada, Kopar Khairane, Turbhe, Ghansoli, Nerul, Juinagar, APMC area and nearby Navi Mumbai areas.",
-  },
-];
-
-const services = [
-  {
-    icon: FlaskConical,
-    title: "Blood Tests",
-    description: "Routine and specialised blood tests, with clear guidance on fasting and preparation.",
-    href: "/tests",
-    cta: "Browse tests",
-  },
-  {
-    icon: ClipboardList,
-    title: "Health Packages",
-    description: "Full-body checkups, diabetes, thyroid, senior citizen and wellness panels.",
-    href: "/packages",
-    cta: "View packages",
-  },
-  {
-    icon: Home,
-    title: "Home Collection",
-    description: "A collector from the lab visits your home in Vashi and nearby areas at a time that suits you.",
-    href: "/home-sample-collection",
-    cta: "Book a visit",
-  },
-  {
-    icon: FileUp,
-    title: "Upload Prescription",
-    description: "Send a photo of your doctor's prescription and we'll identify the tests and help you book.",
-    href: "/upload-prescription",
-    cta: "Upload now",
   },
 ];
 
@@ -107,9 +82,9 @@ const homeSteps = [
 ];
 
 const reportPoints = [
-  { icon: Link2, title: "Secure download links", desc: "Each report link is unique to you and can be revoked by the lab if it's shared by mistake." },
-  { icon: User, title: "Patient sign-in", desc: "Sign in with your email to see every report linked to your account in one place." },
-  { icon: ShieldCheck, title: "Shared by the lab team", desc: "Reports are released by Nova staff after processing, never sent automatically." },
+  { icon: LineChart, title: "Trends across visits", desc: "See whether a value is going up or down, with your earlier results alongside." },
+  { icon: User, title: "One account for the family", desc: "Reports for everyone who shares your email, and family members saved for booking." },
+  { icon: ShieldCheck, title: "Verified before release", desc: "A pathologist checks and signs each report. Links can be withdrawn if shared by mistake." },
 ];
 
 export default function HomePage() {
@@ -142,51 +117,32 @@ export default function HomePage() {
 
       <HeroSection />
 
-      {/* Find a test */}
-      <Section tone="canvas" className="border-t border-line">
+      <Section tone="surface" spacing="sm" className="pt-0! sm:pt-0!">
         <Container>
-          <div className="grid gap-10 lg:grid-cols-[0.8fr_1.6fr] lg:items-start lg:gap-16">
-            <SectionHeader
-              eyebrow="Find a test"
-              title="Know what you need? Start here."
-              description="Search 20+ common tests to see sample type and preparation. Not sure which test? Upload your prescription and the team will tell you."
-            />
-            <TestSearch tests={tests} popular={siteConfig.popularTests} />
-          </div>
+          <WhyNova />
         </Container>
       </Section>
 
-      {/* Services */}
-      <Section tone="surface">
+      {/* Browse by concern */}
+      <Section tone="canvas" className="border-t border-line" spacing="md">
+        <Container className="flex flex-col gap-8">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Browse by concern</p>
+              <h2 className="mt-2 font-display text-display-md font-medium text-fg">What would you like to check?</h2>
+            </div>
+            <Link href="/tests/" className="text-sm font-semibold text-accent hover:underline">
+              All tests
+            </Link>
+          </div>
+          <BrowseByConcern />
+        </Container>
+      </Section>
+
+      {/* Most booked */}
+      <Section tone="surface" spacing="md">
         <Container>
-          <SectionHeader
-            eyebrow="How we can help"
-            title="Testing that fits around your day"
-            description="Walk in to the lab, book a home visit, or send a prescription and let the team handle the rest."
-          />
-          <ul className="mt-12 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-            {services.map((s) => {
-              const Icon = s.icon;
-              return (
-                <li key={s.href} className="bg-surface">
-                  <Link
-                    href={s.href}
-                    className="group flex h-full flex-col p-6 transition-colors hover:bg-canvas sm:p-7"
-                  >
-                    <span className="grid size-11 place-items-center rounded-md bg-teal-50 text-accent">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <h3 className="mt-6 text-lg font-semibold text-fg">{s.title}</h3>
-                    <p className="mt-2 flex-1 text-[0.9375rem] leading-7 text-fg-muted">{s.description}</p>
-                    <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-accent">
-                      {s.cta}
-                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <MostBooked />
         </Container>
       </Section>
 
@@ -213,7 +169,7 @@ export default function HomePage() {
               ))}
             </ul>
             <div className="mt-10 flex flex-col gap-3 sm:flex-row">
-              <Button href="/home-sample-collection" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
+              <Button href="/book/" variant="inverse" size="lg" trailingIcon={<ArrowRight />}>
                 Book home collection
               </Button>
               <Button href={getWhatsappUrl("Hello Nova Diagnostics, I would like to book a home sample collection.")} variant="inverse-outline" size="lg" icon={<MessageCircle />}>
@@ -239,13 +195,26 @@ export default function HomePage() {
 
       {/* Reports */}
       <Section tone="surface">
-        <Container className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-20">
+        <Container className="grid gap-12 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-20">
           <div>
             <SectionHeader
               eyebrow="Your reports"
-              title="Reports on your phone, without the paperwork"
-              description="When your report is ready, the lab sends a secure download link by WhatsApp or email. Registered patients can also sign in to see every report linked to their email."
+              title="Understand your results, not just receive them"
+              description="Your report arrives as a secure link on WhatsApp or email. Sign in with the same email and every report is in one place, with each value shown against its normal range and how it has changed since your last test."
             />
+            <ul className="mt-8 flex flex-col gap-4">
+              {reportPoints.map(({ icon: Icon, title, desc }) => (
+                <li key={title} className="flex gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-muted text-accent">
+                    <Icon className="size-[1.125rem]" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="font-semibold text-fg">{title}</h3>
+                    <p className="mt-0.5 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button href="/patient/login" icon={<FileText />}>
                 Sign in to your reports
@@ -255,19 +224,7 @@ export default function HomePage() {
               </Button>
             </div>
           </div>
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line">
-            {reportPoints.map(({ icon: Icon, title, desc }) => (
-              <li key={title} className="flex gap-4 bg-surface p-6">
-                <span className="grid size-10 shrink-0 place-items-center rounded-md bg-surface-muted text-accent">
-                  <Icon className="size-5" aria-hidden="true" />
-                </span>
-                <div>
-                  <h3 className="font-semibold text-fg">{title}</h3>
-                  <p className="mt-1 text-[0.9375rem] leading-7 text-fg-muted">{desc}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <SmartReportPreview />
         </Container>
       </Section>
 

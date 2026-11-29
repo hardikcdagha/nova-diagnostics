@@ -304,3 +304,41 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Staff receipts and labels: print only the marked area. */
+@media print {
+  body.print-receipt * {
+    visibility: hidden;
+  }
+  body.print-receipt #print-area,
+  body.print-receipt #print-area * {
+    visibility: visible;
+  }
+  body.print-receipt #print-area {
+    display: block !important;
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+  }
+}
+
+/* Sample labels: print only the label sheet, one label per page. */
+@media print {
+  body.print-labels * {
+    visibility: hidden;
+  }
+  body.print-labels #label-area,
+  body.print-labels #label-area * {
+    visibility: visible;
+  }
+  body.print-labels #label-area {
+    display: block !important;
+    position: absolute;
+    inset: 0 auto auto 0;
+  }
+  body.print-labels .label-page {
+    break-after: page;
+    overflow: hidden;
+    background: #fff;
+  }
+}
