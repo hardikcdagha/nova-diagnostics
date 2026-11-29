@@ -60,11 +60,13 @@
   --color-surface-sunken: #eaece6;
   --color-line: #e3e5df;
   --color-line-strong: #cdd1c8;
+  /* Form field borders: 3:1 against white and canvas (WCAG 1.4.11) */
+  --color-line-input: #8a9086;
 
   /* Text */
   --color-fg: #0f1b2b;
   --color-fg-muted: #4a5565;
-  --color-fg-subtle: #6b7380;
+  --color-fg-subtle: #5f6672;
   --color-fg-inverse: #ffffff;
 
   /* Roles */

@@ -5,7 +5,6 @@ import { Send } from "lucide-react";
 import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
 import { bookingReasons, siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 import { FormSuccess } from "./FormSuccess";
 import { useFieldErrors } from "./useFieldErrors";
 
@@ -73,6 +72,7 @@ export function ContactForm() {
 
     setSubmitting(true);
     try {
+      const { supabase } = await import("@/lib/supabase/client");
       const { error: insertError } = await supabase.from("contact_enquiries").insert({
         full_name: form.name.trim(),
         mobile: form.mobile.replace(/\D/g, "").slice(-10),

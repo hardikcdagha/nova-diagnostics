@@ -76,7 +76,14 @@ export function Alert({
 
 /* ---------- Toasts ---------- */
 
-type Toast = { id: number; tone: FeedbackTone; title: string; description?: string };
+type Toast = {
+  id: number;
+  tone: FeedbackTone;
+  title: string;
+  description?: string;
+  /** Optional inline action, e.g. Undo. */
+  action?: { label: string; onClick: () => void };
+};
 type ToastInput = Omit<Toast, "id">;
 
 type FeedbackContextValue = {
@@ -167,7 +174,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     (t: ToastInput) => {
       const id = nextId.current++;
       setToasts((list) => [...list.slice(-3), { ...t, id }]);
-      const ms = t.tone === "danger" ? 8000 : 4500;
+      const ms = t.tone === "danger" || t.action ? 8000 : 4500;
       window.setTimeout(() => dismiss(id), ms);
     },
     [dismiss],
@@ -176,7 +183,10 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback(
     (options: ConfirmOptions) =>
       new Promise<boolean>((resolve) => {
-        setPending({ ...options, resolve });
+        setPending((prev) => {
+          prev?.resolve(false);
+          return { ...options, resolve };
+        });
       }),
     [],
   );
@@ -213,6 +223,18 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                 <p className="font-semibold text-fg">{t.title}</p>
                 {t.description ? <p className="text-fg-muted">{t.description}</p> : null}
               </div>
+              {t.action ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.action?.onClick();
+                    dismiss(t.id);
+                  }}
+                  className="-my-1 shrink-0 rounded-sm px-2 py-1 text-sm font-semibold text-accent hover:bg-teal-50"
+                >
+                  {t.action.label}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}

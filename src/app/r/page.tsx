@@ -1,11 +1,10 @@
 "use client";
 
 /**
- * /r/[token] — Secure patient report page.
+ * /r/?t=<token> — Secure patient report page.
  *
- * This page is a static shell served at /r/index.html.
- * The Cloudflare Worker routes all /r/* requests here.
- * The token is extracted from window.location.pathname client-side.
+ * Static shell served at /r/index.html. The token comes from the ?t= query
+ * parameter and is checked by the verify-report-token Edge Function.
  *
  * Security flow:
  * 1. Extract token from URL path
@@ -19,7 +18,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Clock, Download, MessageCircle, Phone, XCircle } from "lucide-react";
+import { AlertTriangle, Clock, Download, ExternalLink, ShieldCheck, XCircle } from "lucide-react";
+import { Alert, Button, buttonClasses } from "@/components/ds";
+import { PatientHelp } from "@/components/patient/PatientShell";
+import { ReportCard } from "@/components/patient/ReportCard";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -37,67 +39,63 @@ interface ReportMeta {
   reportDate: string;
 }
 
-const ERROR_CONTENT: Record<string, { icon: React.ReactNode; title: string; body: string }> = {
+const ERROR_CONTENT: Record<string, { tone: "warning" | "danger" | "neutral"; title: string; body: string }> = {
   not_found: {
-    icon: <AlertTriangle className="size-8 text-amber-500" />,
-    title: "Report not found",
-    body: "This report link is invalid or does not exist. Please check the link or contact Nova Diagnostics.",
+    tone: "warning",
+    title: "We couldn't find this report",
+    body: "The link may be incomplete. Try opening it again from the original message, or contact the lab and we'll send it again.",
   },
   expired: {
-    icon: <Clock className="size-8 text-amber-500" />,
+    tone: "warning",
     title: "This link has expired",
-    body: "This report link has expired. Please contact Nova Diagnostics to request a new link.",
+    body: "For your privacy, report links expire. Contact the lab and we'll send you a new one.",
   },
   revoked: {
-    icon: <XCircle className="size-8 text-rose-500" />,
-    title: "Link no longer active",
-    body: "This report link has been deactivated. Please contact Nova Diagnostics for assistance.",
+    tone: "danger",
+    title: "This link is no longer active",
+    body: "The lab has turned this link off, usually because a new one was sent. Use the latest message from Nova, or contact us.",
   },
   limit_reached: {
-    icon: <XCircle className="size-8 text-rose-500" />,
+    tone: "danger",
     title: "Download limit reached",
-    body: "This report has reached its maximum number of downloads. Please contact Nova Diagnostics.",
+    body: "This report has been downloaded the maximum number of times. Contact the lab for a new link.",
   },
   server_error: {
-    icon: <AlertTriangle className="size-8 text-slate-400" />,
+    tone: "neutral",
     title: "Something went wrong",
-    body: "We could not load this report right now. Please try again or contact Nova Diagnostics.",
+    body: "We couldn't load your report just now. Please try again in a minute.",
   },
 };
+
+async function verify(token: string, download = false) {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/verify-report-token${download ? "?action=download" : ""}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
+    body: JSON.stringify({ token }),
+  });
+  return res.json();
+}
 
 export default function ReportPage() {
   const [state, setState] = useState<State>({ phase: "loading" });
   const [token, setToken] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [downloadFailed, setDownloadFailed] = useState(false);
 
   useEffect(() => {
     void (async () => {
-      // Extract token from ?t= query parameter
       const t = new URLSearchParams(window.location.search).get("t");
-
-      // Yield before calling setState (satisfies react-hooks/set-state-in-effect)
       await Promise.resolve();
       setToken(t);
-
       if (!t) {
         setState({ phase: "error", code: "not_found" });
         return;
       }
-
-      // Verify token via Edge Function
       try {
-        const res = await fetch(`${SUPABASE_URL}/functions/v1/verify-report-token`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
-          body: JSON.stringify({ token: t }),
-        });
-        const json = await res.json();
-        if (json.error) {
-          const code = json.error as State extends { phase: "error"; code: infer C } ? C : never;
-          setState({ phase: "error", code });
-        } else {
-          setState({ phase: "ready", data: json as ReportMeta });
-        }
+        const json = await verify(t);
+        if (json.error) setState({ phase: "error", code: json.error });
+        else setState({ phase: "ready", data: json as ReportMeta });
       } catch {
         setState({ phase: "error", code: "server_error" });
       }
@@ -107,22 +105,15 @@ export default function ReportPage() {
   const handleDownload = async () => {
     if (!token) return;
     setIsDownloading(true);
-
+    setDownloadFailed(false);
     try {
-      const res = await fetch(
-        `${SUPABASE_URL}/functions/v1/verify-report-token?action=download`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: SUPABASE_ANON_KEY,
-          },
-          body: JSON.stringify({ token }),
-        }
-      );
-      const json = await res.json();
+      const json = await verify(token, true);
       if (json.signedUrl) {
-        // Use anchor click instead of window.open to avoid popup blocking on mobile
+        // Signed links last about 8 minutes; go back to "Download report" before then.
+        window.setTimeout(() => setPdfUrl(null), 7 * 60 * 1000);
+        // Try to open straight away. Phones may block this after a network
+        // wait, so a real "Open PDF" link is also shown for the patient to tap.
+        setPdfUrl(json.signedUrl);
         const a = document.createElement("a");
         a.href = json.signedUrl;
         a.target = "_blank";
@@ -130,47 +121,24 @@ export default function ReportPage() {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        // Re-verify to refresh state after download
-        const meta = await fetch(`${SUPABASE_URL}/functions/v1/verify-report-token`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
-          body: JSON.stringify({ token }),
-        }).then((r) => r.json());
-        if (!meta.error) setState({ phase: "ready", data: meta as ReportMeta });
-        else setState({ phase: "error", code: meta.error });
+      } else if (json.error && json.error !== "server_error") {
+        setState({ phase: "error", code: json.error });
       } else {
-        setState({ phase: "download_error" });
+        setDownloadFailed(true);
       }
     } catch {
-      setState({ phase: "download_error" });
+      setDownloadFailed(true);
     } finally {
       setIsDownloading(false);
     }
   };
 
-  const help = (
-    <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
-      <a
-        href="tel:+918433706778"
-        className="btn-secondary flex items-center justify-center gap-2 text-sm"
-      >
-        <Phone className="size-4" /> Call Nova Diagnostics
-      </a>
-      <a
-        href="https://wa.me/918433706778"
-        className="btn-primary flex items-center justify-center gap-2 text-sm"
-      >
-        <MessageCircle className="size-4" /> WhatsApp
-      </a>
-    </div>
-  );
-
   if (state.phase === "loading") {
     return (
-      <div className="flex min-h-[70vh] items-center justify-center">
+      <div className="flex min-h-[60vh] items-center justify-center px-4" role="status">
         <div className="text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-slate-200 border-t-[#061A33]" />
-          <p className="mt-4 text-sm text-slate-500">Loading your report…</p>
+          <div className="mx-auto size-10 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+          <p className="mt-4 text-sm text-fg-muted">Opening your report…</p>
         </div>
       </div>
     );
@@ -179,109 +147,66 @@ export default function ReportPage() {
   if (state.phase === "error" || state.phase === "download_error") {
     const code = state.phase === "download_error" ? "server_error" : state.code;
     const content = ERROR_CONTENT[code] ?? ERROR_CONTENT.server_error;
+    const iconBox =
+      content.tone === "danger" ? "bg-danger-soft text-danger" : content.tone === "warning" ? "bg-warning-soft text-warning" : "bg-surface-muted text-fg-subtle";
     return (
-      <div className="flex min-h-[70vh] items-center justify-center px-4">
-        <div className="w-full max-w-md text-center">
-          <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-slate-100">
-            {content.icon}
-          </div>
-          <h1 className="text-xl font-semibold text-slate-950">{content.title}</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-500">{content.body}</p>
-          {help}
+      <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
+        <div className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
+          <span className={`mx-auto grid size-14 place-items-center rounded-full ${iconBox}`}>
+            {code === "expired" ? <Clock className="size-7" aria-hidden="true" /> : code === "server_error" ? <AlertTriangle className="size-7" aria-hidden="true" /> : <XCircle className="size-7" aria-hidden="true" />}
+          </span>
+          <h1 className="mt-5 font-display text-display-md font-medium text-fg">{content.title}</h1>
+          <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">{content.body}</p>
+          <p className="mt-6 text-sm text-fg-subtle">
+            Have your report number?{" "}
+            <Link href="/reports" className="font-semibold text-accent underline-offset-4 hover:underline">
+              Find your report
+            </Link>
+          </p>
         </div>
+        <PatientHelp message="Hello Nova Diagnostics, my report link isn't working. Could you send it again?" />
       </div>
     );
   }
 
   if (state.phase !== "ready") return null;
   const { data } = state;
-  const formattedDate = (() => {
-    try {
-      return new Date(data.reportDate).toLocaleDateString("en-IN", {
-        day: "numeric", month: "long", year: "numeric",
-      });
-    } catch {
-      return data.reportDate;
-    }
-  })();
 
   return (
-    <div className="flex min-h-[70vh] items-start justify-center px-4 py-10">
-      <div className="w-full max-w-md">
-        {/* Card */}
-        <div className="card-premium overflow-hidden">
-          {/* Header band */}
-          <div className="bg-[#061A33] px-6 py-5 text-white">
-            <p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">
-              Nova Diagnostics
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold">Your report is ready</h1>
-          </div>
-
-          {/* Details */}
-          <div className="px-6 py-5">
-            <dl className="space-y-3">
-              {[
-                ["Patient", data.patientName],
-                ["Test", data.testName],
-                ["Report No.", data.reportNumber],
-                ["Report Date", formattedDate],
-              ].map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-4 text-sm">
-                  <dt className="text-slate-400">{label}</dt>
-                  <dd className="font-medium text-slate-800 text-right">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          {/* Download */}
-          <div className="border-t border-slate-100 px-6 py-5">
-            <button
-              onClick={handleDownload}
-              disabled={isDownloading}
-              className="btn-primary w-full justify-center gap-2 py-3.5 text-base disabled:opacity-60"
-            >
-              {isDownloading ? (
-                <>
-                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                  Preparing download…
-                </>
-              ) : (
-                <>
-                  <Download className="size-5" />
-                  Download Report
-                </>
-              )}
-            </button>
-
-            <p className="mt-3 text-center text-xs text-slate-400">
-              PDF opens in a new tab. Do not share this link.
-            </p>
-          </div>
-        </div>
-
-        {/* Help */}
-        <div className="mt-5 text-center">
-          <p className="text-xs text-slate-500 mb-2">Need help? Contact Nova Diagnostics</p>
-          <div className="flex justify-center gap-3">
-            <a href="tel:+918433706778" className="btn-secondary text-sm">
-              <Phone className="size-4" /> Call
+    <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
+      <ReportCard title="Your report is ready" patientName={data.patientName} testName={data.testName} reportNumber={data.reportNumber} reportDate={data.reportDate}>
+        {pdfUrl ? (
+          <div className="flex flex-col gap-3">
+            <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "accent", size: "lg", block: true })}>
+              <ExternalLink className="size-5" aria-hidden="true" />
+              Open PDF
             </a>
-            <a href="https://wa.me/918433706778" className="btn-primary text-sm">
-              <MessageCircle className="size-4" /> WhatsApp
-            </a>
+            <p className="text-center text-sm text-fg-subtle">If the PDF didn&apos;t open, tap the button above. It works for a few minutes.</p>
           </div>
-        </div>
-
-        {/* Patient login nudge — soft, not mandatory */}
-        <p className="mt-5 text-center text-xs text-slate-400">
-          Want to view reports linked to your email?{" "}
-          <Link href="/patient/login" className="underline hover:text-slate-600">
-            Patient Login
-          </Link>
+        ) : (
+          <Button size="lg" block loading={isDownloading} icon={<Download />} onClick={() => void handleDownload()}>
+            {isDownloading ? "Preparing your report…" : "Download report"}
+          </Button>
+        )}
+        {downloadFailed ? (
+          <Alert tone="danger" className="mt-3">
+            We couldn&apos;t prepare the PDF. Please try again in a moment.
+          </Alert>
+        ) : null}
+        <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-fg-subtle">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+          This link is private to you. Please don&apos;t forward it.
         </p>
-      </div>
+      </ReportCard>
+
+      <PatientHelp />
+
+      <p className="text-center text-sm text-fg-subtle">
+        Want all your reports in one place?{" "}
+        <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
+          Sign in with your email
+        </Link>
+      </p>
     </div>
   );
 }

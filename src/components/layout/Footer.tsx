@@ -129,11 +129,11 @@ export function Footer() {
             © {new Date().getFullYear()} Nova Diagnostics, Vashi, Navi Mumbai. Information on this website is for general
             awareness and is not a substitute for advice from a qualified doctor.
           </p>
-          <div className="flex gap-5">
-            <Link href="/privacy-policy" className="hover:text-fg">
+          <div className="flex gap-3">
+            <Link href="/privacy-policy" className="-mx-1 inline-flex min-h-6 items-center px-1 hover:text-fg">
               Privacy policy
             </Link>
-            <Link href="/terms" className="hover:text-fg">
+            <Link href="/terms" className="-mx-1 inline-flex min-h-6 items-center px-1 hover:text-fg">
               Terms
             </Link>
           </div>

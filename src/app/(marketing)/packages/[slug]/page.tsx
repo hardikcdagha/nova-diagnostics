@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   return {
-    title: `${healthPackage.name} in Vashi`,
+    title: `${healthPackage.name}${/package$/i.test(healthPackage.name) ? "" : " Package"} in Vashi`,
     description: `Book ${healthPackage.name} at Nova Diagnostics in Vashi, Navi Mumbai. Check included tests, fasting requirement, report time and home collection availability.`,
     alternates: {
       canonical: `/packages/${healthPackage.slug}`,
@@ -146,6 +146,13 @@ export default async function PackageDetailPage({ params }: PageProps) {
                   {siteConfig.displayPhone}
                 </Button>
               </div>
+              <a
+                href={`/home-sample-collection/?test=${encodeURIComponent(healthPackage.name)}#book`}
+                className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm font-medium text-fg-muted hover:text-accent"
+              >
+                <Home className="size-4 text-accent" aria-hidden="true" />
+                Prefer a home visit? Book home collection
+              </a>
             </div>
           </aside>
         </Container>

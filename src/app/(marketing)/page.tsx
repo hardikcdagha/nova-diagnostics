@@ -33,6 +33,12 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
+  openGraph: {
+    title: "Nova Diagnostics | Blood Tests and Health Checkups in Vashi, Navi Mumbai",
+    description: siteConfig.description,
+    url: siteConfig.url,
+    images: [{ url: "/images/nova-lab-hero.jpg", alt: "Nova Diagnostics, Vashi" }],
+  },
 };
 
 const homeFaqs = [

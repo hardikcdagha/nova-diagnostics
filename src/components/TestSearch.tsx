@@ -37,7 +37,7 @@ export function TestSearch({ tests, popular }: { tests: LabTest[]; popular?: str
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoComplete="off"
-          className="min-h-16 w-full rounded-lg border border-line-strong bg-surface pl-14 pr-5 text-base text-fg shadow-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle hover:border-ink-300 focus:border-focus focus:shadow-focus"
+          className="min-h-16 w-full rounded-lg border border-line-input bg-surface pl-14 pr-5 text-base text-fg shadow-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle hover:border-ink-300 focus:border-focus focus:shadow-focus"
           placeholder="Search CBC, thyroid, vitamin D, HbA1c…"
         />
       </div>

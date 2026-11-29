@@ -47,7 +47,7 @@ export function TestExplorer({ tests }: { tests: LabTest[] }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoComplete="off"
-            className="min-h-14 w-full rounded-lg border border-line-strong bg-surface pl-14 pr-12 text-base text-fg shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle hover:border-ink-300 focus:border-focus focus:shadow-focus [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-14 w-full rounded-lg border border-line-input bg-surface pl-14 pr-12 text-base text-fg shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle hover:border-ink-300 focus:border-focus focus:shadow-focus [&::-webkit-search-cancel-button]:hidden"
             placeholder="Search by test name, condition or sample type"
           />
           {query ? (

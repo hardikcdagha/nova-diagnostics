@@ -24,19 +24,19 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [
     ...staticRoutes.map((route) => ({
-      url: `${siteConfig.url}${route}`,
+      url: `${siteConfig.url}${route}/`,
       lastModified: new Date(),
     })),
     ...tests.map((test) => ({
-      url: `${siteConfig.url}/tests/${test.slug}`,
+      url: `${siteConfig.url}/tests/${test.slug}/`,
       lastModified: new Date(),
     })),
     ...packages.map((healthPackage) => ({
-      url: `${siteConfig.url}/packages/${healthPackage.slug}`,
+      url: `${siteConfig.url}/packages/${healthPackage.slug}/`,
       lastModified: new Date(),
     })),
     ...blogPosts.map((post) => ({
-      url: `${siteConfig.url}/blog/${post.slug}`,
+      url: `${siteConfig.url}/blog/${post.slug}/`,
       lastModified: new Date(post.date),
     })),
   ];

@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
-import { Eye, EyeOff, Lock, Mail } from "lucide-react";
-import { inputClass, labelClass, errorClass } from "@/components/forms/formStyles";
+import Image from "next/image";
+import { Eye, EyeOff } from "lucide-react";
+import { Alert, Button, Field, Input } from "@/components/ds";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -46,71 +47,67 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <div className="mb-4 inline-flex size-12 items-center justify-center rounded-xl bg-[#061A33] text-white">
-            <Lock className="size-6" />
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-950">Staff Login</h1>
-          <p className="mt-1 text-sm text-slate-500">Nova Diagnostics — Staff Portal</p>
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Image
+            src="/images/nova-logo-cropped.webp"
+            alt="Nova Diagnostics"
+            width={800}
+            height={353}
+            sizes="160px"
+            className="h-auto w-40 mix-blend-multiply"
+            priority
+            unoptimized
+          />
+          <h1 className="mt-6 text-xl font-semibold text-fg">Staff sign in</h1>
+          <p className="mt-1 text-sm text-fg-subtle">For Nova Diagnostics team members only.</p>
         </div>
 
-        <form onSubmit={handleLogin} className="card-premium space-y-4 p-6">
-          <div>
-            <label htmlFor="email" className={labelClass}>Email address</label>
-            <div className="relative mt-1.5">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                id="email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={`${inputClass} pl-9`}
-                placeholder="staff@novadiagnosticslab.com"
-                autoComplete="email"
-              />
-            </div>
-          </div>
+        <form onSubmit={handleLogin} className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm">
+          <Field id="email" label="Work email">
+            <Input
+              id="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@novadiagnosticslab.com"
+              autoComplete="email"
+            />
+          </Field>
 
-          <div>
-            <label htmlFor="password" className={labelClass}>Password</label>
-            <div className="relative mt-1.5">
-              <input
+          <Field id="password" label="Password">
+            <div className="relative">
+              <Input
                 id="password"
                 type={showPassword ? "text" : "password"}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className={`${inputClass} pr-10`}
-                placeholder="••••••••"
+                className="pr-11"
                 autoComplete="current-password"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-sm text-fg-subtle hover:text-fg"
               >
                 {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
               </button>
             </div>
-          </div>
+          </Field>
 
-          {error && <p className={errorClass}>{error}</p>}
+          {error ? <Alert tone="danger">{error}</Alert> : null}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-primary w-full disabled:opacity-60"
-          >
+          <Button type="submit" size="lg" block loading={loading}>
             {loading ? "Signing in…" : "Sign in"}
-          </button>
+          </Button>
         </form>
 
-        <p className="mt-6 text-center text-xs text-slate-400">
-          Contact the lab administrator for access.
+        <p className="mt-6 text-center text-sm text-fg-subtle">
+          Forgotten your password? Ask the lab administrator to reset it.
         </p>
       </div>
     </div>

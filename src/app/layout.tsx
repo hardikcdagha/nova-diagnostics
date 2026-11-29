@@ -14,7 +14,6 @@ const newsreader = Newsreader({
   subsets: ["latin"],
   display: "swap",
   style: ["normal", "italic"],
-  axes: ["opsz"],
 });
 
 export const metadata: Metadata = {
@@ -24,10 +23,9 @@ export const metadata: Metadata = {
     template: "%s | Nova Diagnostics",
   },
   description: siteConfig.description,
+  // No title/description here: pages without their own Open Graph tags fall
+  // back to their page title, instead of every page sharing as the homepage.
   openGraph: {
-    title: "Nova Diagnostics | Blood Tests and Health Checkups in Vashi, Navi Mumbai",
-    description: siteConfig.description,
-    url: siteConfig.url,
     siteName: siteConfig.businessName,
     locale: "en_IN",
     type: "website",

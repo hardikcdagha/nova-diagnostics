@@ -8,7 +8,6 @@ import { Button } from "@/components/ds";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { siteConfig } from "@/config/site";
 import { cn, getCallUrl, getWhatsappUrl } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 
 const navigation = [
   { label: "Tests", href: "/tests" },
@@ -29,13 +28,22 @@ export function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
-  // Patient session only changes the label of the reports link.
+  // Patient session only changes the label of the reports link. Read the
+  // patient portal's saved sign-in directly, so public pages don't need to
+  // download the Supabase client just for this.
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data: { session } }) => setIsLoggedIn(!!session));
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => setIsLoggedIn(!!session));
-    return () => subscription.unsubscribe();
+    const check = () => {
+      try {
+        const raw = window.localStorage.getItem("nova-patient-auth");
+        const saved = raw ? (JSON.parse(raw) as { refresh_token?: string } | null) : null;
+        setIsLoggedIn(Boolean(saved?.refresh_token));
+      } catch {
+        setIsLoggedIn(false);
+      }
+    };
+    void Promise.resolve().then(check);
+    window.addEventListener("storage", check);
+    return () => window.removeEventListener("storage", check);
   }, []);
 
   useEffect(() => {

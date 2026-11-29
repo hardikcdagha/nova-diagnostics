@@ -62,7 +62,7 @@ export function AdminComposeEmailButton({ disabled = false }: { disabled?: boole
       onClick={() => openComposer()}
       disabled={disabled}
       title="Compose email"
-      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0b2b45] transition hover:border-teal-300 hover:bg-teal-50/60 disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold text-fg shadow-xs transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
     >
       <Mail className="size-4" aria-hidden="true" />
       <span className="hidden md:inline">Compose email</span>

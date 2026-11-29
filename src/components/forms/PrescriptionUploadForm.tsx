@@ -5,7 +5,6 @@ import { Send } from "lucide-react";
 import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { siteConfig } from "@/config/site";
 import { cn, isValidIndianMobile } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 import { FileDrop } from "./FileDrop";
 import { FormSuccess } from "./FormSuccess";
 import { useFieldErrors } from "./useFieldErrors";
@@ -71,6 +70,7 @@ export function PrescriptionUploadForm() {
 
     setSubmitting(true);
     try {
+      const { supabase } = await import("@/lib/supabase/client");
       const ext = file.name.split(".").pop() ?? "bin";
       const mobile = form.mobile.replace(/\D/g, "").slice(-10);
       const fileName = `${Date.now()}_${mobile}.${ext}`;

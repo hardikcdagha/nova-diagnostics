@@ -5,7 +5,6 @@ import { CalendarCheck } from "lucide-react";
 import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
 import { siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
-import { supabase } from "@/lib/supabase/client";
 import { FileDrop } from "./FileDrop";
 import { FormSuccess } from "./FormSuccess";
 import { useFieldErrors } from "./useFieldErrors";
@@ -89,12 +88,12 @@ export function HomeCollectionForm() {
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter a valid email address, or leave it blank.";
     if (!form.area.trim()) found.area = "Enter your area so we can plan the visit.";
     if (form.preferredDate && minDate && form.preferredDate < minDate) found.preferredDate = "Choose today or a later date.";
-    if (errors.file) found.file = errors.file;
     if (!form.consent) found.consent = "Please tick this box so the lab can contact you.";
     if (!check(found, ["name", "mobile", "email", "area", "preferredDate", "file", "consent"])) return;
 
     setSubmitting(true);
     try {
+      const { supabase } = await import("@/lib/supabase/client");
       let prescriptionFilePath: string | null = null;
 
       if (file) {

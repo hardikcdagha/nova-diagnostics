@@ -20,3 +20,4 @@ export {
 export { Checkbox, Field, Input, Select, Textarea, describedBy, fieldIds } from "./Field";
 export { Table, TBody, TD, TH, THead, TR } from "./Table";
 export { Alert, FeedbackProvider, useFeedback, type ConfirmOptions } from "./Feedback";
+export { DetailList, Drawer, Segmented } from "./Drawer";

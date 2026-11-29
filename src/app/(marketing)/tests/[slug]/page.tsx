@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   return {
-    title: `${test.name} in Vashi`,
+    title: `${test.name}${/test$/i.test(test.name) ? "" : " Test"} in Vashi`,
     description: `Book ${test.name} at Nova Diagnostics in Vashi, Navi Mumbai. Check sample type, fasting requirement, report time and home collection availability.`,
     alternates: {
       canonical: `/tests/${test.slug}`,
@@ -154,6 +154,13 @@ export default async function TestDetailPage({ params }: PageProps) {
                   {siteConfig.displayPhone}
                 </Button>
               </div>
+              <a
+                href={`/home-sample-collection/?test=${encodeURIComponent(test.name)}#book`}
+                className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm font-medium text-fg-muted hover:text-accent"
+              >
+                <Home className="size-4 text-accent" aria-hidden="true" />
+                Prefer a home visit? Book home collection
+              </a>
             </div>
           </aside>
         </Container>

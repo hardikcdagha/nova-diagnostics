@@ -3,7 +3,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const control =
-  "w-full rounded-md border border-line-strong bg-surface px-3.5 text-[0.9375rem] text-fg shadow-xs outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-fg-subtle/80 hover:border-ink-300 focus:border-focus focus:shadow-focus disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-subtle aria-invalid:border-danger aria-invalid:focus:shadow-[0_0_0_3px_rgb(180_35_47/0.2)]";
+  "w-full rounded-md border border-line-input bg-surface px-3.5 text-[0.9375rem] text-fg shadow-xs outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-fg-subtle hover:border-ink-500 focus:border-focus focus:shadow-focus disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-subtle aria-invalid:border-danger aria-invalid:focus:shadow-[0_0_0_3px_rgb(180_35_47/0.2)]";
 
 /** Ids a Field gives its control, so label, hint and error stay connected. */
 export function fieldIds(id: string) {
@@ -99,7 +99,7 @@ export function Checkbox({
       <input
         id={id}
         type="checkbox"
-        className="mt-0.5 size-[1.125rem] shrink-0 cursor-pointer rounded-xs border-line-strong accent-[var(--color-accent)]"
+        className="mt-0.5 size-[1.125rem] shrink-0 cursor-pointer rounded-xs border-line-input accent-[var(--color-accent)]"
         {...rest}
       />
       <label htmlFor={id} className="cursor-pointer text-sm leading-6 text-fg">
