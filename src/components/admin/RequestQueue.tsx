@@ -311,7 +311,7 @@ export function RequestQueue<T extends QueueRow>({
     if (!ok) return;
     const { error } = await supabase.from(config.table).delete().eq("id", selected.id);
     if (error) {
-      toast({ tone: "danger", title: "Not deleted", description: "Please try again." });
+      toast({ tone: "danger", title: "Not deleted", description: /admin/i.test(error.message) ? "Only an admin can delete this." : "Please try again." });
       return;
     }
     setRows((prev) => prev.filter((r) => r.id !== selected.id));
@@ -498,6 +498,13 @@ export function RequestQueue<T extends QueueRow>({
       >
         {selected ? (
           <div className="flex flex-col gap-6">
+            {isAdmin ? (
+              <div className="-mb-2 flex justify-end">
+                <Button variant="secondary" size="sm" icon={<Trash2 />} onClick={() => void deleteRow()} className="border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
+                  Delete {config.singular}
+                </Button>
+              </div>
+            ) : null}
             <div className="grid grid-cols-3 gap-2 [&>*]:min-w-0 [&>*]:px-2">
               <Button href={`tel:${selected.mobile}`} variant="secondary" size="sm" icon={<Phone />}>
                 Call

@@ -115,6 +115,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Admin",
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
+      { href: "/admin/lab/master?tab=doctors", label: "Referring doctors", icon: Stethoscope },
       { href: "/admin/activity", label: "Activity", icon: Activity },
     ],
   },

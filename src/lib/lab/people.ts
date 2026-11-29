@@ -35,6 +35,15 @@ export function properName(name: string) {
     .join(" ");
 }
 
+/** Whole years from a YYYY-MM-DD birthdate to today (India time). */
+export function yearsFromDob(dob: string) {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const [by, bm, bd] = dob.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  if (!by || !bm || !bd || dob > today) return null;
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
+}
+
 export const mobile10 = (m: string | null | undefined) => {
   const d = (m ?? "").replace(/\D/g, "");
   return d.length >= 10 ? d.slice(-10) : null;
@@ -65,17 +74,21 @@ export type UploadedReport = {
   patient_name: string;
   patient_mobile: string | null;
   patient_email: string | null;
-  /** Present once the report-gender migration is applied. */
+  /** Present once the report-details migrations are applied. */
   patient_sex?: string | null;
+  patient_dob?: string | null;
+  patient_address?: string | null;
+  patient_age?: number | null;
   test_name: string | null;
   report_date: string | null;
   status: string;
+  file_path?: string | null;
   created_at: string;
 };
-export type PatientRecord = { id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; created_at: string };
+export type PatientRecord = { id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; date_of_birth: string | null; created_at: string };
 
-export const REPORT_COLUMNS = "id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, created_at";
-export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, created_at";
+export const REPORT_COLUMNS = "id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, file_path, created_at";
+export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, date_of_birth, created_at";
 
 /** Search filters for uploaded reports and patient records; null when the term is a lab number. */
 export function filtersFor(term: string) {
@@ -100,9 +113,10 @@ export async function loadOtherSources(term: string, limits = { reports: 300, re
   };
   let pq = db.from("patients").select(RECORD_COLUMNS).order("created_at", { ascending: false }).limit(limits.records);
   if (f.records) pq = pq.or(f.records);
-  // Report gender exists once its migration is applied; fall back without it.
-  const [first, p] = await Promise.all([reportsQuery(`${REPORT_COLUMNS}, patient_sex`), pq]);
+  // Gender, birthdate and address on reports exist once their migrations are applied; fall back without them.
+  const [first, p] = await Promise.all([reportsQuery(`${REPORT_COLUMNS}, patient_sex, patient_dob, patient_address, patient_age`), pq]);
   let r = first;
+  if (r.error) r = await reportsQuery(`${REPORT_COLUMNS}, patient_sex`);
   if (r.error) r = await reportsQuery(REPORT_COLUMNS);
   return { reports: (r.data ?? []) as unknown as UploadedReport[], records: (p.data ?? []) as PatientRecord[] };
 }

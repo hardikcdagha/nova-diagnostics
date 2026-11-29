@@ -8,14 +8,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
+import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Segmented, Skeleton, useFeedback } from "@/components/ds";
 import { explain } from "@/lib/lab/api";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
-import { whatsappLink } from "@/lib/staff";
+import { todayIST, whatsappLink } from "@/lib/staff";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
-import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
 
 type Visit = {
   id: string;
@@ -31,6 +32,7 @@ type Visit = {
   mobile: string | null;
   email: string | null;
   address: string | null;
+  date_of_birth?: string | null;
   doctor_name: string | null;
   status: string;
   lab_visit_tests: Array<{ test_name: string; status: string }>;
@@ -46,6 +48,7 @@ type Person = {
   age: string;
   sex: string;
   address: string | null;
+  dob: string | null;
   doctor: string | null;
   visits: Visit[];
   reports: UploadedReport[];
@@ -71,6 +74,8 @@ const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN"
 
 export default function PatientsPage() {
   const router = useRouter();
+  const { isAdmin } = useStaff();
+  const { toast, confirm } = useFeedback();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [visits, setVisits] = useState<Visit[] | null>(null);
@@ -110,7 +115,7 @@ export default function PatientsPage() {
     void (async () => {
       let req = db
         .from("lab_visits")
-        .select("id, lab_no, visit_date, created_at, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)")
+        .select("id, lab_no, visit_date, created_at, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, date_of_birth, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)")
         .order("created_at", { ascending: false })
         .limit(query ? 300 : 60);
       const s = query.replace(/[,()"\\%*:]/g, " ").trim();
@@ -149,11 +154,12 @@ export default function PatientsPage() {
 
   const people = useMemo(() => {
     const m = new Map<string, Person>();
-    const blank = (key: string, name: string, mobile: string | null): Person => ({ key, name, mobile, email: null, age: "", sex: "", address: null, doctor: null, visits: [], reports: [], record: null, last: "" });
+    const blank = (key: string, name: string, mobile: string | null): Person => ({ key, name, mobile, email: null, age: "", sex: "", address: null, dob: null, doctor: null, visits: [], reports: [], record: null, last: "" });
     for (const v of visits ?? []) {
       const k = personKey(v.patient_name, v.mobile);
       const p = m.get(k) ?? blank(k, v.patient_name, v.mobile);
       if (!p.visits.length) Object.assign(p, { email: v.email, age: formatAge(v.age_years, v.age_months, v.age_days), sex: v.sex, address: v.address, doctor: v.doctor_name, last: v.visit_date });
+      p.dob ??= v.date_of_birth ?? null;
       p.visits.push(v);
       m.set(k, p);
     }
@@ -164,6 +170,8 @@ export default function PatientsPage() {
       const date = r.report_date ?? r.created_at.slice(0, 10);
       if (date > p.last) p.last = date;
       p.email ??= r.patient_email;
+      p.dob ??= r.patient_dob ?? null;
+      p.address ??= r.patient_address ?? null;
       // A report can be filed under a relative's record (shared family mobile); only use the record if it is this person's.
       const linked = r.patient_id ? recById.get(r.patient_id) : undefined;
       if (!p.record && linked && personKey(linked.full_name, linked.mobile) === k) p.record = linked;
@@ -175,6 +183,7 @@ export default function PatientsPage() {
       const p = m.get(k) ?? blank(k, rec.full_name, rec.mobile);
       p.record ??= rec;
       p.email ??= rec.email;
+      p.dob ??= rec.date_of_birth;
       if (!p.last) p.last = rec.created_at.slice(0, 10);
       m.set(k, p);
     }
@@ -189,8 +198,12 @@ export default function PatientsPage() {
       p.reports.sort((a, b) => (b.report_date ?? b.created_at).localeCompare(a.report_date ?? a.created_at));
       // Gender: Nova Lab order first, then the person's own record, then their reports.
       if (!p.visits.length && !p.sex) p.sex = p.record?.gender ?? p.reports.find((r) => r.patient_sex)?.patient_sex ?? "";
+      if (!p.visits.length && !p.age) {
+        const a = p.record?.age ?? p.reports.find((r) => r.patient_age != null)?.patient_age ?? null;
+        if (a != null) p.age = `${a} Y`;
+      }
       if (!p.visits.length && p.record) {
-        p.age = p.record.age != null ? `${p.record.age} Y` : "";
+        if (p.record.age != null) p.age = `${p.record.age} Y`;
         p.sex = p.record.gender ?? p.reports.find((r) => r.patient_sex)?.patient_sex ?? "";
       }
     }
@@ -198,6 +211,46 @@ export default function PatientsPage() {
   }, [visits, reports, records]);
 
   const person = people.find((p) => p.key === selected) ?? (people.length === 1 ? people[0] : null);
+  // Admins only. Nova Lab orders hold bills and payments, so a patient with orders can't be deleted.
+  const deletePerson = async (p: Person) => {
+    if (p.visits.length) {
+      toast({ tone: "warning", title: "This patient has Nova Lab orders", description: `${p.visits.length} order${p.visits.length === 1 ? "" : "s"} with bills can't be deleted. Cancel an order from its page instead.` });
+      return;
+    }
+    const ok = await confirm({
+      title: `Delete ${p.name}?`,
+      description: `${p.reports.length ? `Permanently deletes ${p.reports.length} report${p.reports.length === 1 ? "" : "s"} (the PDF${p.reports.length === 1 ? "" : "s"} and patient links stop working)` : "Permanently deletes this patient"}${p.record ? " and their patient record" : ""}. This can't be undone.`,
+      confirmLabel: "Delete permanently",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      if (p.reports.length) {
+        const del = await db.from("reports").delete().in("id", p.reports.map((r) => r.id));
+        if (del.error) throw new Error(/admin/i.test(del.error.message) ? "Only an admin can delete patients." : explain(del.error, "Couldn't delete the reports."));
+        const files = p.reports.map((r) => r.file_path).filter((f): f is string => Boolean(f));
+        if (files.length) await db.storage.from("reports").remove(files);
+      }
+      if (p.record) {
+        // Keep the record if anything else (another person's report, an order) still points at it.
+        const [others, orders] = await Promise.all([
+          db.from("reports").select("id", { count: "exact", head: true }).eq("patient_id", p.record.id),
+          db.from("lab_visits").select("id", { count: "exact", head: true }).eq("patient_id", p.record.id),
+        ]);
+        if (!others.count && !orders.count) {
+          const rec = await db.from("patients").delete().eq("id", p.record.id);
+          if (rec.error) throw new Error(/admin/i.test(rec.error.message) ? "Only an admin can delete patients." : explain(rec.error, "Couldn't delete the patient record."));
+        }
+      }
+      toast({ tone: "success", title: `${p.name} deleted` });
+      setSelected(null);
+      setReload((n) => n + 1);
+    } catch (e) {
+      toast({ tone: "danger", title: "Not deleted", description: e instanceof Error ? e.message : undefined });
+      setReload((n) => n + 1);
+    }
+  };
+
   const orderHref = (p: Person) =>
     p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
   const balanceOf = (v: Visit) => {
@@ -282,6 +335,7 @@ export default function PatientsPage() {
                   <div className="min-w-0">
                     <h2 className="text-xl font-semibold text-fg">{person.name}</h2>
                     <p className="mt-1 text-sm text-fg-muted">{[person.age, person.sex, person.mobile, person.email].filter(Boolean).join(" · ") || "No details yet"}</p>
+                    {person.dob ? <p className="text-sm text-fg-subtle">Born {day(person.dob)}</p> : null}
                     {person.address ? <p className="text-sm text-fg-subtle">{person.address}</p> : null}
                     {person.doctor ? <p className="text-sm text-fg-subtle">Usually referred by {person.doctor}</p> : null}
                   </div>
@@ -292,6 +346,11 @@ export default function PatientsPage() {
                     <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
                       Edit details
                     </Button>
+                    {isAdmin ? (
+                      <Button size="sm" variant="secondary" icon={<Trash2 />} onClick={() => void deletePerson(person)} className="border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
+                        Delete
+                      </Button>
+                    ) : null}
                     {mobile10(person.mobile) ? (
                       <>
                         <Button href={`tel:+91${mobile10(person.mobile)}`} size="sm" variant="secondary" icon={<Phone />} aria-label={`Call ${person.name}`} />
@@ -397,6 +456,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
     mobile: mobile10(person.mobile) ?? "",
     email: person.email ?? "",
     address: person.address ?? "",
+    dob: person.dob ?? "",
   });
   const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -415,6 +475,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
     if (f.name.trim().length < 2) e.name = "Enter the patient's name.";
     if (latest && !f.years.trim() && latest.age_months == null && latest.age_days == null) e.years = "Enter the age in years.";
     else if (Number(f.years) > 130) e.years = "Check the age.";
+    if (f.dob && yearsFromDob(f.dob) == null) e.dob = "Check the date of birth, or leave it blank.";
     if (f.mobile.trim() && !isValidIndianMobile(f.mobile)) e.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Check the email.";
     setErr(e);
@@ -423,9 +484,11 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
     try {
       const mobile = f.mobile.trim() ? normalizeIndianMobile(f.mobile) : null;
       const common = { patient_name: properName(f.name), sex: f.sex, mobile, email: f.email.trim().toLowerCase() || null, address: f.address.trim() || null };
+      const dob = f.dob || null;
+      const unsaved: string[] = [];
       const ids = person.visits.map((v) => v.id);
       if (ids.length) {
-        const res = await db.from("lab_visits").update({ ...common, sex: f.sex || latest!.sex }).in("id", ids);
+        const res = await db.from("lab_visits").update({ ...common, sex: f.sex || latest!.sex, date_of_birth: dob }).in("id", ids);
         if (res.error) throw new Error(explain(res.error, "Couldn't save the details."));
       }
       // Uploaded reports carry the name, mobile and email they were given under.
@@ -435,8 +498,26 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
           .update({ patient_name: common.patient_name, patient_email: common.email, ...(mobile ? { patient_mobile: mobile } : {}) })
           .in("id", person.reports.map((r) => r.id));
         if (rep.error) throw new Error(explain(rep.error, "Couldn't update the uploaded reports."));
-        // Gender lives on each report too (a report may be filed under a relative's record).
-        if (f.sex) await db.from("reports").update({ patient_sex: f.sex }).in("id", person.reports.map((r) => r.id));
+        // Gender, birthdate and address live on each report too (a report may be filed under a
+        // relative's record). These fields exist once their migrations are applied.
+        const repIds = person.reports.map((r) => r.id);
+        const details = await db
+          .from("reports")
+          .update({ patient_sex: f.sex || null, patient_dob: dob, patient_address: common.address, patient_age: f.years.trim() ? Number(f.years) : null })
+          .in("id", repIds);
+        if (details.error) {
+          const sexOnly = f.sex ? await db.from("reports").update({ patient_sex: f.sex }).in("id", repIds) : null;
+          // Say exactly what couldn't be kept, instead of claiming everything saved.
+          const ownRecord = person.record?.id ?? latest?.patient_id ?? null;
+          if (!ids.length) {
+            if (common.address) unsaved.push("address");
+            if (!ownRecord) {
+              if (f.years.trim()) unsaved.push("age");
+              if (dob) unsaved.push("date of birth");
+              if (f.sex && (!sexOnly || sexOnly.error)) unsaved.push("sex");
+            }
+          }
+        }
       }
       const ageChanged = f.years.trim() !== startYears;
       if (ageChanged && ids.length) {
@@ -449,11 +530,19 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
         // Keep the patient record (online account register) in step.
         await db
           .from("patients")
-          .update({ full_name: common.patient_name, mobile: mobile ?? undefined, normalized_mobile: mobile ?? undefined, email: common.email, gender: f.sex || null, age: f.years.trim() ? Number(f.years) : null })
+          .update({ full_name: common.patient_name, mobile: mobile ?? undefined, normalized_mobile: mobile ?? undefined, email: common.email, gender: f.sex || null, age: f.years.trim() ? Number(f.years) : null, date_of_birth: dob })
           .eq("id", recordId);
       }
       const where = [ids.length ? `${ids.length} order${ids.length === 1 ? "" : "s"}` : "", person.reports.length ? `${person.reports.length} uploaded report${person.reports.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
-      toast({ tone: "success", title: "Patient details saved", description: where ? `Updated on ${where}.` : undefined });
+      if (unsaved.length) {
+        toast({
+          tone: "warning",
+          title: `Saved, except ${unsaved.join(", ")}`,
+          description: "This patient's reports are filed under another person's record, and the database update that stores these on reports isn't applied yet.",
+        });
+      } else {
+        toast({ tone: "success", title: "Patient details saved", description: where ? `Updated on ${where}.` : undefined });
+      }
       onSaved(common.patient_name, personKey(common.patient_name, mobile));
     } catch (x) {
       toast({ tone: "danger", title: "Couldn't save", description: x instanceof Error ? x.message : undefined });
@@ -483,6 +572,20 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
         <Field id="ep-name" label="Full name" required error={err.name}>
           <Input id="ep-name" value={f.name} onChange={(e) => set("name", e.target.value)} aria-invalid={err.name ? true : undefined} />
         </Field>
+          <Field id="ep-dob" label="Date of birth" optional hint="Fills in the age." error={err.dob}>
+            <Input
+              id="ep-dob"
+              type="date"
+              min="1900-01-01"
+              max={todayIST()}
+              value={f.dob}
+              onChange={(e) => {
+                const dob = e.target.value;
+                const y = dob ? yearsFromDob(dob) : null;
+                setF((x) => ({ ...x, dob, ...(y != null ? { years: String(y) } : {}) }));
+              }}
+            />
+          </Field>
           <Field id="ep-age" label="Age (years)" required error={err.years}>
             <Input id="ep-age" inputMode="numeric" value={f.years} onChange={(e) => set("years", e.target.value.replace(/\D/g, "").slice(0, 3))} aria-invalid={err.years ? true : undefined} />
           </Field>
@@ -509,11 +612,9 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
         <Field id="ep-email" label="Email" optional error={err.email}>
           <Input id="ep-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} aria-invalid={err.email ? true : undefined} />
         </Field>
-        {person.visits.length ? (
-          <Field id="ep-address" label="Address" optional>
-            <Input id="ep-address" value={f.address} onChange={(e) => set("address", e.target.value)} />
-          </Field>
-        ) : null}
+        <Field id="ep-address" label="Address" optional>
+          <Input id="ep-address" value={f.address} onChange={(e) => set("address", e.target.value)} />
+        </Field>
         </div>
         <Alert tone="info">
           {person.visits.length
