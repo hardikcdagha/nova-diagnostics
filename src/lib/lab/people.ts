@@ -1,0 +1,177 @@
+/**
+ * One patient list from three places: Nova Lab orders, reports uploaded
+ * before Nova Lab (Released reports) and patient records (online bookings,
+ * sign-ins, uploads). The same person is matched on mobile and name, so
+ * "Mr. Shyamlal Varma" and "MR. SHYAMLAL VARMA" with one mobile are one patient.
+ */
+
+import { formatAge } from "./logic";
+import { staffSupabase as db } from "@/lib/supabase/staffClient";
+
+/** Name for matching: no titles, case, punctuation or extra spaces. */
+export function normName(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/\b(mr|mrs|ms|miss|dr|baby|master|smt|shri|kum|km)\b\.?/g, " ")
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export const mobile10 = (m: string | null | undefined) => {
+  const d = (m ?? "").replace(/\D/g, "");
+  return d.length >= 10 ? d.slice(-10) : null;
+};
+
+export const personKey = (name: string, mobile: string | null | undefined) => `${mobile10(mobile) ?? "-"}|${normName(name)}`;
+
+/**
+ * An entry without a usable mobile (missing or mistyped) joins the patient
+ * with the same name, but only when exactly one such patient has a mobile,
+ * so two different people who share a name are never merged.
+ */
+export function foldNoMobile<T>(m: Map<string, T>, merge: (into: T, from: T) => void) {
+  for (const key of [...m.keys()]) {
+    if (!key.startsWith("-|")) continue;
+    const name = key.slice(2);
+    const same = [...m.keys()].filter((k) => k !== key && !k.startsWith("-|") && k.slice(k.indexOf("|") + 1) === name);
+    if (same.length !== 1) continue;
+    merge(m.get(same[0])!, m.get(key)!);
+    m.delete(key);
+  }
+}
+
+export type UploadedReport = {
+  id: string;
+  report_number: string;
+  patient_id: string | null;
+  patient_name: string;
+  patient_mobile: string | null;
+  patient_email: string | null;
+  test_name: string | null;
+  report_date: string | null;
+  status: string;
+  created_at: string;
+};
+export type PatientRecord = { id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; created_at: string };
+
+export const REPORT_COLUMNS = "id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, created_at";
+export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, created_at";
+
+/** Search filters for uploaded reports and patient records; null when the term is a lab number. */
+export function filtersFor(term: string) {
+  const s = term.replace(/[,()"\\%*:]/g, " ").trim();
+  const digits = s.replace(/\D/g, "");
+  if (/^\d{6}-?\d*$/.test(s)) return null;
+  const byMobile = digits.length >= 4 && digits.length >= s.replace(/\s/g, "").length - 2;
+  return {
+    reports: byMobile ? `patient_mobile.ilike.%${digits}%` : `patient_name.ilike.%${s}%,report_number.ilike.%${s}%`,
+    records: byMobile ? `mobile.ilike.%${digits}%` : `full_name.ilike.%${s}%`,
+  };
+}
+
+/** Uploaded reports and patient records matching a search (or the most recent ones). */
+export async function loadOtherSources(term: string, limits = { reports: 300, records: 100 }) {
+  const f = term.trim() ? filtersFor(term) : { reports: null, records: null };
+  if (f === null) return { reports: [] as UploadedReport[], records: [] as PatientRecord[] };
+  let rq = db.from("reports").select(REPORT_COLUMNS).order("created_at", { ascending: false }).limit(limits.reports);
+  let pq = db.from("patients").select(RECORD_COLUMNS).order("created_at", { ascending: false }).limit(limits.records);
+  if (f.reports) rq = rq.or(f.reports);
+  if (f.records) pq = pq.or(f.records);
+  const [r, p] = await Promise.all([rq, pq]);
+  return { reports: (r.data ?? []) as UploadedReport[], records: (p.data ?? []) as PatientRecord[] };
+}
+
+type VisitLike = {
+  id: string;
+  patient_name: string;
+  mobile: string | null;
+  visit_date: string;
+  age_years: number | null;
+  age_months: number | null;
+  age_days: number | null;
+  sex: string;
+};
+
+export type QuickPerson = {
+  key: string;
+  name: string;
+  detail: string;
+  mobile: string | null;
+  last: string;
+  visits: number;
+  reports: number;
+  /** Where "new order" for this person starts. */
+  orderHref: string;
+};
+
+/** Lightweight merged list for the top search and the New order popup. */
+export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], records: PatientRecord[]): QuickPerson[] {
+  const m = new Map<string, QuickPerson & { hasVisit: boolean }>();
+  for (const v of visits) {
+    const key = personKey(v.patient_name, v.mobile);
+    const p = m.get(key);
+    if (p) {
+      p.visits += 1;
+      continue;
+    }
+    m.set(key, {
+      key,
+      name: v.patient_name,
+      detail: [formatAge(v.age_years, v.age_months, v.age_days), v.sex, v.mobile].filter(Boolean).join(" · "),
+      mobile: v.mobile,
+      last: v.visit_date,
+      visits: 1,
+      reports: 0,
+      orderHref: `/admin/lab/register/?from=${v.id}`,
+      hasVisit: true,
+    });
+  }
+  const recById = new Map(records.map((r) => [r.id, r]));
+  for (const r of reports) {
+    const key = personKey(r.patient_name, r.patient_mobile);
+    const p = m.get(key);
+    const date = r.report_date ?? r.created_at.slice(0, 10);
+    if (p) {
+      p.reports += 1;
+      if (date > p.last) p.last = date;
+      continue;
+    }
+    const rec = r.patient_id ? recById.get(r.patient_id) : undefined;
+    m.set(key, {
+      key,
+      name: r.patient_name,
+      detail: [rec?.age != null ? `${rec.age} Y` : "", rec?.gender ?? "", r.patient_mobile].filter(Boolean).join(" · "),
+      mobile: r.patient_mobile,
+      last: date,
+      visits: 0,
+      reports: 1,
+      orderHref: rec ? `/admin/lab/register/?patient=${rec.id}` : `/admin/lab/register/?${new URLSearchParams({ name: r.patient_name, ...(mobile10(r.patient_mobile) ? { mobile: mobile10(r.patient_mobile)! } : {}) })}`,
+      hasVisit: false,
+    });
+  }
+  for (const rec of records) {
+    const key = personKey(rec.full_name, rec.mobile);
+    if (m.has(key)) continue;
+    m.set(key, {
+      key,
+      name: rec.full_name,
+      detail: [rec.age != null ? `${rec.age} Y` : "", rec.gender ?? "", rec.mobile].filter(Boolean).join(" · ") || "Patient record",
+      mobile: rec.mobile,
+      last: rec.created_at.slice(0, 10),
+      visits: 0,
+      reports: 0,
+      orderHref: `/admin/lab/register/?patient=${rec.id}`,
+      hasVisit: false,
+    });
+  }
+  foldNoMobile(m, (into, from) => {
+    into.visits += from.visits;
+    into.reports += from.reports;
+    if (from.last > into.last) into.last = from.last;
+  });
+  return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
+}
+
+export const countText = (visits: number, reports: number) =>
+  [visits ? `${visits} visit${visits === 1 ? "" : "s"}` : "", reports ? `${reports} report${reports === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "No reports yet";

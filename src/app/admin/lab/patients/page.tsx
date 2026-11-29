@@ -8,13 +8,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, MessageCircle, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
+import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Segmented, Skeleton, useFeedback } from "@/components/ds";
 import { explain } from "@/lib/lab/api";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { whatsappLink } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
 
 type Visit = {
   id: string;
@@ -36,7 +37,21 @@ type Visit = {
   lab_results: Array<{ status: string }>;
   lab_invoices: Array<{ id: string; total_inr: number }> | { id: string; total_inr: number } | null;
 };
-type Person = { key: string; name: string; mobile: string | null; visits: Visit[] };
+/** One patient, from Nova Lab orders, uploaded reports and patient records. */
+type Person = {
+  key: string;
+  name: string;
+  mobile: string | null;
+  email: string | null;
+  age: string;
+  sex: string;
+  address: string | null;
+  doctor: string | null;
+  visits: Visit[];
+  reports: UploadedReport[];
+  record: PatientRecord | null;
+  last: string;
+};
 
 const STAGE = {
   pending: { label: "Results pending", tone: "warning" as const },
@@ -52,7 +67,6 @@ function stage(v: Visit): keyof typeof STAGE {
   if (v.lab_results.some((r) => r.status !== "verified")) return "verify";
   return "publish";
 }
-const personKey = (v: Visit) => v.patient_id ?? `${v.mobile ?? "-"}|${v.patient_name.trim().toLowerCase()}`;
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export default function PatientsPage() {
@@ -60,6 +74,8 @@ export default function PatientsPage() {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [reports, setReports] = useState<UploadedReport[]>([]);
+  const [records, setRecords] = useState<PatientRecord[]>([]);
   const [balances, setBalances] = useState<Record<string, number>>({});
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -99,7 +115,8 @@ export default function PatientsPage() {
         .limit(query ? 300 : 60);
       const s = query.replace(/[,()"\\%*:]/g, " ").trim();
       if (s) req = req.or(`patient_name.ilike.%${s}%,mobile.ilike.%${s.replace(/\D/g, "") || s}%,lab_no.ilike.%${s}%`);
-      const res = await req;
+      // Reports uploaded before Nova Lab and patient records come in alongside the orders.
+      const [res, other] = await Promise.all([req, loadOtherSources(s, s ? { reports: 300, records: 100 } : { reports: 120, records: 60 })]);
       if (stale) return;
       if (res.error) {
         setError(explain(res.error, "Couldn't search patients."));
@@ -116,6 +133,8 @@ export default function PatientsPage() {
         }
       }
       setVisits(rows);
+      setReports(other.reports);
+      setRecords(other.records);
       setError("");
       const ids = rows.flatMap((r) => (Array.isArray(r.lab_invoices) ? r.lab_invoices : r.lab_invoices ? [r.lab_invoices] : [])).map((i) => i.id);
       if (ids.length) {
@@ -130,17 +149,53 @@ export default function PatientsPage() {
 
   const people = useMemo(() => {
     const m = new Map<string, Person>();
+    const blank = (key: string, name: string, mobile: string | null): Person => ({ key, name, mobile, email: null, age: "", sex: "", address: null, doctor: null, visits: [], reports: [], record: null, last: "" });
     for (const v of visits ?? []) {
-      const k = personKey(v);
-      const p = m.get(k) ?? { key: k, name: v.patient_name, mobile: v.mobile, visits: [] };
+      const k = personKey(v.patient_name, v.mobile);
+      const p = m.get(k) ?? blank(k, v.patient_name, v.mobile);
+      if (!p.visits.length) Object.assign(p, { email: v.email, age: formatAge(v.age_years, v.age_months, v.age_days), sex: v.sex, address: v.address, doctor: v.doctor_name, last: v.visit_date });
       p.visits.push(v);
       m.set(k, p);
     }
-    return [...m.values()];
-  }, [visits]);
+    const recById = new Map(records.map((r) => [r.id, r]));
+    for (const r of reports) {
+      const k = personKey(r.patient_name, r.patient_mobile);
+      const p = m.get(k) ?? blank(k, r.patient_name, r.patient_mobile);
+      const date = r.report_date ?? r.created_at.slice(0, 10);
+      if (date > p.last) p.last = date;
+      p.email ??= r.patient_email;
+      if (!p.record && r.patient_id && recById.get(r.patient_id)) p.record = recById.get(r.patient_id)!;
+      p.reports.push(r);
+      m.set(k, p);
+    }
+    for (const rec of records) {
+      const k = personKey(rec.full_name, rec.mobile);
+      const p = m.get(k) ?? blank(k, rec.full_name, rec.mobile);
+      p.record ??= rec;
+      p.email ??= rec.email;
+      if (!p.last) p.last = rec.created_at.slice(0, 10);
+      m.set(k, p);
+    }
+    foldNoMobile(m, (into, from) => {
+      into.visits.push(...from.visits);
+      into.reports.push(...from.reports);
+      into.record ??= from.record;
+      into.email ??= from.email;
+      if (from.last > into.last) into.last = from.last;
+    });
+    for (const p of m.values()) {
+      p.reports.sort((a, b) => (b.report_date ?? b.created_at).localeCompare(a.report_date ?? a.created_at));
+      if (!p.visits.length && p.record) {
+        p.age = p.record.age != null ? `${p.record.age} Y` : "";
+        p.sex = p.record.gender ?? "";
+      }
+    }
+    return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
+  }, [visits, reports, records]);
 
   const person = people.find((p) => p.key === selected) ?? (people.length === 1 ? people[0] : null);
-  const latest = person?.visits[0];
+  const orderHref = (p: Person) =>
+    p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
   const balanceOf = (v: Visit) => {
     const inv = Array.isArray(v.lab_invoices) ? v.lab_invoices[0] : v.lab_invoices;
     return inv ? (balances[inv.id] ?? 0) : 0;
@@ -199,18 +254,15 @@ export default function PatientsPage() {
             <p className="border-b border-line px-4 py-2.5 text-xs font-medium text-fg-subtle">{query ? `${people.length} match${people.length === 1 ? "" : "es"}` : "Recent patients"}</p>
             <ul className="max-h-[32rem] divide-y divide-line overflow-auto">
               {people.map((p) => {
-                const v = p.visits[0];
                 const active = person?.key === p.key;
                 return (
                   <li key={p.key}>
                     <button type="button" onClick={() => setSelected(p.key)} className={`flex w-full flex-col items-start px-4 py-3 text-left transition-colors ${active ? "bg-teal-50" : "hover:bg-surface-muted"}`}>
                       <span className="font-medium text-fg">{p.name}</span>
+                      <span className="text-xs text-fg-subtle">{[p.age, p.sex, p.mobile].filter(Boolean).join(" · ") || "No details yet"}</span>
                       <span className="text-xs text-fg-subtle">
-                        {formatAge(v.age_years, v.age_months, v.age_days)} · {v.sex}
-                        {p.mobile ? ` · ${p.mobile}` : ""}
-                      </span>
-                      <span className="text-xs text-fg-subtle">
-                        {p.visits.length} visit{p.visits.length === 1 ? "" : "s"} · last {day(v.visit_date)}
+                        {countText(p.visits.length, p.reports.length)}
+                        {p.last ? ` · last ${day(p.last)}` : ""}
                       </span>
                     </button>
                   </li>
@@ -219,31 +271,27 @@ export default function PatientsPage() {
             </ul>
           </Card>
 
-          {person && latest ? (
+          {person ? (
             <div className="flex min-w-0 flex-col gap-4">
               <Card>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <h2 className="text-xl font-semibold text-fg">{person.name}</h2>
-                    <p className="mt-1 text-sm text-fg-muted">
-                      {formatAge(latest.age_years, latest.age_months, latest.age_days)} · {latest.sex}
-                      {latest.mobile ? ` · ${latest.mobile}` : ""}
-                      {latest.email ? ` · ${latest.email}` : ""}
-                    </p>
-                    {latest.address ? <p className="text-sm text-fg-subtle">{latest.address}</p> : null}
-                    {latest.doctor_name ? <p className="text-sm text-fg-subtle">Usually referred by {latest.doctor_name}</p> : null}
+                    <p className="mt-1 text-sm text-fg-muted">{[person.age, person.sex, person.mobile, person.email].filter(Boolean).join(" · ") || "No details yet"}</p>
+                    {person.address ? <p className="text-sm text-fg-subtle">{person.address}</p> : null}
+                    {person.doctor ? <p className="text-sm text-fg-subtle">Usually referred by {person.doctor}</p> : null}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button href={`/admin/lab/register/?from=${latest.id}`} size="sm" icon={<Plus />}>
+                    <Button href={orderHref(person)} size="sm" icon={<Plus />}>
                       New report
                     </Button>
                     <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
                       Edit details
                     </Button>
-                    {latest.mobile ? (
+                    {mobile10(person.mobile) ? (
                       <>
-                        <Button href={`tel:+91${latest.mobile}`} size="sm" variant="secondary" icon={<Phone />} aria-label={`Call ${person.name}`} />
-                        <Button href={whatsappLink(latest.mobile) ?? undefined} size="sm" variant="secondary" icon={<MessageCircle />} aria-label={`WhatsApp ${person.name}`} />
+                        <Button href={`tel:+91${mobile10(person.mobile)}`} size="sm" variant="secondary" icon={<Phone />} aria-label={`Call ${person.name}`} />
+                        <Button href={whatsappLink(mobile10(person.mobile)!) ?? undefined} size="sm" variant="secondary" icon={<MessageCircle />} aria-label={`WhatsApp ${person.name}`} />
                       </>
                     ) : null}
                   </div>
@@ -292,6 +340,29 @@ export default function PatientsPage() {
                       </li>
                     );
                   })}
+                  {person.reports.map((r) => (
+                    <li key={r.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-semibold text-fg">{r.report_number}</span>
+                          <Badge tone={r.status === "revoked" ? "neutral" : "success"} dot>
+                            {r.status === "revoked" ? "Link revoked" : "Report given"}
+                          </Badge>
+                        </p>
+                        <p className="mt-0.5 text-sm text-fg-muted">
+                          {r.report_date ? day(r.report_date) : day(r.created_at.slice(0, 10))} · {r.test_name || "Report"}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/admin/reports/?id=${r.id}`}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 self-start rounded-md border border-line-strong px-3.5 text-sm font-semibold text-fg hover:bg-surface-muted sm:self-center"
+                      >
+                        <FileText className="size-4" aria-hidden="true" />
+                        Open report
+                      </Link>
+                    </li>
+                  ))}
+                  {!person.visits.length && !person.reports.length ? <li className="px-5 py-4 text-sm text-fg-subtle">No reports yet. Start one with New report.</li> : null}
                 </ul>
               </Card>
             </div>
@@ -313,14 +384,15 @@ export default function PatientsPage() {
  */
 function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClose: () => void; onSaved: (name: string, key: string) => void }) {
   const { toast } = useFeedback();
-  const latest = person.visits[0];
+  const latest = person.visits[0] as Visit | undefined;
+  const startYears = latest ? (latest.age_years?.toString() ?? "") : (person.record?.age?.toString() ?? "");
   const [f, setF] = useState({
-    name: latest.patient_name,
-    years: latest.age_years?.toString() ?? "",
-    sex: latest.sex,
-    mobile: latest.mobile ?? "",
-    email: latest.email ?? "",
-    address: latest.address ?? "",
+    name: latest?.patient_name ?? person.name,
+    years: startYears,
+    sex: person.sex || "",
+    mobile: mobile10(person.mobile) ?? "",
+    email: person.email ?? "",
+    address: person.address ?? "",
   });
   const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -337,7 +409,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
   const save = async () => {
     const e: Record<string, string> = {};
     if (f.name.trim().length < 2) e.name = "Enter the patient's name.";
-    if (!f.years.trim() && latest.age_months == null && latest.age_days == null) e.years = "Enter the age in years.";
+    if (latest && !f.years.trim() && latest.age_months == null && latest.age_days == null) e.years = "Enter the age in years.";
     else if (Number(f.years) > 130) e.years = "Check the age.";
     if (f.mobile.trim() && !isValidIndianMobile(f.mobile)) e.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Check the email.";
@@ -348,23 +420,35 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
       const mobile = f.mobile.trim() ? normalizeIndianMobile(f.mobile) : null;
       const common = { patient_name: f.name.trim(), sex: f.sex, mobile, email: f.email.trim().toLowerCase() || null, address: f.address.trim() || null };
       const ids = person.visits.map((v) => v.id);
-      const res = await db.from("lab_visits").update(common).in("id", ids);
-      if (res.error) throw new Error(explain(res.error, "Couldn't save the details."));
-      const ageChanged = f.years.trim() !== (latest.age_years?.toString() ?? "");
-      if (ageChanged) {
+      if (ids.length) {
+        const res = await db.from("lab_visits").update({ ...common, sex: f.sex || latest!.sex }).in("id", ids);
+        if (res.error) throw new Error(explain(res.error, "Couldn't save the details."));
+      }
+      // Uploaded reports carry the name, mobile and email they were given under.
+      if (person.reports.length) {
+        const rep = await db
+          .from("reports")
+          .update({ patient_name: common.patient_name, patient_email: common.email, ...(mobile ? { patient_mobile: mobile } : {}) })
+          .in("id", person.reports.map((r) => r.id));
+        if (rep.error) throw new Error(explain(rep.error, "Couldn't update the uploaded reports."));
+      }
+      const ageChanged = f.years.trim() !== startYears;
+      if (ageChanged && ids.length) {
         const ageIds = person.visits.filter((v, i) => i === 0 || (v.status !== "published" && v.status !== "cancelled")).map((v) => v.id);
         const age = await db.from("lab_visits").update({ age_years: f.years.trim() ? Number(f.years) : null, age_months: null, age_days: null }).in("id", ageIds);
         if (age.error) throw new Error(explain(age.error, "Couldn't save the age."));
       }
-      if (latest.patient_id) {
-        // Keep the linked patient record (online account register) in step.
+      const recordId = person.record?.id ?? latest?.patient_id ?? null;
+      if (recordId) {
+        // Keep the patient record (online account register) in step.
         await db
           .from("patients")
-          .update({ full_name: common.patient_name, mobile: mobile ?? undefined, normalized_mobile: mobile ?? undefined, email: common.email, gender: f.sex, age: f.years.trim() ? Number(f.years) : null })
-          .eq("id", latest.patient_id);
+          .update({ full_name: common.patient_name, mobile: mobile ?? undefined, normalized_mobile: mobile ?? undefined, email: common.email, gender: f.sex || null, age: f.years.trim() ? Number(f.years) : null })
+          .eq("id", recordId);
       }
-      toast({ tone: "success", title: "Patient details saved", description: `Updated on ${ids.length} order${ids.length === 1 ? "" : "s"}.` });
-      onSaved(common.patient_name, latest.patient_id ?? `${mobile ?? "-"}|${common.patient_name.toLowerCase()}`);
+      const where = [ids.length ? `${ids.length} order${ids.length === 1 ? "" : "s"}` : "", person.reports.length ? `${person.reports.length} uploaded report${person.reports.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+      toast({ tone: "success", title: "Patient details saved", description: where ? `Updated on ${where}.` : undefined });
+      onSaved(common.patient_name, personKey(common.patient_name, mobile));
     } catch (x) {
       toast({ tone: "danger", title: "Couldn't save", description: x instanceof Error ? x.message : undefined });
     } finally {
@@ -377,9 +461,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
     <Card className="border-teal-200">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="font-semibold text-fg">Edit patient details</h3>
-        <span className="text-xs text-fg-subtle">
-          {person.visits.length} order{person.visits.length === 1 ? "" : "s"}
-        </span>
+        <span className="text-xs text-fg-subtle">{countText(person.visits.length, person.reports.length)}</span>
       </div>
       <form
         className="mt-4 flex flex-col gap-4"
@@ -421,14 +503,18 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
         <Field id="ep-email" label="Email" optional error={err.email}>
           <Input id="ep-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} aria-invalid={err.email ? true : undefined} />
         </Field>
-        <Field id="ep-address" label="Address" optional>
-          <Input id="ep-address" value={f.address} onChange={(e) => set("address", e.target.value)} />
-        </Field>
+        {person.visits.length ? (
+          <Field id="ep-address" label="Address" optional>
+            <Input id="ep-address" value={f.address} onChange={(e) => set("address", e.target.value)} />
+          </Field>
+        ) : null}
         </div>
         <Alert tone="info">
-          Name, sex, mobile, email and address change on all {person.visits.length} order{person.visits.length === 1 ? "" : "s"}. Age changes on orders not yet released.
+          {person.visits.length
+            ? `Name, sex, mobile, email and address change on all ${person.visits.length} order${person.visits.length === 1 ? "" : "s"}${person.reports.length ? " and their uploaded reports" : ""}. Age changes on orders not yet released.`
+            : `Name, mobile and email change on ${person.reports.length ? `their ${person.reports.length} uploaded report${person.reports.length === 1 ? "" : "s"} and ` : ""}their patient record.`}
           {released ? ` ${released} released report${released === 1 ? " keeps its" : "s keep their"} printed details until published again.` : ""}
-          {hasResults && f.sex !== latest.sex ? " Changing sex changes normal ranges: reopen entered results to recheck their flags." : ""}
+          {hasResults && latest && f.sex !== latest.sex ? " Changing sex changes normal ranges: reopen entered results to recheck their flags." : ""}
         </Alert>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose} disabled={busy}>

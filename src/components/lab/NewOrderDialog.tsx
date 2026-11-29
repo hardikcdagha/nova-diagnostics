@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, UserPlus, X } from "lucide-react";
-import { formatAge } from "@/lib/lab/logic";
+import { countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 
 type Hit = {
@@ -20,6 +20,7 @@ type Hit = {
   mobile: string | null;
   last: string | null;
   visits: number;
+  reports: number;
   href: string;
 };
 
@@ -34,7 +35,6 @@ type VisitRow = {
   mobile: string | null;
   visit_date: string;
 };
-type AccountRow = { id: string; full_name: string; age: number | null; gender: string | null; mobile: string | null };
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -83,9 +83,10 @@ function NewOrderDialog({ onClose }: { onClose: () => void }) {
     const t = window.setTimeout(async () => {
       const mob = s.replace(/\D/g, "");
       const filter = looksLikeMobile ? `mobile.ilike.%${mob}%` : `patient_name.ilike.%${s}%`;
-      const [visits, accounts] = await Promise.all([
+      // Orders, plus patients from reports uploaded before Nova Lab and patient records.
+      const [visits, other] = await Promise.all([
         db.from("lab_visits").select("id, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, visit_date").neq("status", "cancelled").or(filter).order("created_at", { ascending: false }).limit(200),
-        db.from("patients").select("id, full_name, age, gender, mobile").or(looksLikeMobile ? `mobile.ilike.%${mob}%` : `full_name.ilike.%${s}%`).limit(10),
+        loadOtherSources(s, { reports: 150, records: 30 }),
       ]);
       if (stale) return;
       if (visits.error) {
@@ -94,38 +95,17 @@ function NewOrderDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       setError("");
-      // One row per person: their latest visit carries their details into the order.
-      const people = new Map<string, Hit>();
-      for (const v of (visits.data ?? []) as VisitRow[]) {
-        const key = v.patient_id ?? `${v.mobile ?? "-"}|${v.patient_name.trim().toLowerCase()}`;
-        const seen = people.get(key);
-        if (seen) {
-          seen.visits += 1;
-          continue;
-        }
-        people.set(key, {
-          key,
-          name: v.patient_name,
-          detail: [formatAge(v.age_years, v.age_months, v.age_days), v.sex].filter(Boolean).join(" · "),
-          mobile: v.mobile,
-          last: v.visit_date,
-          visits: 1,
-          href: `/admin/lab/register/?from=${v.id}`,
-        });
-      }
-      for (const a of (accounts.data ?? []) as AccountRow[]) {
-        if (people.has(a.id) || [...people.values()].some((p) => p.mobile && p.mobile === a.mobile && p.name.toLowerCase() === a.full_name.toLowerCase())) continue;
-        people.set(a.id, {
-          key: a.id,
-          name: a.full_name,
-          detail: [a.age != null ? `${a.age} Y` : "", a.gender ?? ""].filter(Boolean).join(" · ") || "Patient account",
-          mobile: a.mobile,
-          last: null,
-          visits: 0,
-          href: `/admin/lab/register/?patient=${a.id}`,
-        });
-      }
-      setHits([...people.values()].slice(0, 8));
+      const people = mergeQuick((visits.data ?? []) as VisitRow[], other.reports, other.records).map((p) => ({
+        key: p.key,
+        name: p.name,
+        detail: p.detail,
+        mobile: p.mobile,
+        last: p.last,
+        visits: p.visits,
+        reports: p.reports,
+        href: p.orderHref,
+      }));
+      setHits(people.slice(0, 8));
       setActive(0);
     }, 220);
     return () => {
@@ -218,20 +198,12 @@ function NewOrderDialog({ onClose }: { onClose: () => void }) {
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-fg">{h.name}</span>
                   <span className="block truncate text-xs text-fg-subtle">
-                    {[h.detail, h.mobile].filter(Boolean).join(" · ")}
+                    {h.detail}
                   </span>
                 </span>
                 <span className="shrink-0 text-right text-xs text-fg-subtle">
-                  {h.last ? (
-                    <>
-                      Last visit {shortDate(h.last)}
-                      <span className="block">
-                        {h.visits} visit{h.visits === 1 ? "" : "s"}
-                      </span>
-                    </>
-                  ) : (
-                    "Patient account"
-                  )}
+                  Last {shortDate(h.last ?? "")}
+                  <span className="block">{countText(h.visits, h.reports)}</span>
                 </span>
               </button>
             </li>
