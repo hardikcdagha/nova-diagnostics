@@ -1,8 +1,8 @@
 "use client";
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Ban, Copy, PhoneCall, Eye, FileCheck2, History, MessageCircle, Pencil, Printer, RotateCcw, Save, TestTube2, Wallet } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
@@ -25,7 +25,6 @@ import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, 
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
-import { whatsappLink } from "@/lib/staff";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { siteConfig } from "@/config/site";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
@@ -104,6 +103,7 @@ function typedOver(b: VisitBundle) {
 
 function VisitInner() {
   const id = useSearchParams().get("id") ?? "";
+  const router = useRouter();
   const { toast, confirm } = useFeedback();
   const [bundle, setBundle] = useState<VisitBundle | null>(null);
   const [error, setError] = useState("");
@@ -113,8 +113,7 @@ function VisitInner() {
   const [manual, setManual] = useState<Set<string>>(new Set());
   const [comments, setComments] = useState<Record<string, string>>({});
   const [pathologist, setPathologist] = useState(false);
-  const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "preview" | "reopen">("");
-  const [published, setPublished] = useState<{ reportNumber: string; token: string } | null>(null);
+  const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen">("");
   const [centreName, setCentreName] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -231,7 +230,6 @@ function VisitInner() {
   const filled = rows.filter((x) => x.raw.trim());
   const pendingCount = rows.filter((x) => !x.raw.trim()).length;
   const toVerify = filled.filter((x) => x.r.status !== "verified");
-  const allVerified = filled.length > 0 && toVerify.length === 0 && dirtyCount === 0;
 
   /* ---------- Actions ---------- */
 
@@ -316,26 +314,6 @@ function VisitInner() {
       draft,
     });
 
-  const preview = async () => {
-    if (!bundle) return;
-    setBusy("preview");
-    const win = window.open("", "_blank");
-    try {
-      if (dirtyCount) await persist();
-      const b = dirtyCount ? await loadVisit(id) : bundle;
-      const bytes = await pdfFor(b, !allVerified);
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-      if (win) win.location.href = url;
-      else window.location.href = url;
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) {
-      win?.close();
-      toast({ tone: "danger", title: "Couldn't build the PDF", description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setBusy("");
-    }
-  };
-
   // One step: save what's typed, sign the results and release the report.
   const publish = async () => {
     if (!bundle) return;
@@ -378,10 +356,10 @@ function VisitInner() {
       const bytes = await pdfFor(b, false);
       const label = b.tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ");
       const res = await publishReport(b, bytes, label.length > 120 ? `${label.slice(0, 117)}...` : label);
-      setPublished({ reportNumber: res.reportNumber, token: res.token });
-      await load();
-      setSaveState({ kind: "saved", at: stamp() });
       toast({ tone: "success", title: again ? "Corrected report published" : "Report published", description: res.reportNumber });
+      // Next: send it, download it or print it.
+      router.push(`/admin/lab/send/?id=${id}&new=1`);
+      return;
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't publish", description: e instanceof Error ? e.message : undefined });
       await load();
@@ -445,10 +423,6 @@ function VisitInner() {
   }
 
   const status = VISIT_STATUS[v.status];
-  const reportMsg = published
-    ? `Hello ${v.patient_name}, your report from Nova Diagnostics is ready.\n\nReport No: ${published.reportNumber}\n\nDownload report:\nhttps://novadiagnosticslab.com/r/?t=${published.token}\n\nNova Diagnostics\n${siteConfig.displayPhone}`
-    : "";
-
   // Group rows: visit test -> panel.
   const groups = bundle.tests
     .filter((t) => t.status !== "cancelled")
@@ -529,34 +503,17 @@ function VisitInner() {
         ]}
       />
 
-      {published ? (
+      {v.status === "published" ? (
         <Alert
           tone="success"
-          title={`Published as ${published.reportNumber}`}
+          title="Published"
           action={
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" href={whatsappLink(v.mobile ?? "", reportMsg) ?? undefined} icon={<MessageCircle />}>
-                Send on WhatsApp
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Copy />}
-                onClick={() => {
-                  void navigator.clipboard.writeText(reportMsg);
-                  toast({ tone: "success", title: "Message copied" });
-                }}
-              >
-                Copy message
-              </Button>
-            </div>
+            <Button size="sm" href={`/admin/lab/send/?id=${v.id}`} icon={<Send />}>
+              Send report
+            </Button>
           }
         >
-          It&apos;s in the patient&apos;s account and on the Reports page.
-        </Alert>
-      ) : v.status === "published" ? (
-        <Alert tone="success" title="Published">
-          {v.published_at ? `On ${new Date(v.published_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}. ` : ""}Share or re-send the link from the Reports page.
+          {v.published_at ? `On ${new Date(v.published_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}. ` : ""}Send it on WhatsApp or email, or download it with or without the letterhead.
         </Alert>
       ) : null}
 
@@ -690,9 +647,6 @@ function VisitInner() {
                 {diffProblem ? <b className="text-danger"> · Differential {differentialMessage(diffProblem)}</b> : null}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" size="sm" icon={<Eye />} loading={busy === "preview"} onClick={() => void preview()}>
-                  Preview PDF
-                </Button>
                 <Button variant="secondary" size="sm" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
                   Save
                 </Button>
