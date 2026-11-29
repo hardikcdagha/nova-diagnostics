@@ -197,7 +197,8 @@ function VisitInner() {
     });
   }, [bundle, v, raw, manual, comments, ageDays, previous]);
 
-  const dirtyCount = rows.filter((x) => x.dirty && x.r.status !== "verified").length;
+  // A pathologist (admin) can change any result, including released ones, and publish again.
+  const dirtyCount = rows.filter((x) => x.dirty && (pathologist || x.r.status !== "verified")).length;
 
   // Differential counts must add up to 100% before review or release.
   const differentials = useMemo(() => {
@@ -235,7 +236,7 @@ function VisitInner() {
   /* ---------- Actions ---------- */
 
   const persist = async () => {
-    const changed = rows.filter((x) => x.r.status !== "verified" && (x.dirty || (x.p.result_type === "calculated" && x.raw !== initialRaw(x.r, x.p))));
+    const changed = rows.filter((x) => (pathologist || x.r.status !== "verified") && (x.dirty || (x.p.result_type === "calculated" && x.raw !== initialRaw(x.r, x.p))));
     if (!changed.length) return 0;
     await saveResults(
       changed.map((x) => {
@@ -303,57 +304,6 @@ function VisitInner() {
     }
   };
 
-  const verify = async () => {
-    if (blockForDifferential()) return;
-    const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
-    const jumps = filled.filter((x) => x.delta != null && x.r.status !== "verified");
-    const notes = [
-      critical.length ? `${critical.length} critical value${critical.length === 1 ? "" : "s"}: ${critical.map((x) => x.p.name).join(", ")}. Make sure the referring doctor is informed.` : "",
-      jumps.length ? `Big change since the last report: ${jumps.map((x) => `${x.p.name} (${x.delta! > 0 ? "+" : ""}${x.delta}%)`).join(", ")}. Check the sample and entry.` : "",
-    ].filter(Boolean);
-    const ok = await confirm({
-      title: `Verify ${toVerify.length} result${toVerify.length === 1 ? "" : "s"}?`,
-      description: notes.length ? notes.join(" ") : "Verified results are signed in your name and can only be changed by a pathologist.",
-      confirmLabel: "Verify",
-    });
-    if (!ok) return;
-    setBusy("verify");
-    try {
-      await persist();
-      const fresh = await loadVisit(id);
-      const ids = fresh.results.filter((r) => r.status === "entered").map((r) => r.id);
-      await setResultStatus(ids, "verified");
-      const after = await loadVisit(id);
-      if (after.results.every((r) => r.status === "verified" || (r.value_num == null && !r.value_text))) await updateVisit(id, { status: "ready" });
-      await load();
-      toast({ tone: "success", title: "Results verified" });
-    } catch (e) {
-      toast({ tone: "danger", title: "Couldn't verify", description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const reopen = async () => {
-    const ok = await confirm({
-      title: "Reopen verified results for correction?",
-      description: "They go back to unverified. Every change is kept in the history, and the report must be verified and published again.",
-      confirmLabel: "Reopen",
-      tone: "danger",
-    });
-    if (!ok || !bundle) return;
-    setBusy("reopen");
-    try {
-      await setResultStatus(bundle.results.filter((r) => r.status === "verified").map((r) => r.id), "entered");
-      await updateVisit(id, { status: "in_progress" });
-      await load();
-    } catch (e) {
-      toast({ tone: "danger", title: "Couldn't reopen", description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setBusy("");
-    }
-  };
-
   const pdfFor = async (b: VisitBundle, draft: boolean) =>
     buildReportPdf({
       visit: b.visit,
@@ -386,32 +336,55 @@ function VisitInner() {
     }
   };
 
+  // One step: save what's typed, sign the results and release the report.
   const publish = async () => {
     if (!bundle) return;
+    if (blockForDifferential()) return;
+    if (!filled.length) {
+      toast({ tone: "warning", title: "Enter at least one result first" });
+      return;
+    }
     if (!bundle.visit.mobile) {
       toast({ tone: "warning", title: "Add a mobile number first", description: "The report link is sent to the patient's mobile." });
       setEditOpen(true);
       return;
     }
     const again = bundle.visit.status === "published";
+    const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
+    const jumps = filled.filter((x) => x.delta != null && x.dirty);
+    const notes = [
+      critical.length ? `${critical.length} critical value${critical.length === 1 ? "" : "s"}: ${critical.map((x) => x.p.name).join(", ")}. Make sure the doctor is informed.` : "",
+      jumps.length ? `Big change since the last report: ${jumps.map((x) => `${x.p.name} (${x.delta! > 0 ? "+" : ""}${x.delta}%)`).join(", ")}. Check the sample and entry.` : "",
+      pendingCount ? `${pendingCount} blank result${pendingCount === 1 ? " is" : "s are"} left off the report.` : "",
+    ].filter(Boolean);
     const ok = await confirm({
-      title: again ? "Publish a corrected report?" : "Publish this report?",
-      description: again
-        ? "A new report and link are created. Revoke the old link from Reports if it should stop working."
-        : `It appears in the patient's account and gets a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`,
-      confirmLabel: "Publish",
+      title: again ? "Publish the corrected report?" : "Publish this report?",
+      description: [
+        ...notes,
+        again
+          ? "A new report and link are created with the changes. Revoke the old link from Released reports if it should stop working."
+          : `The results are signed in your name. The report appears in the patient's account with a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`,
+      ].join(" "),
+      confirmLabel: again ? "Publish corrected" : "Publish",
     });
     if (!ok) return;
     setBusy("publish");
     try {
-      const bytes = await pdfFor(bundle, false);
-      const label = bundle.tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ");
-      const res = await publishReport(bundle, bytes, label.length > 120 ? `${label.slice(0, 117)}...` : label);
+      await persist();
+      const fresh = await loadVisit(id);
+      const ids = fresh.results.filter((r) => r.status === "entered").map((r) => r.id);
+      if (ids.length) await setResultStatus(ids, "verified");
+      const b = await loadVisit(id);
+      const bytes = await pdfFor(b, false);
+      const label = b.tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ");
+      const res = await publishReport(b, bytes, label.length > 120 ? `${label.slice(0, 117)}...` : label);
       setPublished({ reportNumber: res.reportNumber, token: res.token });
       await load();
-      toast({ tone: "success", title: "Report published", description: res.reportNumber });
+      setSaveState({ kind: "saved", at: stamp() });
+      toast({ tone: "success", title: again ? "Corrected report published" : "Report published", description: res.reportNumber });
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't publish", description: e instanceof Error ? e.message : undefined });
+      await load();
     } finally {
       setBusy("");
     }
@@ -672,6 +645,7 @@ function VisitInner() {
                 <TBody>
                   {sections.map((s, si) => (
                     <SectionRows
+                      canEditVerified={pathologist}
                       key={`${test.id}-${si}`}
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
@@ -722,25 +696,15 @@ function VisitInner() {
                 <Button variant="secondary" size="sm" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
                   Save
                 </Button>
-                {pathologist && bundle.results.some((r) => r.status === "verified") ? (
-                  <Button variant="ghost" size="sm" icon={<RotateCcw />} loading={busy === "reopen"} onClick={() => void reopen()}>
-                    Reopen
-                  </Button>
-                ) : null}
-                {toVerify.length || dirtyCount ? (
-                  pathologist ? (
-                    <Button size="sm" icon={<BadgeCheck />} loading={busy === "verify"} onClick={() => void verify()}>
-                      Verify {toVerify.length || ""}
-                    </Button>
-                  ) : (
-                    <Button size="sm" icon={<BadgeCheck />} loading={busy === "save"} onClick={() => void sendForReview()}>
-                      Send for review
+                {pathologist ? (
+                  v.status === "published" && !dirtyCount && !toVerify.length ? null : (
+                    <Button size="sm" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
+                      {v.status === "published" ? "Publish corrected" : "Publish report"}
                     </Button>
                   )
-                ) : null}
-                {allVerified ? (
-                  <Button size="sm" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} onClick={() => void publish()}>
-                    {v.status === "published" ? "Publish corrected" : "Publish report"}
+                ) : toVerify.length || dirtyCount ? (
+                  <Button size="sm" icon={<BadgeCheck />} loading={busy === "save"} onClick={() => void sendForReview()}>
+                    Send for review
                   </Button>
                 ) : null}
               </div>
@@ -779,6 +743,7 @@ function SectionRows({
   setComment,
   register,
   onEnter,
+  canEditVerified,
 }: {
   title: string;
   rows: Row[];
@@ -790,6 +755,7 @@ function SectionRows({
   setComment: (id: string, v: string) => void;
   register: (id: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
   onEnter: (id: string, back?: boolean) => void;
+  canEditVerified: boolean;
 }) {
   const [openComment, setOpenComment] = useState<string | null>(null);
   const lastDiff = differential ? [...rows].reverse().find((x) => DIFFERENTIAL_CODES.includes(x.p.code))?.r.id : undefined;
@@ -803,7 +769,7 @@ function SectionRows({
         </tr>
       ) : null}
       {rows.map((x) => {
-        const locked = x.r.status === "verified";
+        const locked = x.r.status === "verified" && !canEditVerified;
         const p = x.p;
         const common = {
           id: `res-${x.r.id}`,
