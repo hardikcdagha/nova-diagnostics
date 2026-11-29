@@ -31,11 +31,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FeedbackProvider } from "@/components/ds";
+import { useNoBrowserSuggestions } from "@/components/admin/useNoBrowserSuggestions";
 import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { ADMIN_EMAILS, QUEUES, doneFilter, type QueueKind } from "@/lib/staff";
 import { cn } from "@/lib/utils";
-import { NewOrderButton } from "@/components/lab/NewOrderDialog";
 import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
 /* ---------- Staff context ---------- */
@@ -138,6 +138,9 @@ function formatBusinessDate() {
 }
 
 export default function AdminLayoutShell({ children }: { children: React.ReactNode }) {
+  // Staff forms: no saved names, emails or addresses from the browser.
+  const [shellEl, setShellEl] = useState<HTMLDivElement | null>(null);
+  useNoBrowserSuggestions(shellEl);
   const router = useRouter();
   const pathname = usePathname();
   const isPreviewRoute =
@@ -355,7 +358,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
     <StaffContext.Provider value={contextValue}>
       <FeedbackProvider>
         <AdminEmailProvider>
-          <div className="min-h-screen bg-canvas text-fg">
+          <div ref={setShellEl} className="staff-shell min-h-screen bg-canvas text-fg">
             <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
               <div className="shrink-0 px-6 pb-5 pt-6">
                 {logo}
@@ -409,7 +412,6 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                   </button>
 
                   <GlobalSearch />
-                  <NewOrderButton className="hidden h-10 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 text-sm font-semibold text-fg-inverse hover:bg-primary-hover sm:inline-flex" />
 
                   <div className="ml-auto flex items-center gap-3">
                     <span className="hidden whitespace-nowrap text-sm text-fg-subtle xl:inline">{businessDate}</span>

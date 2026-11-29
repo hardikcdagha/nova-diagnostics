@@ -342,3 +342,12 @@
     background: #fff;
   }
 }
+
+/* Staff workspace: typing fields are search boxes (so the browser doesn't
+   autofill them); hide the search clear button so they look like normal fields. */
+.staff-shell input[type="search"]::-webkit-search-cancel-button,
+.staff-shell input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
