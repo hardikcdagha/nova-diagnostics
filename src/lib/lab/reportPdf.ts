@@ -325,6 +325,8 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
 
     for (const g of groups) {
       if (g.panel?.new_page && y < HEADER_BOTTOM - 220) newPage();
+      // In a profile, single tests between groups get a little space so they don't read as part of the group above.
+      if (!g.panel && groups.length > 1) y -= 8;
       if (g.panel && groups.length > 1) {
         ensure(34);
         text(g.panel.name, C.name.x, y, 9.5, bold);
