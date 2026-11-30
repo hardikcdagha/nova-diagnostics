@@ -1,11 +1,14 @@
 "use client";
 
 /**
- * Doctor statements (admins only): one page per month for referring doctors.
- * Orders and billing they sent, their referral fees, payments made to them
- * (part payments any time), anything carried from earlier months and the
- * balance due. Fees come from each order: the amount saved when it was made,
- * or the doctor's % of the bill after discount.
+ * Doctor statements (admins and doctors): one page per month for referring
+ * doctors, laid out like the lab's EzyReports statement: for every order the
+ * lab no., date, patient, tests, total charges (TC), concession (CON), amount
+ * paid (ADV), balance (BAL) and the doctor's cut (PRO). Then payments made to
+ * the doctor, anything carried from earlier months and the balance due.
+ * The cut is the amount saved on the order, or worked out per test (each
+ * test's Referral % or the doctor's %). Admins change cuts and record
+ * payments; doctors can view.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,6 +18,7 @@ import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton,
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { explain } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
+import { missingRate, referralFee } from "@/lib/lab/referral";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
 
@@ -27,9 +31,10 @@ type Order = {
   doctor_id: string | null;
   doctor_name: string | null;
   referral_fee_inr?: number | null;
-  lab_visit_tests: Array<{ test_name: string; status: string }>;
-  lab_invoices: { total_inr: number } | Array<{ total_inr: number }> | null;
+  lab_visit_tests: Array<{ test_id: string; test_name: string; price_inr: number; status: string }>;
+  lab_invoices: Invoice | Invoice[] | null;
 };
+type Invoice = { id: string; subtotal_inr: number; discount_inr: number; total_inr: number };
 type Payout = { id: string; doctor_id: string; amount_inr: number; paid_on: string; mode: string; reference: string | null; note: string | null };
 
 const MODES = [
@@ -45,10 +50,15 @@ const monthEnd = (m: string) => {
   return `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
 };
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const netOf = (o: Order) => Number((Array.isArray(o.lab_invoices) ? o.lab_invoices[0] : o.lab_invoices)?.total_inr ?? 0);
+const invOf = (o: Order) => (Array.isArray(o.lab_invoices) ? o.lab_invoices[0] : o.lab_invoices) ?? null;
+const netOf = (o: Order) => Number(invOf(o)?.total_inr ?? 0);
+const grossOf = (o: Order) => Number(invOf(o)?.subtotal_inr ?? netOf(o));
+const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
+const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 export default function DoctorStatementsPage() {
-  const { isAdmin } = useStaff();
+  const { isAdmin, role } = useStaff();
+  const canView = isAdmin || role === "doctor";
   const { toast, confirm } = useFeedback();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -58,11 +68,13 @@ export default function DoctorStatementsPage() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
+  const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     setError("");
     const to = monthEnd(month);
-    const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_name, status), lab_invoices(total_inr)";
+    const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
     const [d, withFee, p] = await Promise.all([
       db.from("lab_doctors").select("id, name, qualification, clinic, referral_pct, is_active").order("name"),
       db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").lte("visit_date", to).order("visit_date").limit(5000),
@@ -78,8 +90,17 @@ export default function DoctorStatementsPage() {
       setOrders([]);
       return;
     }
+    const list = (o.data ?? []) as unknown as Order[];
+    // Each test's own Referral %, and what the patient has paid on each bill.
+    const invoiceIds = list.map((x) => invOf(x)?.id).filter(Boolean) as string[];
+    const [t, bal] = await Promise.all([
+      db.from("lab_tests").select("id, referral_pct"),
+      invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
+    ]);
+    setTestPct(new Map(((t.data ?? []) as Array<{ id: string; referral_pct: number | null }>).map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
+    setPaidByInvoice(Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])));
     setDoctors((d.data ?? []) as Doctor[]);
-    setOrders((o.data ?? []) as unknown as Order[]);
+    setOrders(list);
     setPayouts(p.error ? [] : ((p.data ?? []) as Payout[]));
   }, [month]);
 
@@ -91,9 +112,9 @@ export default function DoctorStatementsPage() {
     (o: Order) => {
       if (o.referral_fee_inr != null) return { fee: Number(o.referral_fee_inr), auto: false };
       const pct = doctors.find((d) => d.id === o.doctor_id)?.referral_pct;
-      return { fee: pct != null ? Math.round((netOf(o) * Number(pct)) / 100) : 0, auto: true };
+      return { fee: referralFee(testsOf(o), testPct, pct != null ? Number(pct) : null, grossOf(o), netOf(o)), auto: true };
     },
-    [doctors],
+    [doctors, testPct],
   );
 
   const from = `${month}-01`;
@@ -118,7 +139,8 @@ export default function DoctorStatementsPage() {
   }, [orders, payouts, doctors, feeOf, from]);
 
   const totals = rows.reduce((t, r) => ({ billed: t.billed + r.billed, earned: t.earned + r.earned, paid: t.paid + r.paidMonth, due: t.due + r.due }), { billed: 0, earned: 0, paid: 0, due: 0 });
-  const noRate = rows.filter((r) => r.doctor.referral_pct == null && r.orders.some((o) => o.referral_fee_inr == null));
+  const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null)));
+  const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
   const download = () => {
@@ -126,8 +148,8 @@ export default function DoctorStatementsPage() {
       ["Doctor", "Orders", "Billed (INR)", "Fee (INR)", "From earlier (INR)", "Paid (INR)", "Balance due (INR)"],
       ...rows.map((r) => [r.doctor.name, r.orders.length, r.billed, r.earned, r.carried, r.paidMonth, r.due]),
       [],
-      ["Doctor", "Date", "Lab no.", "Patient", "Tests", "Bill (INR)", "Fee (INR)"],
-      ...rows.flatMap((r) => r.orders.map((o) => [r.doctor.name, o.visit_date, o.lab_no, o.patient_name, o.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join("; "), netOf(o), feeOf(o).fee])),
+      ["Doctor", "Lab no.", "Date", "Patient", "Tests", "TC (INR)", "CON (INR)", "ADV (INR)", "BAL (INR)", "PRO (INR)"],
+      ...rows.flatMap((r) => r.orders.map((o) => [r.doctor.name, o.lab_no, o.visit_date, o.patient_name, testsOf(o).map((t) => t.test_name).join("; "), grossOf(o), conOf(o), paidOf(o), Math.max(0, netOf(o) - paidOf(o)), feeOf(o).fee])),
     ];
     const text = lines.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
@@ -145,6 +167,16 @@ export default function DoctorStatementsPage() {
     setOrders((list) => (list ?? []).map((x) => (x.id === o.id ? { ...x, referral_fee_inr: v } : x)));
   };
 
+  /** The doctor's usual Referral %, set right here so cuts work out without any sums. */
+  const setDoctorPct = async (d: Doctor, value: string) => {
+    const v = value.trim() === "" ? null : Math.min(100, Math.max(0, Number(value) || 0));
+    if (v === (d.referral_pct != null ? Number(d.referral_pct) : null)) return;
+    const res = await db.from("lab_doctors").update({ referral_pct: v }).eq("id", d.id);
+    if (res.error) return toast({ tone: "danger", title: "Couldn't save the %", description: explain(res.error, "Please try again.") });
+    setDoctors((list) => list.map((x) => (x.id === d.id ? { ...x, referral_pct: v } : x)));
+    toast({ tone: "success", title: `${d.name}: ${v ?? "no"}% saved`, description: "Cuts on this page are worked out again." });
+  };
+
   const removePayment = async (p: Payout, name: string) => {
     const ok = await confirm({ title: `Remove this ${rupees(Number(p.amount_inr))} payment?`, description: `Paid to ${name} on ${day(p.paid_on)}. Only remove it if it was entered by mistake.`, confirmLabel: "Remove payment", tone: "danger" });
     if (!ok) return;
@@ -153,10 +185,10 @@ export default function DoctorStatementsPage() {
     setPayouts((list) => list.filter((x) => x.id !== p.id));
   };
 
-  if (!isAdmin) {
+  if (!canView) {
     return (
       <Card padded={false}>
-        <EmptyState icon={<Wallet />} title="Admins only" description="Doctor statements are visible to admins." />
+        <EmptyState icon={<Wallet />} title="Admins and doctors only" description="Doctor statements are visible to admins and doctors." />
       </Card>
     );
   }
@@ -166,7 +198,7 @@ export default function DoctorStatementsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Doctor statements</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, their fees, what you&apos;ve paid them and the balance due. Fees are worked out on each order, so there&apos;s nothing to calculate.</p>
+          <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
         </div>
         <div className="flex gap-2 print:hidden">
           <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); setOpen(null); }} className="w-44" />
@@ -187,7 +219,7 @@ export default function DoctorStatementsPage() {
       ) : null}
       {noRate.length ? (
         <Alert tone="info">
-          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so their fees show as ₹0. Set it in{" "}
+          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Type it in the box next to their name below, or in{" "}
           <Link href="/admin/lab/master?tab=doctors" className="font-medium text-accent hover:underline">
             Referring doctors
           </Link>
@@ -237,7 +269,26 @@ export default function DoctorStatementsPage() {
                     <button type="button" onClick={() => setOpen(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
-                    <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% of bill` : "No rate set"}</span>
+                    {isAdmin ? (
+                      <label className="mt-1 flex items-center gap-1.5 text-xs text-fg-subtle print:hidden">
+                        Referral
+                        <input
+                          key={`${r.doctor.id}-${r.doctor.referral_pct ?? "none"}`}
+                          aria-label={`Referral % for ${r.doctor.name}`}
+                          inputMode="decimal"
+                          defaultValue={r.doctor.referral_pct != null ? String(Number(r.doctor.referral_pct)) : ""}
+                          placeholder="set"
+                          onBlur={(e) => void setDoctorPct(r.doctor, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                          }}
+                          className={`h-7 w-14 rounded border px-1.5 text-right text-xs tabular outline-none focus:border-focus ${r.doctor.referral_pct == null ? "border-warning bg-warning-soft" : "border-line-input bg-surface"}`}
+                        />
+                        % <span className="text-fg-subtle">(tests with their own % use that)</span>
+                      </label>
+                    ) : (
+                      <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless the test has its own %` : "Test % only"}</span>
+                    )}
                   </TD>
                   <TD className="text-right tabular">{r.orders.length}</TD>
                   <TD className="text-right tabular">{rupees(r.billed)}</TD>
@@ -252,9 +303,11 @@ export default function DoctorStatementsPage() {
                       <Button size="sm" variant="secondary" onClick={() => setOpen(open === r.doctor.id ? null : r.doctor.id)}>
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
-                      <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { setOpen(r.doctor.id); setPaying(r.doctor.id); }}>
-                        Record payment
-                      </Button>
+                      {isAdmin ? (
+                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { setOpen(r.doctor.id); setPaying(r.doctor.id); }}>
+                          Record payment
+                        </Button>
+                      ) : null}
                     </div>
                   </TD>
                 </TR>
@@ -269,71 +322,93 @@ export default function DoctorStatementsPage() {
             const r = rows.find((x) => x.doctor.id === open);
             if (!r) return null;
             return (
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+              <div className="grid gap-6">
                 <Card padded={false} className="overflow-hidden">
                   <div className="border-b border-line px-5 py-3">
                     <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
-                    <p className="text-xs text-fg-subtle">Change a fee if this order was agreed differently. Clear it to go back to the doctor&apos;s %.</p>
+                    <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{isAdmin ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
                   </div>
                   {r.orders.length ? (
+                    <div className="overflow-x-auto">
                     <Table>
                       <THead>
                         <tr>
+                          <TH>Lab no.</TH>
                           <TH>Date</TH>
-                          <TH>Order</TH>
-                          <TH className="text-right">Bill</TH>
-                          <TH className="text-right">Fee</TH>
+                          <TH>Patient</TH>
+                          <TH>Tests</TH>
+                          <TH className="text-right" title="Total charges">TC</TH>
+                          <TH className="text-right" title="Concession">CON</TH>
+                          <TH className="text-right" title="Paid">ADV</TH>
+                          <TH className="text-right" title="Balance">BAL</TH>
+                          <TH className="text-right" title="Doctor's cut">PRO</TH>
                         </tr>
                       </THead>
                       <TBody>
                         {r.orders.map((o) => {
                           const f = feeOf(o);
+                          const bal = Math.max(0, netOf(o) - paidOf(o));
                           return (
                             <TR key={o.id}>
-                              <TD className="whitespace-nowrap text-sm">{day(o.visit_date)}</TD>
                               <TD>
                                 <Link href={`/admin/lab/visit/?id=${o.id}`} className="font-mono text-sm font-semibold text-fg hover:text-accent">
                                   {o.lab_no}
                                 </Link>
-                                <span className="block text-xs text-fg-subtle">
-                                  {o.patient_name} · {o.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ")}
-                                </span>
                               </TD>
-                              <TD className="text-right tabular text-sm">{rupees(netOf(o))}</TD>
+                              <TD className="whitespace-nowrap text-sm">{day(o.visit_date)}</TD>
+                              <TD className="text-sm">{o.patient_name}</TD>
+                              <TD className="max-w-[16rem] text-xs text-fg-muted">{testsOf(o).map((t) => t.test_name).join(", ")}</TD>
+                              <TD className="text-right tabular text-sm">{rupees(grossOf(o))}</TD>
+                              <TD className="text-right tabular text-sm text-fg-muted">{conOf(o) ? rupees(conOf(o)) : "0"}</TD>
+                              <TD className="text-right tabular text-sm text-fg-muted">{rupees(paidOf(o))}</TD>
+                              <TD className={`text-right tabular text-sm ${bal > 0 ? "font-semibold text-danger" : "text-fg-muted"}`}>{rupees(bal)}</TD>
                               <TD className="text-right">
-                                <span className="inline-flex items-center gap-2">
-                                  {f.auto ? <Badge>auto</Badge> : null}
-                                  <input
-                                    key={`${o.id}-${o.referral_fee_inr ?? "auto"}`}
-                                    aria-label={`Fee for ${o.lab_no}`}
-                                    inputMode="decimal"
-                                    defaultValue={o.referral_fee_inr != null ? String(Number(o.referral_fee_inr)) : ""}
-                                    placeholder={String(f.fee)}
-                                    disabled={setupNeeded}
-                                    onBlur={(e) => {
-                                      const now = e.target.value.trim();
-                                      const before = o.referral_fee_inr != null ? String(Number(o.referral_fee_inr)) : "";
-                                      if (now !== before) void setFee(o, now);
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                                    }}
-                                    className="h-8 w-24 rounded-md border border-line-input bg-surface px-2 text-right text-sm tabular outline-none placeholder:text-fg focus:border-focus focus:shadow-focus disabled:opacity-60"
-                                  />
-                                </span>
+                                {isAdmin ? (
+                                  <span className="inline-flex items-center gap-2">
+                                    {f.auto ? <Badge>auto</Badge> : null}
+                                    <input
+                                      key={`${o.id}-${o.referral_fee_inr ?? "auto"}`}
+                                      aria-label={`Doctor's cut for ${o.lab_no}`}
+                                      inputMode="decimal"
+                                      defaultValue={o.referral_fee_inr != null ? String(Number(o.referral_fee_inr)) : ""}
+                                      placeholder={String(f.fee)}
+                                      disabled={setupNeeded}
+                                      onBlur={(e) => {
+                                        const now = e.target.value.trim();
+                                        const before = o.referral_fee_inr != null ? String(Number(o.referral_fee_inr)) : "";
+                                        if (now !== before) void setFee(o, now);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                      }}
+                                      className="h-8 w-20 rounded-md border border-line-input bg-surface px-2 text-right text-sm tabular outline-none placeholder:text-fg focus:border-focus focus:shadow-focus disabled:opacity-60"
+                                    />
+                                  </span>
+                                ) : (
+                                  <span className="tabular text-sm font-semibold">{rupees(f.fee)}</span>
+                                )}
                               </TD>
                             </TR>
                           );
                         })}
+                        <TR>
+                          <TD colSpan={4} className="text-sm font-semibold">Total · {r.orders.length} order{r.orders.length === 1 ? "" : "s"}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + grossOf(o), 0))}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + conOf(o), 0))}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + paidOf(o), 0))}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + Math.max(0, netOf(o) - paidOf(o)), 0))}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.earned)}</TD>
+                        </TR>
                       </TBody>
                     </Table>
+                    </div>
                   ) : (
                     <p className="px-5 py-4 text-sm text-fg-subtle">No referred orders this month.</p>
                   )}
                 </Card>
 
-                <div className="flex flex-col gap-4">
-                  {paying === r.doctor.id ? (
+                <div className="grid items-start gap-4 md:grid-cols-2">
+                  {paying === r.doctor.id && isAdmin ? (
                     <PaymentForm
                       doctor={r.doctor}
                       due={r.due}
@@ -347,9 +422,11 @@ export default function DoctorStatementsPage() {
                     <Card>
                       <p className="text-sm text-fg-muted">Balance due</p>
                       <p className={`text-2xl font-semibold tabular ${r.due > 0 ? "text-danger" : "text-fg"}`}>{r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}</p>
-                      <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded} onClick={() => setPaying(r.doctor.id)}>
-                        Record payment
-                      </Button>
+                      {isAdmin ? (
+                        <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded} onClick={() => setPaying(r.doctor.id)}>
+                          Record payment
+                        </Button>
+                      ) : null}
                     </Card>
                   )}
                   <Card padded={false} className="overflow-hidden">
@@ -366,7 +443,7 @@ export default function DoctorStatementsPage() {
                                 {p.note ? ` · ${p.note}` : ""}
                               </span>
                             </span>
-                            <button type="button" aria-label="Remove payment" onClick={() => void removePayment(p, r.doctor.name)} className="grid size-8 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-danger-soft hover:text-danger print:hidden">
+                            <button type="button" aria-label="Remove payment" hidden={!isAdmin} onClick={() => void removePayment(p, r.doctor.name)} className="grid size-8 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-danger-soft hover:text-danger print:hidden">
                               <Trash2 className="size-4" />
                             </button>
                           </li>

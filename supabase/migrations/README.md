@@ -231,3 +231,10 @@ Replaces `lab_results_guard()` so any active staff member (staff, doctor,
 admin) can verify results and correct a released result; previously only
 admins could. Stamps, history and the no-delete rule for verified results
 are unchanged.
+
+## 20261201200000_doctor_statements_access.sql (doctors see statements)
+
+Adds `lab_is_doctor_or_admin()` and lets doctors (and admins) read
+`lab_doctor_payouts`, so the Doctor statements page works for the Doctor
+role. Recording, editing and removing payouts stays admin-only. Staff still
+see nothing.

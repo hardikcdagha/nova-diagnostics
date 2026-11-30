@@ -7,6 +7,7 @@ import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
 import { loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
+import { missingRate, referralFee } from "@/lib/lab/referral";
 import { rupees } from "@/lib/lab/logic";
 import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -396,7 +397,11 @@ export default function LabRegisterPage() {
 
   const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
   const feeRate = doctorMatch?.referral_pct != null ? Number(doctorMatch.referral_pct) : null;
-  const feeAuto = feeRate != null ? Math.round((total * feeRate) / 100) : null;
+  // Per test: each test's own Referral % or else the doctor's, reduced in proportion to any discount.
+  const testPct = new Map((master?.tests ?? []).map((t) => [t.id, t.referral_pct != null ? Number(t.referral_pct) : null]));
+  const feeLines = picked.map((x) => ({ test_id: x.test.id, price_inr: x.price }));
+  const feeMissing = missingRate(feeLines, testPct, feeRate);
+  const feeAuto = doctorMatch && picked.length && !(feeMissing && feeLines.every((l) => testPct.get(l.test_id) == null)) ? referralFee(feeLines, testPct, feeRate, subtotal, total) : null;
   const fee = !doctorMatch ? null : feeTyped !== null ? (feeTyped.trim() === "" ? null : Math.max(0, Number(feeTyped) || 0)) : feeAuto;
 
   const addDoctor = async (name: string) => {
@@ -1118,12 +1123,12 @@ export default function LabRegisterPage() {
                       Typed by you.{" "}
                       {feeAuto != null ? (
                         <button type="button" className="text-accent hover:underline" onClick={() => setFeeTyped(null)}>
-                          Use {feeRate}% ({rupees(feeAuto)})
+                          Use the worked-out fee ({rupees(feeAuto)})
                         </button>
                       ) : null}
                     </>
-                  ) : feeRate != null ? (
-                    `${feeRate}% of ${rupees(total)} for ${doctorMatch.name}. Not on the patient's bill.`
+                  ) : feeAuto != null ? (
+                    `Worked out per test (each test's % or ${feeRate != null ? `${feeRate}%` : "the doctor's %"}). Not on the patient's bill.`
                   ) : (
                     <>No rate set for {doctorMatch.name}. Type an amount, or set their % in Referring doctors.</>
                   )}
