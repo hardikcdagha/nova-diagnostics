@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KeyRound, MailPlus, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Send, UserMinus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { OptionIcon, ROLE_OPTIONS, RolePicker, useAnchoredPanel, type Role } from "@/components/admin/RolePicker";
+import { ROLE_OPTIONS, RolePicker, useAnchoredPanel, type Role } from "@/components/admin/RolePicker";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { cn } from "@/lib/utils";
 
@@ -261,64 +261,35 @@ export default function UsersPage() {
 
       {inviteOpen ? (
         <Card>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="font-semibold text-fg">Invite a user</h2>
-              <p className="mt-1 text-sm text-fg-subtle">They&apos;ll get an email from Nova Diagnostics with a link to set their password, then sign in with this email.</p>
-            </div>
-            <button type="button" aria-label="Close" onClick={() => setInviteOpen(false)} className="grid size-8 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
-              <X className="size-4" />
-            </button>
-          </div>
           <form
-            className="mt-5 flex flex-col gap-5"
             onSubmit={(e) => {
               e.preventDefault();
               void invite();
             }}
           >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="font-semibold text-fg">Invite a user</h2>
+              <button type="button" aria-label="Close" onClick={() => setInviteOpen(false)} className="grid size-8 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto] lg:items-end">
               <Field id="inv-email" label="Email">
-                <Input id="inv-email" type="email" required placeholder="name@example.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+                <Input id="inv-email" type="email" required autoFocus placeholder="name@example.com" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
               </Field>
               <Field id="inv-name" label="Name" optional>
                 <Input id="inv-name" placeholder="Full name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
               </Field>
-            </div>
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium text-fg">Role</legend>
-              <div className="grid gap-3 md:grid-cols-3">
-                {ROLE_OPTIONS.map((o) => {
-                  const on = form.role === o.value;
-                  return (
-                    <label
-                      key={o.value}
-                      className={cn("flex cursor-pointer items-start gap-3 rounded-lg border bg-surface p-3.5 transition-[border-color,box-shadow]", on ? "border-fg shadow-xs" : "border-line hover:border-line-strong")}
-                    >
-                      <input type="radio" name="inv-role" value={o.value} checked={on} onChange={() => setForm((f) => ({ ...f, role: o.value }))} className="sr-only" />
-                      <OptionIcon role={o.value}>
-                        <o.icon className="size-4" aria-hidden="true" />
-                      </OptionIcon>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium text-fg">{o.label}</span>
-                        <span className="mt-0.5 block text-sm text-fg-subtle">{ROLE_DETAIL[o.value]}</span>
-                      </span>
-                      <span className={cn("mt-1 grid size-4 shrink-0 place-items-center rounded-full border", on ? "border-fg bg-fg" : "border-line-strong")} aria-hidden="true">
-                        {on ? <span className="size-1.5 rounded-full bg-surface" /> : null}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <div className="flex gap-2 border-t border-line pt-4">
-              <Button type="submit" icon={<Send />} loading={busy === "invite"}>
+              <Field id="inv-role" label="Role">
+                <RolePicker id="inv-role" block value={form.role} label="Role" onChange={(role) => setForm((f) => ({ ...f, role }))} />
+              </Field>
+              <Button type="submit" icon={<Send />} loading={busy === "invite"} className="h-10">
                 Send invite
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setInviteOpen(false)}>
-                Cancel
-              </Button>
             </div>
+            <p className="mt-3 text-sm text-fg-subtle">
+              {`${ROLE_DETAIL[form.role]} They'll get an email to set their password.`}
+            </p>
           </form>
         </Card>
       ) : null}

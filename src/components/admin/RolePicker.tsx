@@ -74,8 +74,23 @@ export function OptionIcon({ role, children }: { role?: Role; children?: ReactNo
   );
 }
 
-export function RolePicker({ value, onChange, disabled, label }: { value: Role; onChange: (r: Role) => void; disabled?: boolean; label: string }) {
-  const { open, setOpen, anchor, panel, style } = useAnchoredPanel(320);
+export function RolePicker({
+  value,
+  onChange,
+  disabled,
+  label,
+  id,
+  block,
+}: {
+  value: Role;
+  onChange: (r: Role) => void;
+  disabled?: boolean;
+  label: string;
+  id?: string;
+  /** Full-width, form-height trigger (as in "Referred by") instead of the compact table one. */
+  block?: boolean;
+}) {
+  const { open, setOpen, anchor, panel, style } = useAnchoredPanel(block ? 360 : 320);
   const [active, setActive] = useState(0);
   const listId = useId();
   const current = ROLE_OPTIONS.find((o) => o.value === value) ?? ROLE_OPTIONS[0];
@@ -121,7 +136,11 @@ export function RolePicker({ value, onChange, disabled, label }: { value: Role; 
             }
           }
         }}
-        className="flex h-9 w-36 items-center gap-2 rounded-md border border-line-input bg-surface px-2.5 text-left text-sm text-fg shadow-xs outline-none transition-[border-color,box-shadow] hover:border-line-strong focus-visible:border-focus focus-visible:shadow-focus disabled:cursor-default disabled:bg-surface-muted disabled:text-fg-muted disabled:hover:border-line-input"
+        id={id}
+        className={cn(
+          "flex items-center rounded-md border border-line-input bg-surface text-left text-sm text-fg shadow-xs outline-none transition-[border-color,box-shadow] hover:border-line-strong focus-visible:border-focus focus-visible:shadow-focus disabled:cursor-default disabled:bg-surface-muted disabled:text-fg-muted disabled:hover:border-line-input",
+          block ? "h-10 w-full gap-2.5 px-3" : "h-9 w-36 gap-2 px-2.5",
+        )}
       >
         <CurrentIcon className={cn("size-4 shrink-0", value === "staff" ? "text-fg-subtle" : "text-accent")} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate font-medium">{current.label}</span>
