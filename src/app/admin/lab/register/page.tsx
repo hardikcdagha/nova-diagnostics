@@ -15,7 +15,7 @@ import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, mergeQuick, normName, patientName, sexFromTitle, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -75,6 +75,14 @@ function ageFromDob(dob: string, today: string) {
   return { years: "0", months: m ? String(m) : "", days: String(d) };
 }
 
+/** Whole years for the patient's title (Master / Miss for children): the age typed, else from the birthdate. */
+function ageForTitle(x: { years: string; months: string; days: string; dob: string }) {
+  const typed = titleYears(x.years, x.months, x.days);
+  if (typed != null || !x.dob) return typed;
+  const d = ageFromDob(x.dob, todayIST());
+  return d ? titleYears(d.years, d.months, d.days) : null;
+}
+
 /**
  * Once a patient's details are filled in from the address bar (?from=, ?patient=,
  * ?name=, ?home=), drop them from it, so Back or refresh opens a fresh form
@@ -99,6 +107,8 @@ export default function LabRegisterPage() {
   const [p, setP] = useState(blank);
   // True while the sex was filled in from a title in the name (so a later title can change it).
   const [sexFromName, setSexFromName] = useState(false);
+  // True while the title in the name (Mr. / Mrs. / Miss / Master) was put there from the sex, so it follows the sex and age.
+  const [autoTitle, setAutoTitle] = useState(false);
   const [patientId, setPatientId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   // Existing patients matching the typed name (Nova Lab orders, uploaded reports, patient records).
@@ -442,7 +452,8 @@ export default function LabRegisterPage() {
     setSaveError("");
     const input: RegisterInput = {
       patient_id: patientId,
-      patient_name: patientName(p.name),
+      // No title typed: Mr. / Mrs. / Miss / Master from the sex, so the report always has one.
+      patient_name: withTitle(patientName(p.name), p.sex, ageForTitle(p)),
       // No age typed but a birthdate known from an earlier visit: work the age out from it.
       ...(!p.years && !p.months && !p.days && p.dob && ageFromDob(p.dob, todayIST())
         ? (() => {
@@ -520,6 +531,7 @@ export default function LabRegisterPage() {
     setFeeTyped(null);
     setP(blank);
     setSexFromName(false);
+    setAutoTitle(false);
     setPatientId(null);
     setPicked([]);
     setDiscount("");
@@ -657,7 +669,7 @@ export default function LabRegisterPage() {
     setSaveError("");
     clearPrefillUrl();
     window.scrollTo({ top: 0 });
-    document.getElementById("rg-mobile")?.focus();
+    document.getElementById("rg-name")?.focus();
   };
 
   return (
@@ -696,48 +708,6 @@ export default function LabRegisterPage() {
           {/* Patient */}
           <Card>
             <h2 className="font-semibold text-fg">Patient and referrer</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-              <Field id="rg-mobile" label="Mobile" optional hint="Look up to reuse an earlier patient's details." error={err("mobile")}>
-                <Input
-                  id="rg-mobile"
-                  inputMode="tel"
-                  value={p.mobile}
-                  onChange={(e) => set("mobile", e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void lookup();
-                    }
-                  }}
-                  aria-invalid={errors.mobile ? true : undefined}
-                  aria-describedby={describedBy("rg-mobile", { hint: !errors.mobile, error: errors.mobile })}
-                />
-              </Field>
-              <Button variant="secondary" icon={<Search />} onClick={() => void lookup()} className="sm:mb-[1.625rem]">
-                Look up
-              </Button>
-            </div>
-            {matches.length ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {matches.map((m, i) => (
-                  <button
-                    key={`${m.name}-${i}`}
-                    type="button"
-                    onClick={() => pickMatch(m)}
-                    className="rounded-md border border-line-strong bg-canvas px-3 py-2 text-left text-sm hover:border-primary"
-                  >
-                    <span className="block font-medium text-fg">{m.name}</span>
-                    <span className="block text-xs text-fg-subtle">
-                      {[m.age_years != null ? `${m.age_years} y` : null, m.sex, m.source === "visit" ? "earlier visit" : "patient record"].filter(Boolean).join(" · ")}
-                    </span>
-                  </button>
-                ))}
-                <button type="button" onClick={() => setMatches([])} className="px-2 text-sm text-fg-subtle hover:text-fg">
-                  New person
-                </button>
-              </div>
-            ) : null}
-
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="relative">
                 <Field id="rg-name" label="Full name" required error={err("name")}>
@@ -757,6 +727,9 @@ export default function LabRegisterPage() {
                       const name = e.target.value;
                       // "Mr Navin Shah" sets Male, "Mrs ..." / "Miss ..." Female, unless staff already picked the sex themselves.
                       const titled = sexFromTitle(name);
+                      // Staff changed the title themselves: it no longer follows the sex.
+                      const lead = (s: string) => s.trim().split(/[\s.]+/)[0]?.toLowerCase() ?? "";
+                      if (lead(name) !== lead(p.name)) setAutoTitle(false);
                       setP((x) => ({ ...x, name, ...(titled && (!x.sex || sexFromName) ? { sex: titled } : {}) }));
                       setErrors((er) => ({ ...er, name: "", ...(titled ? { sex: "" } : {}) }));
                       if (titled && (!p.sex || sexFromName)) setSexFromName(true);
@@ -781,7 +754,12 @@ export default function LabRegisterPage() {
                     onBlur={() => {
                       window.setTimeout(() => setNameHits([]), 150);
                       // The title stays (it prints on the report), tidied: "mr chetan mota" -> "Mr. Chetan Mota".
-                      setP((x) => (x.name.trim() ? { ...x, name: patientName(x.name) } : x));
+                      // No title but the sex is chosen: put one in ("Hardik Dagha", Male -> "Mr. Hardik Dagha").
+                      if (!p.name.trim()) return;
+                      const tidy = patientName(p.name);
+                      const name = withTitle(tidy, p.sex, ageForTitle(p));
+                      setP((x) => ({ ...x, name }));
+                      if (name !== tidy) setAutoTitle(true);
                     }}
                     aria-invalid={errors.name ? true : undefined}
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
@@ -824,7 +802,11 @@ export default function LabRegisterPage() {
                     value={p.years}
                     placeholder="-"
                     onChange={(e) => {
-                      setP((x) => ({ ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" }));
+                      setP((x) => {
+                        const nx = { ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" };
+                        // A title we put in follows the age: Mr. <-> Master, Mrs. <-> Miss.
+                        return autoTitle && nx.name.trim() ? { ...nx, name: withTitle(nx.name, nx.sex, ageForTitle(nx), "any") } : nx;
+                      });
                       setErrors((er) => ({ ...er, age: "" }));
                     }}
                     className="pr-14 tabular"
@@ -862,6 +844,17 @@ export default function LabRegisterPage() {
                         onClick={() => {
                           set("sex", value);
                           setSexFromName(false);
+                          // Male puts "Mr." in front of the name (Female "Mrs.", children Master / Miss), and swaps a title of the other sex.
+                          if (!p.name.trim()) return;
+                          const name =
+                            value === "other"
+                              ? autoTitle
+                                ? stripTitle(p.name)
+                                : p.name
+                              : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
+                          if (name === p.name) return;
+                          setP((x) => ({ ...x, name }));
+                          setAutoTitle(value !== "other");
                         }}
                         className={`text-sm font-medium outline-none transition-colors focus-visible:shadow-focus ${i ? "border-l border-line-input" : ""} ${on ? "bg-primary text-fg-inverse" : "text-fg-muted hover:bg-surface-muted hover:text-fg"}`}
                       >
@@ -887,6 +880,28 @@ export default function LabRegisterPage() {
                     }} onAdd={addDoctor} />
                 </div>
               </div>
+              <Field id="rg-mobile" label="Mobile" optional hint="Look up to reuse an earlier patient's details." error={err("mobile")}>
+                <div className="flex gap-2">
+                  <Input
+                    id="rg-mobile"
+                    inputMode="tel"
+                    value={p.mobile}
+                    onChange={(e) => set("mobile", e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void lookup();
+                      }
+                    }}
+                    aria-invalid={errors.mobile ? true : undefined}
+                    aria-describedby={describedBy("rg-mobile", { hint: !errors.mobile, error: errors.mobile })}
+                    className="min-w-0 flex-1"
+                  />
+                  <Button variant="secondary" icon={<Search />} onClick={() => void lookup()} className="shrink-0">
+                    Look up
+                  </Button>
+                </div>
+              </Field>
               <Field id="rg-email" label="Email" optional error={err("email")}>
                 <Input
                   id="rg-email"
@@ -898,7 +913,27 @@ export default function LabRegisterPage() {
                   aria-describedby={describedBy("rg-email", { error: errors.email })}
                 />
               </Field>
-              <Field id="rg-address" label="Address" optional>
+              {matches.length ? (
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  {matches.map((m, i) => (
+                    <button
+                      key={`${m.name}-${i}`}
+                      type="button"
+                      onClick={() => pickMatch(m)}
+                      className="rounded-md border border-line-strong bg-canvas px-3 py-2 text-left text-sm hover:border-primary"
+                    >
+                      <span className="block font-medium text-fg">{m.name}</span>
+                      <span className="block text-xs text-fg-subtle">
+                        {[m.age_years != null ? `${m.age_years} y` : null, m.sex, m.source === "visit" ? "earlier visit" : "patient record"].filter(Boolean).join(" · ")}
+                      </span>
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setMatches([])} className="px-2 text-sm text-fg-subtle hover:text-fg">
+                    New person
+                  </button>
+                </div>
+              ) : null}
+              <Field id="rg-address" label="Address" optional className="sm:col-span-2">
                 <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
               </Field>
             </div>

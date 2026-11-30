@@ -24,6 +24,7 @@ import {
 import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { buildBillPdf } from "@/lib/lab/billPdf";
+import { titleYears, withTitle } from "@/lib/lab/titles";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
@@ -1029,7 +1030,8 @@ function EditDrawer({ open, onClose, bundle, onSaved }: { open: boolean; onClose
     setBusy(true);
     try {
       await updateVisit(v.id, {
-        patient_name: f.patient_name.trim(),
+        // Title follows the sex: no title gets Mr. / Mrs., and changing Male <-> Female swaps it.
+        patient_name: withTitle(f.patient_name.trim(), f.sex, titleYears(f.age_years, f.age_months, f.age_days), "opposite"),
         age_years: f.age_years ? Number(f.age_years) : null,
         age_months: f.age_months ? Number(f.age_months) : null,
         age_days: f.age_days ? Number(f.age_days) : null,
