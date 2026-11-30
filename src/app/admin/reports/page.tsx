@@ -108,7 +108,7 @@ function AdminReportsContent() {
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }, [linkedId]);
   const { toast, confirm } = useFeedback();
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
 
   const [reports, setReports] = useState<Report[]>([]);
   const [orderByLabNo, setOrderByLabNo] = useState<Record<string, { id: string; amount: number | null; balance: number | null }>>({});
@@ -580,7 +580,7 @@ function AdminReportsContent() {
               ) : (
                 <span />
               )}
-              {isAdmin ? (
+              {canEdit ? (
                 <Button variant="ghost" size="sm" icon={<Trash2 />} loading={busy === "delete"} onClick={() => void deleteReport()} className="text-danger hover:bg-danger-soft hover:text-danger">
                   Delete permanently
                 </Button>

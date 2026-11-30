@@ -90,7 +90,7 @@ export function RequestQueue<T extends QueueRow>({
 }) {
   const config = QUEUES[kind];
   const { toast, confirm } = useFeedback();
-  const { email, isAdmin, refreshCounts } = useStaff();
+  const { email, canEdit, refreshCounts } = useStaff();
   const { openComposer } = useAdminEmailComposer();
 
   const [rows, setRows] = useState<T[]>([]);
@@ -311,7 +311,7 @@ export function RequestQueue<T extends QueueRow>({
     if (!ok) return;
     const { error } = await supabase.from(config.table).delete().eq("id", selected.id);
     if (error) {
-      toast({ tone: "danger", title: "Not deleted", description: /admin/i.test(error.message) ? "Only an admin can delete this." : "Please try again." });
+      toast({ tone: "danger", title: "Not deleted", description: /admin/i.test(error.message) ? "You don't have access to delete this. Sign in again." : "Please try again." });
       return;
     }
     setRows((prev) => prev.filter((r) => r.id !== selected.id));
@@ -487,7 +487,7 @@ export function RequestQueue<T extends QueueRow>({
           ) : null
         }
         footer={
-          selected && isAdmin ? (
+          selected && canEdit ? (
             <div className="flex justify-end">
               <Button variant="ghost" size="sm" icon={<Trash2 />} onClick={() => void deleteRow()} className="text-danger hover:bg-danger-soft hover:text-danger">
                 Delete permanently
@@ -498,7 +498,7 @@ export function RequestQueue<T extends QueueRow>({
       >
         {selected ? (
           <div className="flex flex-col gap-6">
-            {isAdmin ? (
+            {canEdit ? (
               <div className="-mb-2 flex justify-end">
                 <Button variant="secondary" size="sm" icon={<Trash2 />} onClick={() => void deleteRow()} className="border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
                   Delete {config.singular}

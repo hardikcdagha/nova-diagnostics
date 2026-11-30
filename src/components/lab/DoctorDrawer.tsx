@@ -12,7 +12,7 @@ import { staffSupabase } from "@/lib/supabase/staffClient";
 
 export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast, confirm } = useFeedback();
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   const init = value === "new" ? null : value;
   const [f, setF] = useState({
     name: init?.name ?? "",
@@ -99,7 +99,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
         <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
-        {init && isAdmin ? (
+        {init && canEdit ? (
           <Button variant="secondary" size="sm" icon={<Trash2 />} disabled={busy} onClick={() => void remove()} className="self-start border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
             Remove doctor
           </Button>

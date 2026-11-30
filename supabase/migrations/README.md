@@ -254,3 +254,12 @@ payments to referring doctors in `lab_doctor_payouts`. Prices, the test
 catalogue and referring doctors were already editable by all staff.
 Permanent deletes and managing staff users stay admin-only. Apply after
 `20261201220000_staff_operations_access.sql`.
+
+## 20261201240000_staff_delete.sql (staff can delete)
+
+Any active staff member (staff, doctor, admin) can permanently delete
+patients, reports, website requests and lab orders, and remove report PDFs
+from the private `reports` bucket. Replaces `require_admin_to_delete()` and
+`lab_delete_visit()` with the same behaviour apart from the role check, and
+adds one storage delete policy. Verified results and payments still can't be
+deleted on their own. Managing staff users stays admin-only. No data changes.

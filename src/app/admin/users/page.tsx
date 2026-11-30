@@ -32,9 +32,9 @@ type StaffRow = {
 };
 
 const ROLE_DETAIL: Record<Role, string> = {
-  staff: "Opens and edits everything: orders, results, bills, prices, the test catalogue, referring doctors and their cuts, payments to doctors, analytics, inventory and the day book. Not Users or Activity, and can't permanently delete records.",
+  staff: "Opens and edits everything: orders, results, bills, prices, the test catalogue, referring doctors and their cuts, payments to doctors, analytics, inventory and the day book. Can delete records. Not Users or Activity.",
   doctor: "The same access as staff.",
-  admin: "Everything staff can do, plus Users, Activity and permanently deleting records.",
+  admin: "Everything staff can do, plus Users and Activity.",
 };
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;

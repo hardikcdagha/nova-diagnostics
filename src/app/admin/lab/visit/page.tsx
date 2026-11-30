@@ -115,7 +115,7 @@ function VisitInner() {
   const [manual, setManual] = useState<Set<string>>(new Set());
   const [comments, setComments] = useState<Record<string, string>>({});
   // Every staff role publishes directly (no review step); only admins may delete an order.
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen">("");
   const [centreName, setCentreName] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -500,7 +500,7 @@ function VisitInner() {
                 Cancel visit
               </Button>
             ) : null}
-            {isAdmin ? (
+            {canEdit ? (
               <Button variant="ghost" size="sm" icon={<Trash2 />} className="text-danger hover:text-danger" onClick={() => void removeVisit()}>
                 Delete order
               </Button>

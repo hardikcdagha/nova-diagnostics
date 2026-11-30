@@ -375,7 +375,7 @@ export async function deleteVisit(id: string) {
     if (/Could not find the function|schema cache/i.test(res.error.message ?? "")) {
       throw new LabError("Deleting orders isn't switched on yet. Ask for the admin delete migration (20261201100000) to be applied.");
     }
-    if (res.error.code === "42501") throw new LabError("Only an admin can delete an order.");
+    if (res.error.code === "42501") throw new LabError("You don't have access to delete orders. Sign in again.");
     throw new LabError(res.error.message || "The order couldn't be deleted. Please try again.");
   }
   const paths = ((res.data as { file_paths?: string[] } | null)?.file_paths ?? []).filter(Boolean);

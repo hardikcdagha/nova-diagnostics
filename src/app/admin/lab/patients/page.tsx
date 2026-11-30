@@ -74,7 +74,7 @@ const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN"
 
 export default function PatientsPage() {
   const router = useRouter();
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -211,7 +211,7 @@ export default function PatientsPage() {
   }, [visits, reports, records]);
 
   const person = people.find((p) => p.key === selected) ?? (people.length === 1 ? people[0] : null);
-  // Admins only. Nova Lab orders hold bills and payments, so a patient with orders can't be deleted.
+  // Any staff member. Nova Lab orders hold bills and payments, so a patient with orders can't be deleted.
   const deletePerson = async (p: Person) => {
     if (p.visits.length) {
       toast({ tone: "warning", title: "This patient has Nova Lab orders", description: `${p.visits.length} order${p.visits.length === 1 ? "" : "s"} with bills can't be deleted. Cancel an order from its page instead.` });
@@ -227,7 +227,7 @@ export default function PatientsPage() {
     try {
       if (p.reports.length) {
         const del = await db.from("reports").delete().in("id", p.reports.map((r) => r.id));
-        if (del.error) throw new Error(/admin/i.test(del.error.message) ? "Only an admin can delete patients." : explain(del.error, "Couldn't delete the reports."));
+        if (del.error) throw new Error(/admin/i.test(del.error.message) ? "You don't have access to delete patients. Sign in again." : explain(del.error, "Couldn't delete the reports."));
         const files = p.reports.map((r) => r.file_path).filter((f): f is string => Boolean(f));
         if (files.length) await db.storage.from("reports").remove(files);
       }
@@ -239,7 +239,7 @@ export default function PatientsPage() {
         ]);
         if (!others.count && !orders.count) {
           const rec = await db.from("patients").delete().eq("id", p.record.id);
-          if (rec.error) throw new Error(/admin/i.test(rec.error.message) ? "Only an admin can delete patients." : explain(rec.error, "Couldn't delete the patient record."));
+          if (rec.error) throw new Error(/admin/i.test(rec.error.message) ? "You don't have access to delete patients. Sign in again." : explain(rec.error, "Couldn't delete the patient record."));
         }
       }
       toast({ tone: "success", title: `${p.name} deleted` });
@@ -346,7 +346,7 @@ export default function PatientsPage() {
                     <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
                       Edit details
                     </Button>
-                    {isAdmin ? (
+                    {canEdit ? (
                       <Button size="sm" variant="secondary" icon={<Trash2 />} onClick={() => void deletePerson(person)} className="border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
                         Delete
                       </Button>
