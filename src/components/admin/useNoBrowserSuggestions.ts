@@ -2,7 +2,14 @@
 
 import { useEffect } from "react";
 
-const TYPING_TYPES = new Set(["", "text", "email", "tel", "number", "url"]);
+/**
+ * Only fields with no type attribute are turned into search boxes. React
+ * writes an explicit type (email, tel, text...) back onto the field on every
+ * keystroke; switching it away each time resets the cursor to the start, so
+ * text came out backwards ("nova" -> "aavvon"). Those fields only get
+ * autocomplete="off".
+ */
+const TYPING_TYPES = new Set([""]);
 
 /**
  * Stops the browser offering saved names, emails, phone numbers and
@@ -19,10 +26,10 @@ export function useNoBrowserSuggestions(el: HTMLElement | null) {
     const fix = (input: HTMLInputElement) => {
       const ac = input.getAttribute("autocomplete");
       if (ac && ac !== "off") return;
-      if (!TYPING_TYPES.has((input.getAttribute("type") ?? "").toLowerCase())) return;
       if (input.dataset.allowAutofill !== undefined) return;
+      if (ac !== "off") input.setAttribute("autocomplete", "off");
+      if (!TYPING_TYPES.has((input.getAttribute("type") ?? "").toLowerCase())) return;
       input.setAttribute("type", "search");
-      input.setAttribute("autocomplete", "off");
     };
     const scan = (node: ParentNode) => node.querySelectorAll("input").forEach(fix);
     scan(el);
