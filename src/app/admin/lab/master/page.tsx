@@ -18,7 +18,7 @@ const toCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0
 
 export default function LabMasterPage() {
   const [tab, setTab] = useState<Tab>("tests");
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   const [master, setMaster] = useState<Master | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
@@ -97,7 +97,7 @@ export default function LabMasterPage() {
               { value: "panels", label: "Panels", count: master?.panels.length },
               { value: "parameters", label: "Parameters", count: master?.parameters.length },
               { value: "lists", label: "Collection centres" },
-              ...(isAdmin ? [{ value: "signatures" as const, label: "Report signatures" }] : []),
+              ...(canEdit ? [{ value: "signatures" as const, label: "Report signatures" }] : []),
             ]}
           />
         </div>
@@ -120,7 +120,7 @@ export default function LabMasterPage() {
         error ? null : <Skeleton className="h-80 w-full" />
       ) : tab === "lists" ? (
         <ListsAndCentres master={master} onChanged={load} />
-      ) : tab === "signatures" && isAdmin ? (
+      ) : tab === "signatures" && canEdit ? (
         <ReportSignatures />
       ) : (
         <Card padded={false} className="overflow-hidden">
