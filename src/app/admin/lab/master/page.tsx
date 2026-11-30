@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, Checkbox, Drawer, EmptyState, Field, Input,
 import { loadMaster, saveCentre, saveDoctor, savePanel, saveParameter, saveTest, type Master } from "@/lib/lab/api";
 import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
-import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
+import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, missingStarterTests, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { doctorName } from "@/lib/lab/people";
 import { ReportSignatures } from "@/components/lab/ReportSignatures";
@@ -1125,13 +1125,24 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
   // Once loaded, offer the newer calculations and ranges without touching anything the lab edited.
   const loadedBefore = master.panels.some((p) => STARTER_PANELS.some((sp) => sp.code === p.code));
   const updates = loadedBefore ? planCatalogueUpdate(master) : [];
+  // Tests added to the starter list since it was loaded (existing tests are never changed).
+  const newTests = loadedBefore ? missingStarterTests(master) : [];
   const runUpdate = async () => {
     setError("");
-    setProgress({ done: 0, total: updates.length, label: "Starting" });
+    setProgress({ done: 0, total: updates.length + newTests.length || 1, label: "Starting" });
     try {
-      await applyCatalogueUpdate(master, (done, total, label) => setProgress({ done, total, label }));
+      let current = master;
+      if (newTests.length) {
+        await loadStarterCatalogue(current, (done, total, label) => setProgress({ done, total, label }));
+        current = await loadMaster();
+      }
+      if (planCatalogueUpdate(current).length) await applyCatalogueUpdate(current, (done, total, label) => setProgress({ done, total, label }));
       await onSaved();
-      toast({ tone: "success", title: "Catalogue updated", description: "New visits get the added values. Visits already registered keep their rows." });
+      toast({
+        tone: "success",
+        title: "Catalogue updated",
+        description: newTests.length ? `${newTests.length} new tests added at ₹0. Set their prices on Billable tests.` : "New visits get the added values. Visits already registered keep their rows.",
+      });
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. What was saved is kept; run it again to finish.");
@@ -1167,9 +1178,9 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
           <Button variant="ghost" onClick={onClose} disabled={Boolean(progress)}>
             Close
           </Button>
-          {updates.length ? (
+          {updates.length || newTests.length ? (
             <Button loading={Boolean(progress)} onClick={() => void runUpdate()}>
-              Apply {updates.length} update{updates.length === 1 ? "" : "s"}
+              {newTests.length ? `Add ${newTests.length} new test${newTests.length === 1 ? "" : "s"}` : `Apply ${updates.length} update${updates.length === 1 ? "" : "s"}`}
             </Button>
           ) : (
             <Button loading={Boolean(progress)} disabled={missing === 0 || loadedBefore} onClick={() => void run()}>
@@ -1181,6 +1192,19 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
     >
       <div className="flex flex-col gap-4 text-sm">
         {error ? <Alert tone="danger">{error}</Alert> : null}
+        {newTests.length ? (
+          <div className="rounded-md border border-line">
+            <p className="border-b border-line px-3 py-2 font-semibold text-fg">New tests to add ({newTests.length})</p>
+            <p className="px-3 pt-2 text-xs text-fg-subtle">Added at ₹0 with their parameters and ranges. Tests you already have are not changed.</p>
+            <ul className="max-h-72 columns-1 gap-4 overflow-y-auto px-3 py-2 sm:columns-2">
+              {newTests.map((n) => (
+                <li key={n} className="break-inside-avoid py-0.5 text-fg">
+                  {n}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {updates.length ? (
           <div className="rounded-md border border-line">
             <p className="border-b border-line px-3 py-2 font-semibold text-fg">Updates for the catalogue you loaded</p>

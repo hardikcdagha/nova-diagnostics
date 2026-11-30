@@ -3,21 +3,48 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ClipboardList, FlaskConical, Printer, Search, UserPlus, X } from "lucide-react";
+import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
-import { loadMaster, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
+import { loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
+import { buildBillPdf } from "@/lib/lab/billPdf";
 import { rupees } from "@/lib/lab/logic";
 import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
-import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
 import { countText, doctorName, loadOtherSources, mergeQuick, normName, properName, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
+
+/** Short names staff type for a test, from the lab's old reports (e.g. RFT for the kidney function test). */
+const TEST_ALIASES: Record<string, string[]> = {
+  rft: ["KFT"],
+  kft: ["KFT"],
+  rma: ["MALAG"],
+  mat: ["MALAG"],
+  sugar: ["FBS", "PPBS", "RBS"],
+  "bl sugar": ["FBS", "PPBS", "RBS"],
+  "bl. sugar": ["FBS", "PPBS", "RBS"],
+  bun: ["UREABUN"],
+  urea: ["UREABUN", "UREA"],
+  t3t4tsh: ["THYROID"],
+  typhi: ["TYPHIDOT", "WIDAL"],
+  "s.typhi": ["TYPHIDOT"],
+  igm: ["DENAB", "TYPHIDOT"],
+  dengue: ["NS1", "DENAB", "DENPROF"],
+  group: ["BLOODGRP"],
+  bilirubin: ["BILI"],
+  billirubin: ["BILI"],
+  ptinr: ["PTINR"],
+  "pt-inr": ["PTINR"],
+  "bt ct": ["BTCT"],
+  btct: ["BTCT"],
+  ua: ["URIC", "URINE"],
+  stool: ["STOOL"],
+};
 type Picked = { test: LabTest; price: number };
 type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
@@ -263,7 +290,7 @@ export default function LabRegisterPage() {
     if (!master) return [];
     const s = q.trim().toLowerCase();
     const pool = master.tests
-      .filter((t) => t.is_active && (s ? t.code.toLowerCase().startsWith(s) || t.name.toLowerCase().includes(s) : !t.code.startsWith("DEMO")))
+      .filter((t) => t.is_active && (s ? t.code.toLowerCase().startsWith(s) || t.name.toLowerCase().includes(s) || (TEST_ALIASES[s] ?? []).includes(t.code) : !t.code.startsWith("DEMO")))
       .sort((a, b) => a.name.localeCompare(b.name));
     // Single tests have no category; use their parameter's (or panel's) department.
     const dept = (t: LabTest) => {
@@ -398,6 +425,8 @@ export default function LabRegisterPage() {
       return;
     }
 
+    // "Create order and print receipt": open the bill's tab now, while the click still counts.
+    const billWin = enterResults ? null : window.open("", "_blank");
     setSaving(true);
     setSaveError("");
     const input: RegisterInput = {
@@ -440,6 +469,7 @@ export default function LabRegisterPage() {
         router.push(`/admin/lab/visit/?id=${res.visit_id}`);
         return;
       }
+      void openBill(res.visit_id, true, billWin);
       setDone({
         ...res,
         total,
@@ -462,6 +492,7 @@ export default function LabRegisterPage() {
       });
       window.scrollTo({ top: 0 });
     } catch (err) {
+      billWin?.close();
       const msg = err instanceof Error ? err.message : "";
       setSaveError(
         /lab_visit_has_age/.test(msg)
@@ -490,10 +521,19 @@ export default function LabRegisterPage() {
     setErrors({});
   };
 
-  const printReceipt = () => {
-    document.body.classList.add("print-receipt");
-    window.print();
-    window.setTimeout(() => document.body.classList.remove("print-receipt"), 500);
+  /** The order's A4 bill as a PDF, in a tab opened during the click (so the browser allows it). */
+  const openBill = async (visitId: string, letterhead: boolean, win: Window | null = window.open("", "_blank")) => {
+    try {
+      const bundle = await loadVisit(visitId);
+      const bytes = await buildBillPdf(bundle, { letterhead });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      if (win) win.location.href = url;
+      else window.open(url, "_blank");
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } catch (e) {
+      win?.close();
+      toast({ tone: "danger", title: "Couldn't make the bill", description: e instanceof Error ? e.message : undefined });
+    }
   };
 
   /* ---------- Saved ---------- */
@@ -529,64 +569,17 @@ export default function LabRegisterPage() {
               visit={{ lab_no: done.lab_no, patient_name: s.name, age_years: done.ageY, age_months: done.ageM, age_days: done.ageD, sex: s.sex, created_at: new Date().toISOString() }}
               tests={s.tests.map((x) => ({ test_id: x.test.id, test_name: x.test.name }))}
             />
-            <Button variant="secondary" icon={<Printer />} onClick={printReceipt}>
-              Print receipt
+            <Button variant="secondary" icon={<Printer />} onClick={() => void openBill(done.visit_id, true)}>
+              Print bill
+            </Button>
+            <Button variant="ghost" icon={<FileText />} onClick={() => void openBill(done.visit_id, false)}>
+              Bill for letterhead paper
             </Button>
             <Button variant="secondary" icon={<UserPlus />} onClick={reset}>
               Next patient
             </Button>
           </div>
         </Card>
-
-        <div id="print-area" className="hidden print:block">
-          <div className="mx-auto max-w-[80mm] font-sans text-[11px] leading-snug text-black">
-            <p className="text-center text-sm font-bold">{siteConfig.businessName}</p>
-            <p className="text-center">{siteConfig.address}</p>
-            <p className="text-center">{siteConfig.displayPhone}</p>
-            <hr className="my-2 border-black" />
-            <p>
-              Bill: <b>{done.bill_no}</b> · Lab no: <b>{done.lab_no}</b>
-            </p>
-            <p>{new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date())}</p>
-            <p>
-              {s.name} · {s.age} · {s.sex}
-            </p>
-            <p>Ref: {s.doctor}</p>
-            <hr className="my-2 border-black" />
-            {s.tests.map((x) => (
-              <p key={x.test.id} className="flex justify-between gap-2">
-                <span>{x.test.name}</span>
-                <span>{rupees(x.price)}</span>
-              </p>
-            ))}
-            <hr className="my-2 border-black" />
-            <p className="flex justify-between">
-              <span>Subtotal</span>
-              <span>{rupees(s.subtotal)}</span>
-            </p>
-            {s.discount ? (
-              <p className="flex justify-between">
-                <span>Discount</span>
-                <span>-{rupees(s.discount)}</span>
-              </p>
-            ) : null}
-            <p className="flex justify-between font-bold">
-              <span>Total</span>
-              <span>{rupees(done.total)}</span>
-            </p>
-            <p className="flex justify-between">
-              <span>Paid ({PAYMENT_MODES.find((m) => m.value === done.mode)?.label})</span>
-              <span>{rupees(done.paid)}</span>
-            </p>
-            <p className="flex justify-between font-bold">
-              <span>Balance</span>
-              <span>{rupees(done.total - done.paid)}</span>
-            </p>
-            {s.billTo !== "Patient" ? <p>Billed to: {s.billTo}</p> : null}
-            <hr className="my-2 border-black" />
-            <p className="text-center">Reports on WhatsApp and at novadiagnosticslab.com</p>
-          </div>
-        </div>
       </div>
     );
   }
