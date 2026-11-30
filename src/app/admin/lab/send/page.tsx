@@ -89,7 +89,7 @@ function SendInner() {
   if (error) {
     return (
       <div className="flex flex-col gap-4">
-        <Button href="/admin/lab" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
+        <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
           Orders &amp; reports
         </Button>
         <Alert tone="danger">{error}</Alert>
@@ -338,7 +338,7 @@ function SendInner() {
               <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
               Also listed under Orders & reports, Released reports, where you can re-send or revoke the link.
             </p>
-            <Button href="/admin/lab">Done</Button>
+            <Button href="/admin/reports/">Done</Button>
           </div>
         </>
       )}
