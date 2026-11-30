@@ -409,7 +409,7 @@ function VisitInner() {
     try {
       await deleteVisit(vv.id);
       toast({ tone: "success", title: `${vv.lab_no} deleted` });
-      router.push("/admin/lab");
+      router.push("/admin/reports/");
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't delete", description: e instanceof Error ? e.message : undefined });
     }
@@ -425,7 +425,7 @@ function VisitInner() {
   if (error) {
     return (
       <div className="flex flex-col gap-4">
-        <Button href="/admin/lab" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
+        <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
           Orders &amp; reports
         </Button>
         <Alert tone="danger">{error}</Alert>
@@ -477,7 +477,7 @@ function VisitInner() {
   return (
     <div className="flex flex-col gap-6 pb-24">
       <div className="flex flex-col gap-3">
-        <Button href="/admin/lab" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
+        <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
           Orders &amp; reports
         </Button>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
