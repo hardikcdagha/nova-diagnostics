@@ -218,3 +218,9 @@ constraint or an enum) and lets `staff_update_user()` set it. The app shows
 staff Workspace and Reports and Orders; doctors also Operations; admins
 everything. Admin-only database rules still check `role = 'admin'`.
 Redeploy `manage-staff` with it so invites accept the Doctor role.
+
+## 20261201160000_lab_visit_age_optional.sql (age optional)
+
+Drops `lab_visit_has_age`, so an order can be saved without an age. The app
+uses adult normal ranges when no age is given and leaves the age blank on
+labels, reports and bills.

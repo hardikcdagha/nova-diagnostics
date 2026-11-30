@@ -184,7 +184,7 @@ export default function WorksheetPage() {
                             <td rowSpan={items.length} className="py-1.5 pr-2 align-top">
                               {v.patient_name}
                               <span className="block text-[11px]">
-                                {formatAge(v.age_years, v.age_months, v.age_days)} / {v.sex}
+                                {[formatAge(v.age_years, v.age_months, v.age_days), v.sex].filter(Boolean).join(" / ")}
                               </span>
                             </td>
                           </>

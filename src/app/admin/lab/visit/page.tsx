@@ -496,7 +496,7 @@ function VisitInner() {
             </div>
             <p className="mt-1 text-lg font-medium text-fg">{v.patient_name}</p>
             <p className="text-sm text-fg-subtle">
-              {formatAge(v.age_years, v.age_months, v.age_days)} · {v.sex} · {v.mobile ? normalizeIndianMobile(v.mobile) : "no mobile"} · Ref: {v.doctor_name || "Walk-in / No referrer"}
+              {[formatAge(v.age_years, v.age_months, v.age_days), v.sex].filter(Boolean).join(" · ")} · {v.mobile ? normalizeIndianMobile(v.mobile) : "no mobile"} · Ref: {v.doctor_name || "Walk-in / No referrer"}
               {centreName ? ` · ${centreName}` : ""}
             </p>
             {v.clinical_notes ? <p className="mt-1 text-sm text-fg-muted">Notes: {v.clinical_notes}</p> : null}
@@ -1056,7 +1056,6 @@ function EditDrawer({ open, onClose, bundle, onSaved }: { open: boolean; onClose
   const save = async () => {
     if (f.patient_name.trim().length < 2) return toast({ tone: "warning", title: "Enter the name" });
     if (f.mobile && !isValidIndianMobile(f.mobile)) return toast({ tone: "warning", title: "Check the mobile number" });
-    if (!f.age_years && !f.age_months && !f.age_days) return toast({ tone: "warning", title: "Enter the age" });
     setBusy(true);
     try {
       await updateVisit(v.id, {

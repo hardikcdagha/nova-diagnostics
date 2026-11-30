@@ -186,7 +186,7 @@ export default function CollectionPage() {
                   <TD>
                     <span className="block font-medium">{r.patient_name}</span>
                     <span className="block text-xs text-fg-subtle">
-                      {formatAge(r.age_years, r.age_months, r.age_days)} · {r.sex}
+                      {[formatAge(r.age_years, r.age_months, r.age_days), r.sex].filter(Boolean).join(" · ")}
                       {r.clinical_notes?.includes("Recollection needed") ? <b className="ml-1 text-danger">· recollection</b> : null}
                     </span>
                   </TD>

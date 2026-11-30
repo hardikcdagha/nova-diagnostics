@@ -203,7 +203,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     const doctor = (v.doctor_name ?? "").split(",")[0].trim();
     const left: Array<[string, string]> = [
       ["Patient Name", v.patient_name],
-      ["Age / Sex", `${ageText(v)}${sex ? ` / ${sex}` : ""}`],
+      ["Age / Sex", [ageText(v), sex].filter(Boolean).join(" / ") || "-"],
       ["Referred By", doctor || "Self"],
     ];
     const right: Array<[string, string]> = [
