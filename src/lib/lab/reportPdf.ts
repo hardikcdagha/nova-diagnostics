@@ -97,6 +97,16 @@ async function signatureBytes(path: string) {
   }
 }
 
+/** A short reference interval for the range column ("< 200", ">= 40", "4.6 - 8.0") when the full text is long. */
+function compactRange(low: number | null, high: number | null, decimals: number) {
+  const fmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const step = 10 ** -Math.max(0, decimals);
+  if (low != null && high != null) return high >= 1000 && low > 0 ? `>= ${fmt(low)}` : `${fmt(low)} - ${fmt(high)}`;
+  if (high != null) return `< ${fmt(high + step)}`;
+  if (low != null) return `>= ${fmt(low)}`;
+  return null;
+}
+
 export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Report ${input.visit.lab_no} - ${input.visit.patient_name}`);
@@ -304,12 +314,14 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
       else groups.push({ panel, rows: [r] });
     }
 
-    // Each test: centred title, its own column headings, then the rows.
+    // Each test starts on a new page: centred title, its own column headings, then the rows.
     current = null;
-    ensure(testIndex > 0 ? 92 : 80);
-    if (testIndex > 0) y -= 12;
+    if (testIndex > 0) newPage();
+    else ensure(80);
     testTitle(test.test_name);
     current = test.test_name;
+    // Long reference guidance (e.g. lipid risk bands) is printed once under the table, not in the column.
+    const guide: Array<[string, string]> = [];
 
     for (const g of groups) {
       if (g.panel?.new_page && y < HEADER_BOTTOM - 220) newPage();
@@ -361,7 +373,10 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         const nameLines = wrap(regular, name, 9.5, C.name.w);
         const resultLines = wrap(resultFont, display, 9.5, C.result.w - (flagTag ? 14 : 0));
         const unitLines = wrap(regular, r.unit ?? "", 9, C.unit.w);
-        const rangeLines = wrap(regular, r.ref_text ?? "", 9, C.range.w);
+        const fullRange = r.ref_text ?? "";
+        const short = fullRange.length > 26 ? compactRange(r.ref_low, r.ref_high, p.decimals) : null;
+        if (short) guide.push([name, fullRange]);
+        const rangeLines = wrap(regular, short ?? fullRange, 9, C.range.w);
         const lines = Math.max(nameLines.length, resultLines.length, unitLines.length, rangeLines.length, 1);
         ensure(lines * LH + 6);
         nameLines.forEach((ln, i) => text(ln, C.name.x, y - i * LH, 9.5));
@@ -403,6 +418,13 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         note("Interpretation:", g.panel.interpretation);
         y -= 3;
       }
+    }
+    if (guide.length) {
+      y -= 4;
+      ensure(24);
+      text("REFERENCE GUIDE", C.name.x, y, 7.5, bold, TEXT2);
+      y -= 12;
+      for (const [label, body] of guide) note(`${label}:`, body, 7.5);
     }
     y -= 6;
   });
