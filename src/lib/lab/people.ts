@@ -35,6 +35,15 @@ export function properName(name: string) {
     .join(" ");
 }
 
+/**
+ * A referring doctor's name as saved: "Dr" in front and each word capitalised.
+ * "heena dagha", "dr. heena dagha" and "DR HEENA DAGHA" all become "Dr Heena Dagha".
+ */
+export function doctorName(raw: string) {
+  const rest = raw.trim().replace(/^(dr|doctor)\b\.?\s*/i, "").trim();
+  return rest ? `Dr ${properName(rest)}` : "";
+}
+
 /** Whole years from a YYYY-MM-DD birthdate to today (India time). */
 export function yearsFromDob(dob: string) {
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
