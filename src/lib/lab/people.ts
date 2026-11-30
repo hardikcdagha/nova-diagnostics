@@ -52,6 +52,24 @@ export function sexFromTitle(name: string): "male" | "female" | null {
   return null;
 }
 
+/** How each title is written on the report. */
+const TITLE_FORM: Record<string, string> = {
+  mr: "Mr.", mrs: "Mrs.", ms: "Ms.", miss: "Miss", master: "Master", mast: "Master",
+  shri: "Shri", shree: "Shri", sri: "Shri", smt: "Smt.", shrimati: "Smt.", kumari: "Kumari", kum: "Kumari", km: "Kumari", kumary: "Kumari",
+};
+
+/**
+ * A patient's name as saved and printed: the title kept in its usual form and
+ * each word capitalised. "mr chetan mota" -> "Mr. Chetan Mota", "MRS BHARTI
+ * LODAYA" -> "Mrs. Bharti Lodaya"; a name without a title is just tidied.
+ */
+export function patientName(name: string) {
+  const t = name.trim().replace(/\s+/g, " ");
+  const m = t.match(/^([A-Za-z]+)\.?\s+(.+)$/);
+  const form = m ? TITLE_FORM[m[1].toLowerCase()] : undefined;
+  return form ? `${form} ${properName(m![2])}` : properName(t);
+}
+
 /** The name without a leading Mr / Mrs / Miss / Master etc. ("Mr. Navin Shah" -> "Navin Shah"). */
 export function stripTitle(name: string) {
   const t = name.trim();
