@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Boxes, ClipboardList, FileCheck2, PhoneCall, TestTube2, Wallet } from "lucide-react";
+import { ArrowRight, Boxes, ClipboardList, FileCheck2, TestTube2, Wallet } from "lucide-react";
 import { Card, Segmented } from "@/components/ds";
 import { loadInventory, stockStatus } from "@/lib/lab/inventory";
 import { rupees } from "@/lib/lab/logic";
@@ -115,8 +115,6 @@ export function LabTodayStrip() {
   const queues = [
     { href: "/admin/lab/collection", icon: TestTube2, label: "To collect", value: String(c.collect), warn: c.collect > 0 },
     { href: "/admin/lab", icon: ClipboardList, label: "Results pending", value: String(c.pending), warn: c.pending > 0 },
-    { href: "/admin/lab/review", icon: BadgeCheck, label: "Needs review", value: String(c.review), warn: c.review > 0 },
-    { href: "/admin/lab/critical", icon: PhoneCall, label: "Critical calls", value: String(c.critical), danger: c.critical > 0 },
     { href: "/admin/lab", icon: FileCheck2, label: "Ready to release", value: String(c.publish), warn: c.publish > 0 },
     { href: "/admin/lab/daybook", icon: Wallet, label: "Collected", value: rupees(c.collected) },
     { href: "/admin/lab/inventory", icon: Boxes, label: "Stock alerts", value: String(c.stock), warn: c.stock > 0 },
@@ -148,15 +146,15 @@ export function LabTodayStrip() {
           </div>
         ))}
       </dl>
-      <ul className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">
-        {queues.map(({ href, icon: Icon, label, value, warn, danger }) => (
+      <ul className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+        {queues.map(({ href, icon: Icon, label, value, warn }) => (
           <li key={label}>
             <Link href={href} className="flex h-full flex-col gap-1 px-5 py-3.5 transition-colors hover:bg-surface-muted">
               <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
                 <Icon className="size-3.5" aria-hidden="true" />
                 {label}
               </span>
-              <span className={`text-lg font-semibold tabular ${danger ? "text-danger" : warn ? "text-warning" : "text-fg"}`}>{value}</span>
+              <span className={`text-lg font-semibold tabular ${warn ? "text-warning" : "text-fg"}`}>{value}</span>
             </Link>
           </li>
         ))}

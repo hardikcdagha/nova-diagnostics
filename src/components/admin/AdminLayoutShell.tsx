@@ -7,14 +7,10 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ClipboardList,
-  BadgeCheck,
   BarChart3,
   Boxes,
-  PhoneCall,
   TestTube2,
-  ClipboardCheck,
   NotebookText,
-  ShieldCheck,
   Users,
   Stethoscope,
   FlaskConical,
@@ -85,15 +81,9 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { href: QUEUES.enquiry.path, label: "Enquiries", icon: ClipboardList, countKey: "enquiry" },
     ],
   },
-  {
-    label: "Lab",
-    items: [
-      { href: "/admin/lab/worksheet", label: "Bench worksheets", icon: ClipboardCheck },
-      { href: "/admin/lab/review", label: "Review and sign-off", icon: BadgeCheck },
-      { href: "/admin/lab/critical", label: "Critical calls", icon: PhoneCall },
-      { href: "/admin/lab/qc", label: "Quality control", icon: ShieldCheck },
-    ],
-  },
+  // Lab (Bench worksheets, Review and sign-off, Critical calls, Quality control) is
+  // hidden from the menu for now; the pages still work at /admin/lab/worksheet,
+  // /admin/lab/review, /admin/lab/critical and /admin/lab/qc.
   {
     label: "Operations",
     items: [
