@@ -7,12 +7,6 @@ import { siteConfig } from "@/config/site";
 
 export type QueueKind = "home" | "prescription" | "enquiry";
 
-export const ADMIN_EMAILS = new Set([
-  "hardikd@novadiagnosticslab.com",
-  "daghac@novadiagnosticslab.com",
-  "sujeetsingh@novadiagnosticslab.com",
-]);
-
 type QueueConfig = {
   table: "home_collection_requests" | "prescription_requests" | "contact_enquiries";
   title: string;
