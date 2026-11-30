@@ -16,6 +16,7 @@ import { PDFDocument, StandardFonts, degrees, rgb, type PDFEmbeddedPage, type PD
 import { formatAge, formatNumber } from "./logic";
 import type { LabPanel, LabParameter, LabResult, LabVisit, LabVisitTest } from "./types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
+import { drawLetterheadFooter, drawLetterheadHeader, drawRoundedBox } from "@/lib/pdf/brand";
 
 const W = 595.28;
 const H = 841.89;
@@ -55,25 +56,7 @@ const DOCTORS = {
   pathologist: { name: "Dr. Sujeet N. Singh", lines: ["MBBS, DDR, AFIH, MBA", "Pathologist, Reg. No. 2003/05/2155"] },
 };
 
-const LAB = {
-  address: "Shop No. 27, Daffodils CHS, Plot No 1-1 & 1-2, Sector-14, Vashi, Navi Mumbai - 400703, Maharashtra, India",
-  contactLine: "Tel: +91 8433706778  /  Call: +91 8898989096   \u2022   Email: contact@novadiagnosticslab.com",
-};
 
-/**
- * The NOVA wordmark as vector shapes (measured from public/images/nova-logo.jpg,
- * artwork units, y down), so the logo prints sharp at any size.
- */
-const LOGO = {
-  width: 705, // x 84 to 789
-  height: 171, // y 81 to 252
-  ox: 84,
-  oy: 81,
-  N: { color: rgb(0xd2 / 255, 0x46 / 255, 0x47 / 255), paths: ["M84 82 H121 V251 H84 Z", "M180 82 H217 V251 H180 Z", "M84 82 H123 L217 251 H178 Z"] },
-  O: { color: rgb(0xe7 / 255, 0xa2 / 255, 0x3d / 255), cx: 335, cy: 166.5, r: 68.5, stroke: 36 },
-  V: { color: rgb(0x62 / 255, 0x9d / 255, 0x5b / 255), paths: ["M441 82 H482 L525 207 L568 82 H609 L545 251 H505 Z"] },
-  A: { color: rgb(0x49 / 255, 0x95 / 255, 0xa3 / 255), paths: ["M688 82 H721 L789 251 H753 L743 226 H666 L656 251 H620 Z"], counter: "M704.5 130 L728 188 H681 Z" },
-};
 
 export type ReportInput = {
   visit: LabVisit;
@@ -205,51 +188,14 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   };
   const hline = (yy: number, thickness: number, color = RULE, x1 = M, x2 = RIGHT) => page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
 
-  /** Letters spread evenly across a width (like the logo's "D I A G N O S T I C S"). */
-  const spaced = (str: string, x: number, yy: number, width: number, size: number, font: PDFFont, color = INK) => {
-    const chars = [...str];
-    const total = chars.reduce((n, ch) => n + font.widthOfTextAtSize(ch, size), 0);
-    const gap = chars.length > 1 ? (width - total) / (chars.length - 1) : 0;
-    let cx = x;
-    for (const ch of chars) {
-      page.drawText(ch, { x: cx, y: yy, size, font, color });
-      cx += font.widthOfTextAtSize(ch, size) + gap;
-    }
-  };
-
-  function logo(x: number, top: number, width: number) {
-    const k = width / LOGO.width;
-    const at = { x: x - LOGO.ox * k, y: top + LOGO.oy * k, scale: k };
-    for (const letter of [LOGO.N, LOGO.V, LOGO.A]) for (const d of letter.paths) page.drawSvgPath(d, { ...at, color: letter.color, borderWidth: 0 });
-    page.drawSvgPath(LOGO.A.counter, { ...at, color: rgb(1, 1, 1), borderWidth: 0 });
-    page.drawEllipse({ x: x + (LOGO.O.cx - LOGO.ox) * k, y: top - (LOGO.O.cy - LOGO.oy) * k, xScale: LOGO.O.r * k, yScale: LOGO.O.r * k, borderColor: LOGO.O.color, borderWidth: LOGO.O.stroke * k });
-    const below = top - LOGO.height * k;
-    spaced("DIAGNOSTICS", x + 0.5, below - 12, width - 1, 9.5, regular, TEXT2);
-    const slogan = "Committed to Care!";
-    const sw = italic.widthOfTextAtSize(slogan, 7);
-    const sx = x + (width - sw) / 2;
-    page.drawText(slogan, { x: sx, y: below - 22.5, size: 7, font: italic, color: MUTED });
-    const ly = below - 20.2;
-    page.drawLine({ start: { x: x + 2, y: ly }, end: { x: sx - 5, y: ly }, thickness: 0.45, color: MUTED });
-    page.drawLine({ start: { x: sx + sw + 5, y: ly }, end: { x: x + width - 2, y: ly }, thickness: 0.45, color: MUTED });
-  }
-
   const withLetterhead = input.letterhead !== false;
 
   function header() {
     if (!withLetterhead) return;
-    const lw = 150;
-    logo((W - lw) / 2, H - 26, lw);
+    drawLetterheadHeader(page, { regular, italic });
   }
 
-  /** Rectangle with rounded corners, outline only. */
-  const roundedBox = (x: number, top: number, w: number, h: number, r: number, color = RULE, thickness = 0.7) =>
-    page.drawSvgPath(`M${r} 0 H${w - r} A${r} ${r} 0 0 1 ${w} ${r} V${h - r} A${r} ${r} 0 0 1 ${w - r} ${h} H${r} A${r} ${r} 0 0 1 0 ${h - r} V${r} A${r} ${r} 0 0 1 ${r} 0 Z`, {
-      x,
-      y: top,
-      borderColor: color,
-      borderWidth: thickness,
-    });
+  const roundedBox = (x: number, top: number, w: number, h: number, r: number, color = RULE, thickness = 0.7) => drawRoundedBox(page, x, top, w, h, r, color, thickness);
 
   function patientBlock() {
     const top = HEADER_BOTTOM - 6;
@@ -496,9 +442,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
 
     if (withLetterhead) {
       // Footer as on the lab's letterhead: address, then phone and email.
-      hline(56, 0.6, RULE_STRONG);
-      textCenter(LAB.address, 41, 8, regular, TEXT2);
-      textCenter(LAB.contactLine, 29, 8, regular, TEXT2);
+      drawLetterheadFooter(page, regular, M);
       if (pages.length > 1) textRight(`Page ${i + 1} of ${pages.length}`, RIGHT, 14, 7, regular, MUTED);
     } else if (pages.length > 1) {
       // Pre-printed paper has its own footer, so the page number sits between the signatures.

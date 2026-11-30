@@ -2,7 +2,7 @@
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
@@ -24,10 +24,10 @@ import {
 } from "@/lib/lab/api";
 import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
+import { buildBillPdf } from "@/lib/lab/billPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
-import { siteConfig } from "@/config/site";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
 type Row = {
@@ -877,6 +877,7 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
   const [refund, setRefund] = useState(false);
   const [busy, setBusy] = useState(false);
   const [discount, setDiscount] = useState(inv ? String(Number(inv.discount_inr)) : "0");
+  const [printing, setPrinting] = useState<"" | "letterhead" | "plain">("");
 
   if (!inv) return <Alert tone="warning">This visit has no bill.</Alert>;
   const paid = bundle.payments.reduce((s, p) => s + Number(p.amount_inr), 0);
@@ -921,10 +922,22 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
     }
   };
 
-  const print = () => {
-    document.body.classList.add("print-receipt");
-    window.print();
-    window.setTimeout(() => document.body.classList.remove("print-receipt"), 500);
+  // The bill as an A4 PDF, opened in a new tab to print or save.
+  const printBill = async (letterhead: boolean) => {
+    const win = window.open("", "_blank");
+    setPrinting(letterhead ? "letterhead" : "plain");
+    try {
+      const bytes = await buildBillPdf(bundle, { letterhead });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      if (win) win.location.href = url;
+      else window.open(url, "_blank");
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } catch (e) {
+      win?.close();
+      toast({ tone: "danger", title: "Couldn't make the bill", description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setPrinting("");
+    }
   };
 
   return (
@@ -932,9 +945,14 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
       <Card padded={false} className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
           <h2 className="font-semibold text-fg">Bill {inv.bill_no}</h2>
-          <Button size="sm" variant="secondary" icon={<Printer />} onClick={print}>
-            Print receipt
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" icon={<Printer />} loading={printing === "letterhead"} disabled={printing !== ""} onClick={() => void printBill(true)}>
+              Print bill
+            </Button>
+            <Button size="sm" variant="ghost" icon={<FileText />} loading={printing === "plain"} disabled={printing !== ""} onClick={() => void printBill(false)}>
+              For letterhead paper
+            </Button>
+          </div>
         </div>
         <Table>
           <TBody>
@@ -1014,45 +1032,6 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
           <p className="text-xs text-fg-subtle">Paid so far {rupees(paid)}. Payments can&apos;t be edited; correct mistakes with a refund.</p>
         </div>
       </Card>
-
-      <div id="print-area" className="hidden print:block">
-        <div className="mx-auto max-w-[80mm] font-sans text-[11px] leading-snug text-black">
-          <p className="text-center text-sm font-bold">{siteConfig.businessName}</p>
-          <p className="text-center">{siteConfig.address}</p>
-          <p className="text-center">{siteConfig.displayPhone}</p>
-          <hr className="my-2 border-black" />
-          <p>
-            Bill: <b>{inv.bill_no}</b> · Lab no: <b>{bundle.visit.lab_no}</b>
-          </p>
-          <p>
-            {bundle.visit.patient_name} · {formatAge(bundle.visit.age_years, bundle.visit.age_months, bundle.visit.age_days)} · {bundle.visit.sex}
-          </p>
-          <hr className="my-2 border-black" />
-          {bundle.tests.filter((t) => t.status !== "cancelled").map((t) => (
-            <p key={t.id} className="flex justify-between gap-2">
-              <span>{t.test_name}</span>
-              <span>{rupees(Number(t.price_inr))}</span>
-            </p>
-          ))}
-          <hr className="my-2 border-black" />
-          <p className="flex justify-between">
-            <span>Discount</span>
-            <span>-{rupees(Number(inv.discount_inr))}</span>
-          </p>
-          <p className="flex justify-between font-bold">
-            <span>Total</span>
-            <span>{rupees(Number(inv.total_inr))}</span>
-          </p>
-          <p className="flex justify-between">
-            <span>Paid</span>
-            <span>{rupees(paid)}</span>
-          </p>
-          <p className="flex justify-between font-bold">
-            <span>Balance</span>
-            <span>{rupees(bundle.balance)}</span>
-          </p>
-        </div>
-      </div>
     </div>
   );
 }
