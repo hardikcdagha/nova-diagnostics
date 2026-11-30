@@ -9,13 +9,14 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Mail, MessageCircle, Printer } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Mail, MessageCircle, Printer, Send } from "lucide-react";
 import { Alert, Button, Card, Input, Skeleton, useFeedback } from "@/components/ds";
 import { loadVisit, updateVisit, type VisitBundle } from "@/lib/lab/api";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { displayName, isStaffNumber, whatsappLink } from "@/lib/staff";
 import { siteConfig } from "@/config/site";
+import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 import { normalizeIndianMobile } from "@/lib/utils";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -54,7 +55,10 @@ function SendInner() {
   const [centreName, setCentreName] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<"" | "email" | "full" | "full-print" | "plain" | "plain-print">("");
+  const [busy, setBusy] = useState<"" | "email" | "whatsapp" | "full" | "full-print" | "plain" | "plain-print">("");
+  // Nova's own WhatsApp (Evolution API): true connected, false disconnected, null not set up.
+  const [waConnected, setWaConnected] = useState<boolean | null | undefined>(undefined);
+  const [waSent, setWaSent] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) {
@@ -84,6 +88,7 @@ function SendInner() {
 
   useEffect(() => {
     void Promise.resolve().then(load);
+    void whatsappConnected().then(setWaConnected);
   }, [load]);
 
   if (error) {
@@ -147,6 +152,20 @@ function SendInner() {
     } catch (e) {
       win?.close();
       toast({ tone: "danger", title: "Couldn't get the PDF", description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const sendWhatsApp = async () => {
+    if (!report) return;
+    setBusy("whatsapp");
+    try {
+      const r = await sendReportOnWhatsApp(report.id);
+      setWaSent(true);
+      toast({ tone: "success", title: "Sent on WhatsApp", description: r.pdf ? "The PDF and link were sent from Nova's WhatsApp." : "The report link was sent from Nova's WhatsApp." });
+    } catch (e) {
+      toast({ tone: "danger", title: "WhatsApp not sent", description: e instanceof Error ? e.message : undefined });
     } finally {
       setBusy("");
     }
@@ -236,22 +255,31 @@ function SendInner() {
                   <p className="text-sm text-fg-subtle">
                     {staffNo
                       ? "This order has a staff number, so it isn't sent to the patient."
-                      : v.mobile
-                        ? `Opens WhatsApp with the report link for ${normalizeIndianMobile(v.mobile)}.`
-                        : "No mobile number on this order."}
+                      : !v.mobile
+                        ? "No mobile number on this order."
+                        : waConnected
+                          ? `Sends the PDF and link from Nova's WhatsApp to ${normalizeIndianMobile(v.mobile)}.`
+                          : `Opens WhatsApp with the report link for ${normalizeIndianMobile(v.mobile)}.`}
                   </p>
+                  {waConnected === false ? <p className="mt-1 text-xs font-medium text-warning">Nova&apos;s WhatsApp is disconnected. Use Open in WhatsApp for now.</p> : null}
+                  {waSent ? <p className="mt-1 text-xs font-medium text-success">Sent on WhatsApp.</p> : null}
                 </div>
               </div>
               <div className="mt-auto flex flex-wrap gap-2">
+                {waConnected && report && token && v.mobile && !staffNo ? (
+                  <Button icon={<Send />} loading={busy === "whatsapp"} disabled={busy !== ""} onClick={() => void sendWhatsApp()}>
+                    {waSent ? "Send again" : "Send on WhatsApp"}
+                  </Button>
+                ) : null}
                 {wa ? (
-                  <Button href={wa} external icon={<MessageCircle />}>
-                    Send on WhatsApp
+                  <Button href={wa} external variant={waConnected ? "secondary" : "primary"} icon={<MessageCircle />}>
+                    Open in WhatsApp
                   </Button>
-                ) : (
+                ) : !waConnected ? (
                   <Button icon={<MessageCircle />} disabled>
-                    Send on WhatsApp
+                    Open in WhatsApp
                   </Button>
-                )}
+                ) : null}
                 <Button
                   variant="secondary"
                   icon={<Copy />}
