@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, Search, UserPlus, X } from "lucide-react";
+import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
 import { loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
@@ -88,7 +88,7 @@ const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "C
 const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
 
 export default function LabRegisterPage() {
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const { isAdmin } = useStaff();
   // Doctor's referral fee: worked out from their rate unless an admin types an amount.
   const [feeTyped, setFeeTyped] = useState<string | null>(null);
@@ -112,6 +112,7 @@ export default function LabRegisterPage() {
   const [collected, setCollected] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [q, setQ] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
   const [discount, setDiscount] = useState("");
   const [discountNote, setDiscountNote] = useState("");
   const [payAmount, setPayAmount] = useState<string | null>(null);
@@ -313,7 +314,9 @@ export default function LabRegisterPage() {
       .sort(([a], [b]) => (GROUP_ORDER.indexOf(a) + 1 || 99) - (GROUP_ORDER.indexOf(b) + 1 || 99))
       .map(([name, tests]) => ({ name, tests }));
   }, [master, q]);
-  const firstMatch = q.trim() ? groups[0]?.tests[0] : undefined;
+  // While filtering: the matches in screen order, and the one ↑/↓ has highlighted (Enter adds it).
+  const testHits = q.trim() ? groups.flatMap((g) => g.tests) : [];
+  const activeTest = testHits[Math.min(activeIdx, testHits.length - 1)] ?? undefined;
 
   const toggle = (t: LabTest) => {
     setPicked((list) => (list.some((x) => x.test.id === t.id) ? list.filter((x) => x.test.id !== t.id) : [...list, { test: t, price: priceFor(t) }]));
@@ -634,6 +637,23 @@ export default function LabRegisterPage() {
     setErrors((e) => ({ ...e, [k === "years" || k === "months" || k === "days" ? "age" : k]: "" }));
   };
 
+  /** Empties every field (patient, tests, bill) for a fresh order; asks first if anything was filled in. */
+  const clearForm = async () => {
+    const filled = Boolean(p.name || p.mobile || p.email || p.years || p.address || p.doctor || p.sex || picked.length || discount || reference);
+    if (filled) {
+      const ok = await confirm({ title: "Clear the form?", description: "Everything typed and ticked here is removed, so you can start a fresh order.", confirmLabel: "Clear form", cancelLabel: "Keep it" });
+      if (!ok) return;
+    }
+    reset();
+    setQ("");
+    setActiveIdx(0);
+    setNameHits([]);
+    setSaveError("");
+    clearPrefillUrl();
+    window.scrollTo({ top: 0 });
+    document.getElementById("rg-mobile")?.focus();
+  };
+
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -641,7 +661,12 @@ export default function LabRegisterPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-fg">New registration</h1>
           <p className="mt-1 text-sm text-fg-subtle">Patient, tests and bill in one go. The lab number is given when you save.</p>
         </div>
-        {homeId ? <Badge tone="info">From a home-collection booking</Badge> : null}
+        <div className="flex items-center gap-2">
+          {homeId ? <Badge tone="info">From a home-collection booking</Badge> : null}
+          <Button type="button" variant="secondary" size="sm" icon={<RotateCcw />} onClick={() => void clearForm()}>
+            Clear form
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
@@ -845,17 +870,33 @@ export default function LabRegisterPage() {
                   id="rg-tests"
                   type="search"
                   value={q}
-                  onChange={(e) => setQ(e.target.value)}
+                  onChange={(e) => {
+                    setQ(e.target.value);
+                    setActiveIdx(0);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") {
+                    if (e.key === "ArrowDown" && testHits.length) {
                       e.preventDefault();
-                      if (firstMatch) {
-                        toggle(firstMatch);
-                        setQ("");
-                      }
+                      setActiveIdx((i) => Math.min(i + 1, testHits.length - 1));
+                    } else if (e.key === "ArrowUp" && testHits.length) {
+                      e.preventDefault();
+                      setActiveIdx((i) => Math.max(i - 1, 0));
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (!activeTest) return;
+                      // Enter adds the highlighted test (never un-ticks one) and clears the box for the next test.
+                      if (!picked.some((x) => x.test.id === activeTest.id)) toggle(activeTest);
+                      else toast({ tone: "info", title: `${activeTest.name} is already added` });
+                      setQ("");
+                      setActiveIdx(0);
+                    } else if (e.key === "Escape" && q) {
+                      e.preventDefault();
+                      setQ("");
+                      setActiveIdx(0);
                     }
                   }}
-                  placeholder="Filter: CBC, thyroid, sugar…"
+                  aria-activedescendant={activeTest ? `rg-test-${activeTest.id}` : undefined}
+                  placeholder="Type a test, ↑↓ to choose, Enter to add"
                   aria-label="Filter tests"
                   aria-invalid={errors.tests ? true : undefined}
                   className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
@@ -871,13 +912,26 @@ export default function LabRegisterPage() {
                     {g.tests.map((t) => {
                       const on = picked.some((x) => x.test.id === t.id);
                       return (
-                        <li key={t.id}>
-                          <label className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${on ? "bg-teal-50" : "hover:bg-surface-muted"}`}>
+                        <li
+                          key={t.id}
+                          id={`rg-test-${t.id}`}
+                          ref={(el) => {
+                            if (el && activeTest?.id === t.id) el.scrollIntoView({ block: "nearest" });
+                          }}
+                        >
+                          <label
+                            onMouseEnter={() => {
+                              const i = testHits.findIndex((m) => m.id === t.id);
+                              if (i >= 0) setActiveIdx(i);
+                            }}
+                            className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${activeTest?.id === t.id ? "bg-surface-muted shadow-[inset_3px_0_0_var(--color-accent)]" : on ? "bg-teal-50" : "hover:bg-surface-muted"}`}
+                          >
                             <input type="checkbox" checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
                             <span className="min-w-0 flex-1">
                               <span className={`text-sm ${on ? "font-semibold" : "font-medium"} text-fg`}>{t.name}</span> <span className="font-mono text-[11px] text-fg-subtle">{t.code}</span>
                               {t.sample_type ? <span className="block text-xs text-fg-subtle">{[t.sample_type, t.container].filter(Boolean).join(" · ")}</span> : null}
                             </span>
+                            {activeTest?.id === t.id ? <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-fg-subtle sm:inline">{on ? "Added" : "Enter to add"}</kbd> : null}
                             <span className="tabular text-sm font-medium text-fg">{rupees(priceFor(t))}</span>
                           </label>
                         </li>
