@@ -73,7 +73,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Reports and Orders",
     items: [
       { href: "/admin/lab/register", label: "New order", icon: UserPlus },
-      { href: "/admin/lab", label: "Orders & reports", icon: ListChecks },
+      { href: "/admin/reports", label: "Orders & reports", icon: ListChecks },
       { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
       { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
@@ -106,8 +106,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  // Orders & reports covers the Orders and Released reports tabs, and an open order or its Send page.
-  if (href === "/admin/lab") return path === href || path === "/admin/reports" || path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send");
+  // Orders & reports opens on Released reports and also covers the Orders tab, an open order and its Send page.
+  if (href === "/admin/reports") return path === href || path === "/admin/lab" || path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send");
   return path === href || path.startsWith(`${href}/`);
 }
 
