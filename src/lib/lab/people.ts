@@ -35,6 +35,31 @@ export function properName(name: string) {
     .join(" ");
 }
 
+/** Titles staff type before a patient's name, and the sex each one means. */
+const TITLE_SEX: Array<[RegExp, "male" | "female"]> = [
+  [/^(mr|master|mast|shri|shree|sri)\.?$/i, "male"],
+  [/^(mrs|ms|miss|smt|shrimati|kumari|kum|km|kumar[iy])\.?$/i, "female"],
+];
+
+/**
+ * The sex given by a title at the start of a name ("Mr Navin Shah" -> male,
+ * "Mrs Bharti Lodaya" or "Miss Riya" -> female), or null when there is none.
+ */
+export function sexFromTitle(name: string): "male" | "female" | null {
+  const first = name.trim().split(/[\s.]+/)[0] ?? "";
+  if (!first || name.trim().length <= first.length) return null; // still typing the title
+  for (const [re, sex] of TITLE_SEX) if (re.test(first)) return sex;
+  return null;
+}
+
+/** The name without a leading Mr / Mrs / Miss / Master etc. ("Mr. Navin Shah" -> "Navin Shah"). */
+export function stripTitle(name: string) {
+  const t = name.trim();
+  const m = t.match(/^([A-Za-z]+)\.?\s+(.+)$/);
+  if (m && TITLE_SEX.some(([re]) => re.test(m[1]))) return m[2].trim();
+  return t;
+}
+
 /**
  * A referring doctor's name as saved: "Dr" in front and each word capitalised.
  * "heena dagha", "dr. heena dagha" and "DR HEENA DAGHA" all become "Dr Heena Dagha".

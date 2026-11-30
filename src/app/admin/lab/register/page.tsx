@@ -14,7 +14,7 @@ import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, mergeQuick, normName, properName, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, mergeQuick, normName, properName, sexFromTitle, stripTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -96,6 +96,8 @@ export default function LabRegisterPage() {
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
   const [p, setP] = useState(blank);
+  // True while the sex was filled in from a title in the name (so a later title can change it).
+  const [sexFromName, setSexFromName] = useState(false);
   const [patientId, setPatientId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   // Existing patients matching the typed name (Nova Lab orders, uploaded reports, patient records).
@@ -431,7 +433,7 @@ export default function LabRegisterPage() {
     setSaveError("");
     const input: RegisterInput = {
       patient_id: patientId,
-      patient_name: properName(p.name),
+      patient_name: properName(stripTitle(p.name)),
       // No age typed but a birthdate known from an earlier visit: work the age out from it.
       ...(!p.years && !p.months && !p.days && p.dob && ageFromDob(p.dob, todayIST())
         ? (() => {
@@ -508,6 +510,7 @@ export default function LabRegisterPage() {
     setDone(null);
     setFeeTyped(null);
     setP(blank);
+    setSexFromName(false);
     setPatientId(null);
     setPicked([]);
     setDiscount("");
@@ -704,7 +707,11 @@ export default function LabRegisterPage() {
                     className="capitalize [&::-webkit-search-cancel-button]:hidden"
                     value={p.name}
                     onChange={(e) => {
-                      set("name", e.target.value);
+                      const name = e.target.value;
+                      // "Mr Navin Shah" sets Male, "Mrs ..." / "Miss ..." Female, unless staff already picked the sex themselves.
+                      const titled = sexFromTitle(name);
+                      setP((x) => ({ ...x, name, ...(titled && (!x.sex || sexFromName) ? { sex: titled } : {}) }));
+                      if (titled && (!p.sex || sexFromName)) setSexFromName(true);
                       setPatientId(null);
                       setNameTyped(true);
                     }}
@@ -725,7 +732,8 @@ export default function LabRegisterPage() {
                     }}
                     onBlur={() => {
                       window.setTimeout(() => setNameHits([]), 150);
-                      setP((x) => (x.name.trim() ? { ...x, name: properName(x.name) } : x));
+                      // The title has done its job (it set the sex); the name is saved without it.
+                      setP((x) => (x.name.trim() ? { ...x, name: properName(stripTitle(x.name)) } : x));
                     }}
                     aria-invalid={errors.name ? true : undefined}
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
@@ -782,7 +790,10 @@ export default function LabRegisterPage() {
                   <Segmented<Sex>
                     label="Sex"
                     value={(p.sex || "none") as Sex}
-                    onChange={(v) => set("sex", v)}
+                    onChange={(v) => {
+                      set("sex", v);
+                      setSexFromName(false);
+                    }}
                     options={[
                       { value: "female", label: "Female" },
                       { value: "male", label: "Male" },
@@ -790,7 +801,11 @@ export default function LabRegisterPage() {
                     ]}
                   />
                 </div>
-                {errors.sex ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.sex}</p> : null}
+                {errors.sex ? (
+                  <p className="mt-1.5 text-sm font-medium text-danger">{errors.sex}</p>
+                ) : sexFromName && p.sex ? (
+                  <p className="mt-1.5 text-sm text-fg-subtle">Picked from the title in the name.</p>
+                ) : null}
               </div>
               <Field id="rg-email" label="Email" optional hint="Report also reaches their patient account." error={err("email")}>
                 <Input id="rg-email" type="email" value={p.email} onChange={(e) => set("email", e.target.value)} aria-invalid={errors.email ? true : undefined} aria-describedby={describedBy("rg-email", { hint: !errors.email, error: errors.email })} />
