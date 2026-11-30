@@ -210,3 +210,11 @@ Additive. `staff_users` gains `full_name`, `email`, `invited_by`,
 remove their own access or admin role, and the last admin always keeps
 access. Invites are sent by the `manage-staff` Edge Function.
 
+
+## 20261201140000_staff_doctor_role.sql (Doctor role)
+
+Allows `doctor` in `staff_users.role` (works for a text column with a check
+constraint or an enum) and lets `staff_update_user()` set it. The app shows
+staff Workspace and Reports and Orders; doctors also Operations; admins
+everything. Admin-only database rules still check `role = 'admin'`.
+Redeploy `manage-staff` with it so invites accept the Doctor role.

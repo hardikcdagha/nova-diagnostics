@@ -8,6 +8,7 @@ import { loadInventory, stockStatus } from "@/lib/lab/inventory";
 import { rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Period = "today" | "month";
 type Counts = {
@@ -32,6 +33,7 @@ const CRIT = new Set(["LL", "HH"]);
  * Lab isn't set up.
  */
 export function LabTodayStrip() {
+  const { role } = useStaff();
   const [period, setPeriod] = useState<Period>("today");
   const [c, setC] = useState<Counts | null>(null);
 
@@ -116,8 +118,13 @@ export function LabTodayStrip() {
     { href: "/admin/lab/collection", icon: TestTube2, label: "To collect", value: String(c.collect), warn: c.collect > 0 },
     { href: "/admin/lab", icon: ClipboardList, label: "Results pending", value: String(c.pending), warn: c.pending > 0 },
     { href: "/admin/lab", icon: FileCheck2, label: "Ready to release", value: String(c.publish), warn: c.publish > 0 },
-    { href: "/admin/lab/daybook", icon: Wallet, label: "Collected", value: rupees(c.collected) },
-    { href: "/admin/lab/inventory", icon: Boxes, label: "Stock alerts", value: String(c.stock), warn: c.stock > 0 },
+    // Money and stock are Operations: doctors and admins only.
+    ...(role === "staff"
+      ? []
+      : [
+          { href: "/admin/lab/daybook", icon: Wallet, label: "Collected", value: rupees(c.collected), warn: false },
+          { href: "/admin/lab/inventory", icon: Boxes, label: "Stock alerts", value: String(c.stock), warn: c.stock > 0 },
+        ]),
   ];
   return (
     <Card padded={false} className="overflow-hidden">
@@ -133,9 +140,11 @@ export function LabTodayStrip() {
               { value: "month", label: "This month" },
             ]}
           />
-          <Link href="/admin/lab/insights" className="hidden items-center gap-1 text-sm font-medium text-accent hover:underline sm:inline-flex">
-            Analytics <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
+          {role !== "staff" ? (
+            <Link href="/admin/lab/insights" className="hidden items-center gap-1 text-sm font-medium text-accent hover:underline sm:inline-flex">
+              Analytics <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          ) : null}
         </div>
       </div>
       <dl className="grid grid-cols-2 divide-line border-b border-line sm:grid-cols-4 sm:divide-x">
@@ -146,7 +155,7 @@ export function LabTodayStrip() {
           </div>
         ))}
       </dl>
-      <ul className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+      <ul className={`grid grid-cols-2 sm:grid-cols-3 ${queues.length > 3 ? "xl:grid-cols-5" : ""}`}>
         {queues.map(({ href, icon: Icon, label, value, warn }) => (
           <li key={label}>
             <Link href={href} className="flex h-full flex-col gap-1 px-5 py-3.5 transition-colors hover:bg-surface-muted">
