@@ -296,11 +296,6 @@ function VisitInner() {
       toast({ tone: "warning", title: "Enter at least one result first" });
       return;
     }
-    if (!bundle.visit.mobile) {
-      toast({ tone: "warning", title: "Add a mobile number first", description: "The report link is sent to the patient's mobile." });
-      setEditOpen(true);
-      return;
-    }
     const again = bundle.visit.status === "published";
     const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
     const jumps = filled.filter((x) => x.delta != null && x.dirty);
@@ -315,7 +310,9 @@ function VisitInner() {
         ...notes,
         again
           ? "A new report and link are created with the changes. Revoke the old link under Reports if it should stop working."
-          : `The results are signed in your name. The report appears in the patient's account with a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`,
+          : bundle.visit.mobile
+            ? `The results are signed in your name. The report gets a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`
+            : "The results are signed in your name. There's no mobile on this order, so print or download the report, or email it, on the next page.",
       ].join(" "),
       confirmLabel: again ? "Publish corrected" : "Publish",
     });
