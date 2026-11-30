@@ -38,8 +38,12 @@ import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
 type QueueCounts = Record<QueueKind, number>;
 
+/** staff: Workspace and Reports and Orders. doctor: plus Operations. admin: everything. */
+export type StaffRole = "staff" | "doctor" | "admin";
+
 type StaffContextValue = {
   email: string | null;
+  role: StaffRole;
   isAdmin: boolean;
   counts: QueueCounts;
   /** Re-count open requests after a status change. */
@@ -48,6 +52,7 @@ type StaffContextValue = {
 
 const StaffContext = createContext<StaffContextValue>({
   email: null,
+  role: "staff",
   isAdmin: false,
   counts: { home: 0, prescription: 0, enquiry: 0 },
   refreshCounts: () => undefined,
@@ -62,9 +67,11 @@ export function useStaff() {
 type NavItem = { href: string; label: string; icon: LucideIcon; countKey?: QueueKind; adminOnly?: boolean };
 
 // Spec section 2: Today · Patients · Orders · Lab · Reports · Inventory · Doctors · Finance · Admin
-const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+const ALL: StaffRole[] = ["staff", "doctor", "admin"];
+const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }> = [
   {
     label: "Workspace",
+    roles: ALL,
     items: [
       { href: "/admin/dashboard", label: "Home", icon: LayoutDashboard },
       { href: "/admin/lab/patients", label: "Patients", icon: Users },
@@ -72,9 +79,10 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   },
   {
     label: "Reports and Orders",
+    roles: ALL,
     items: [
       { href: "/admin/lab/register", label: "New order", icon: UserPlus },
-      { href: "/admin/reports", label: "Orders & reports", icon: ListChecks },
+      { href: "/admin/reports", label: "Reports", icon: ListChecks },
       { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
       { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
@@ -87,6 +95,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   // /admin/lab/review, /admin/lab/critical and /admin/lab/qc.
   {
     label: "Operations",
+    roles: ["doctor", "admin"],
     items: [
       { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
@@ -96,6 +105,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   },
   {
     label: "Admin",
+    roles: ["admin"],
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
       { href: "/admin/lab/master?tab=doctors", label: "Referring doctors", icon: Stethoscope },
@@ -105,13 +115,23 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   },
 ];
 
+/** Pages a role may not open (by address too, not just the menu): Operations and Admin pages. */
+const RESTRICTED = NAV_GROUPS.flatMap((g) =>
+  g.roles.includes("staff") ? [] : g.items.map((item) => ({ prefix: item.href.split("?")[0], roles: item.adminOnly ? (["admin"] as StaffRole[]) : g.roles })),
+);
+function canOpen(pathname: string, role: StaffRole) {
+  const path = pathname.replace(/\/$/, "");
+  const rule = RESTRICTED.find((r) => path === r.prefix || path.startsWith(`${r.prefix}/`));
+  return !rule || rule.roles.includes(role);
+}
+
 /** Pages that open without signing in: the login page and the invite / set-password page. */
 const PUBLIC_PATHS = new Set(["/admin/login", "/admin/accept-invite"]);
 
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  // Orders & reports opens on Released reports and also covers the Orders tab, an open order and its Send page.
+  // Reports opens on Released reports and also covers the day-by-day orders list, an open order and its Send page.
   if (href === "/admin/reports") return path === href || path === "/admin/lab" || path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send");
   return path === href || path.startsWith(`${href}/`);
 }
@@ -243,7 +263,8 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   const contextValue = useMemo<StaffContextValue>(
     () => ({
       email: staffEmail,
-      // Admin comes from the person's role in staff_users (managed on the Users screen).
+      // The role comes from staff_users (managed on the Users screen).
+      role: staffRole === "admin" || staffRole === "doctor" ? staffRole : "staff",
       isAdmin: staffRole === "admin",
       counts,
       refreshCounts,
@@ -268,7 +289,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
 
   const navigation = (
     <nav className="flex flex-col gap-6 px-3" aria-label="Staff">
-      {NAV_GROUPS.map((group) => (
+      {NAV_GROUPS.filter((group) => group.roles.includes(contextValue.role)).map((group) => (
         <div key={group.label}>
           <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">{group.label}</p>
           <ul className="flex flex-col gap-0.5">
@@ -413,7 +434,17 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
               </header>
 
               <main id="main" className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
-                {children}
+                {isPreviewRoute || canOpen(pathname ?? "", contextValue.role) ? (
+                  children
+                ) : (
+                  <div className="mx-auto max-w-md rounded-lg border border-line bg-surface p-6 text-center">
+                    <h1 className="text-lg font-semibold text-fg">You don&apos;t have access to this page</h1>
+                    <p className="mt-1 text-sm text-fg-subtle">Ask an admin if you need it.</p>
+                    <Link href="/admin/dashboard/" className="mt-4 inline-block text-sm font-medium text-fg underline underline-offset-2">
+                      Go to Home
+                    </Link>
+                  </div>
+                )}
               </main>
             </div>
           </div>

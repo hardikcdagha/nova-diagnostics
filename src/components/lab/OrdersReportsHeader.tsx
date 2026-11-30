@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Header of Orders & reports. The menu opens Released reports (every report
+ * Header of Reports. The menu opens Released reports (every report
  * PDF, including EzyReports uploads, with lab no., amount and balance). The
  * day-by-day Orders list has no tab; it is reached from Home ("Results
  * pending") and still uses this header.
@@ -21,7 +21,7 @@ export function OrdersReportsHeader({ active, actions }: { active: "orders" | "r
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Orders &amp; reports</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Reports</h1>
           <p className="mt-1 text-sm text-fg-subtle">{current.hint}</p>
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

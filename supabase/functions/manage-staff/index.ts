@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 
 /**
  * Admin-only staff management that needs the service role:
- *   invite  { email, full_name?, role }  give someone staff access and email
+ *   invite  { email, full_name?, role }  give someone access (staff, doctor or admin) and email
  *                                        them a link to set their password
  *   resend  { staff_id }                 send a fresh invite link
  *   reset   { staff_id }                 email a link to set a new password
@@ -20,7 +20,7 @@ const ALLOWED_ORIGINS = new Set([
 const FROM = "Nova Diagnostics <contact@novadiagnosticslab.com>";
 const SITE = "https://www.novadiagnosticslab.com";
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
-const ROLES = { admin: "Admin", staff: "Staff" } as const;
+const ROLES = { admin: "Admin", doctor: "Doctor", staff: "Staff" } as const;
 type Role = keyof typeof ROLES;
 
 function json(body: unknown, status: number, origin: string | null) {
@@ -131,7 +131,7 @@ Deno.serve(async (req) => {
     if (action === "invite") {
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const fullName = typeof body.full_name === "string" && body.full_name.trim() ? body.full_name.trim().slice(0, 120) : null;
-      const role = body.role === "admin" || body.role === "staff" ? (body.role as Role) : null;
+      const role = typeof body.role === "string" && Object.hasOwn(ROLES, body.role) ? (body.role as Role) : null;
       if (!EMAIL_PATTERN.test(email) || email.length > 254 || !role) return json({ error: "invalid_fields" }, 422, origin);
 
       const link = await signInLink(admin, email, fullName, true);
