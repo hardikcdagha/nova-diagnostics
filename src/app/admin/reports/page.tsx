@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -75,6 +75,9 @@ async function generateNewToken(reportId: string) {
   return raw;
 }
 
+/** The lab number of a report made in Nova Lab (stored as <report no>/<lab no>.pdf), or null for an upload. */
+const labNoOf = (filePath: string | null | undefined) => filePath?.match(/\/(\d{6}-\d{3,})\.pdf$/)?.[1] ?? null;
+
 const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 
 const buildMessage = (r: Report, token: string) =>
@@ -105,6 +108,8 @@ function AdminReportsContent() {
   const { isAdmin } = useStaff();
 
   const [reports, setReports] = useState<Report[]>([]);
+  const [orderByLabNo, setOrderByLabNo] = useState<Record<string, string>>({});
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
@@ -126,7 +131,16 @@ function AdminReportsContent() {
       setLoadError("Couldn't load reports. Check your connection and refresh.");
     } else {
       setLoadError(null);
-      setReports((data ?? []) as unknown as Report[]);
+      const list = (data ?? []) as unknown as Report[];
+      setReports(list);
+      // Reports made in Nova Lab are stored as <report no>/<lab no>.pdf: find their orders.
+      const labNos = [...new Set(list.map((r) => labNoOf(r.file_path)).filter(Boolean) as string[])];
+      const map: Record<string, string> = {};
+      for (let i = 0; i < labNos.length; i += 200) {
+        const { data: visits } = await supabase.from("lab_visits").select("id, lab_no").in("lab_no", labNos.slice(i, i + 200));
+        for (const v of (visits ?? []) as Array<{ id: string; lab_no: string }>) map[v.lab_no] = v.id;
+      }
+      setOrderByLabNo(map);
     }
     setLoading(false);
   }, []);
@@ -189,7 +203,13 @@ function AdminReportsContent() {
   const pageRows = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
   const attentionCount = useMemo(() => reports.filter((r) => duplicates.has(r.id) || isStaffNumber(r.patient_mobile)).length, [reports, duplicates]);
 
-  const openReport = (id: string) => setSelectedId(id);
+  // A Nova Lab report opens its order (results and bill); an uploaded EzyReports PDF opens its panel.
+  const openReport = (id: string) => {
+    const r = reports.find((x) => x.id === id);
+    const visitId = r ? orderByLabNo[labNoOf(r.file_path) ?? ""] : undefined;
+    if (visitId) router.push(`/admin/lab/visit/?id=${visitId}`);
+    else setSelectedId(id);
+  };
   const closeReport = useCallback(() => setSelectedId(null), []);
 
   /* ---------- Actions ---------- */
