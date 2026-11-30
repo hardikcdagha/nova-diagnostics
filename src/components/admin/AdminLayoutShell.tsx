@@ -38,7 +38,7 @@ import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
 type QueueCounts = Record<QueueKind, number>;
 
-/** staff: Workspace and Reports and Orders. doctor: plus Operations. admin: everything. */
+/** staff and doctor: Workspace, Reports and Orders, and Operations. admin: everything. */
 export type StaffRole = "staff" | "doctor" | "admin";
 
 type StaffContextValue = {
@@ -95,7 +95,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
   // /admin/lab/review, /admin/lab/critical and /admin/lab/qc.
   {
     label: "Operations",
-    roles: ["doctor", "admin"],
+    roles: ALL,
     items: [
       { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },

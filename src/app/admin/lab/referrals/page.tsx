@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Calculator, Download, FileText, HandCoins, Printer, Trash2, Wallet } from "lucide-react";
+import { Calculator, Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { explain } from "@/lib/lab/api";
@@ -58,8 +58,8 @@ const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 export default function DoctorStatementsPage() {
-  const { isAdmin, role } = useStaff();
-  const canView = isAdmin || role === "doctor";
+  // Every staff member can view statements; only admins set cuts and record payments.
+  const { isAdmin } = useStaff();
   const { toast, confirm } = useFeedback();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -227,14 +227,6 @@ export default function DoctorStatementsPage() {
     if (res.error) return toast({ tone: "danger", title: "Couldn't remove", description: explain(res.error, "Please try again.") });
     setPayouts((list) => list.filter((x) => x.id !== p.id));
   };
-
-  if (!canView) {
-    return (
-      <Card padded={false}>
-        <EmptyState icon={<Wallet />} title="Admins and doctors only" description="Doctor statements are visible to admins and doctors." />
-      </Card>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-6">
