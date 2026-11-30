@@ -320,6 +320,7 @@ export default function LabRegisterPage() {
 
   const toggle = (t: LabTest) => {
     setPicked((list) => (list.some((x) => x.test.id === t.id) ? list.filter((x) => x.test.id !== t.id) : [...list, { test: t, price: priceFor(t) }]));
+    setErrors((er) => ({ ...er, tests: "" }));
     setErrors((e) => ({ ...e, tests: "" }));
   };
 
@@ -655,7 +656,23 @@ export default function LabRegisterPage() {
   };
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-6">
+    <form
+      onSubmit={(e) => void submit(e)}
+      // Enter in a box moves to the next box instead of submitting the order; only the Create buttons submit.
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.defaultPrevented) return;
+        const el = e.target as HTMLElement;
+        if (!(el instanceof HTMLInputElement) || el.type === "checkbox" || el.type === "radio") return;
+        e.preventDefault();
+        const fields = [...e.currentTarget.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button[role=radio], #rg-doctor")].filter(
+          (x) => x.offsetParent !== null && x.tabIndex !== -1,
+        );
+        const next = fields[fields.indexOf(el) + 1];
+        next?.focus();
+      }}
+      noValidate
+      className="flex flex-col gap-6"
+    >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">New registration</h1>
@@ -736,6 +753,7 @@ export default function LabRegisterPage() {
                       // "Mr Navin Shah" sets Male, "Mrs ..." / "Miss ..." Female, unless staff already picked the sex themselves.
                       const titled = sexFromTitle(name);
                       setP((x) => ({ ...x, name, ...(titled && (!x.sex || sexFromName) ? { sex: titled } : {}) }));
+                      setErrors((er) => ({ ...er, name: "", ...(titled ? { sex: "" } : {}) }));
                       if (titled && (!p.sex || sexFromName)) setSexFromName(true);
                       setPatientId(null);
                       setNameTyped(true);
@@ -788,53 +806,71 @@ export default function LabRegisterPage() {
                   </ul>
                 ) : null}
               </div>
-                <div>
-                  <p id="rg-age-label" className="text-sm font-medium text-fg">
-                    Age <span className="font-normal text-fg-subtle">(optional)</span>
-                  </p>
-                  <div className="relative mt-1.5">
-                    <Input
-                      id="rg-age"
-                      inputMode="numeric"
-                      aria-labelledby="rg-age-label"
-                      aria-invalid={errors.age ? true : undefined}
-                      value={p.years}
-                      placeholder="-"
-                      onChange={(e) => setP((x) => ({ ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" }))}
-                      className="pr-14 tabular"
-                    />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">years</span>
-                  </div>
-                  {errors.age ? <p className="mt-1.5 text-sm font-medium text-danger">{errors.age}</p> : null}
+              <div>
+                <p id="rg-age-label" className="text-sm font-medium text-fg">
+                  Age <span className="font-normal text-fg-subtle">(optional)</span>
+                </p>
+                <div className="relative mt-1.5">
+                  <Input
+                    id="rg-age"
+                    inputMode="numeric"
+                    aria-labelledby="rg-age-label"
+                    aria-invalid={errors.age ? true : undefined}
+                    value={p.years}
+                    placeholder="-"
+                    onChange={(e) => {
+                      setP((x) => ({ ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" }));
+                      setErrors((er) => ({ ...er, age: "" }));
+                    }}
+                    className="pr-14 tabular"
+                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">years</span>
                 </div>
+                {errors.age ? <p className="mt-1 text-xs font-medium text-danger">{errors.age}</p> : null}
+              </div>
               <div>
                 <p id="rg-sex-label" className="text-sm font-medium text-fg">
                   Sex <span className="text-danger" aria-hidden="true">*</span>
                 </p>
-                <div id="rg-sex" tabIndex={-1} className="mt-1.5">
-                  <Segmented<Sex>
-                    label="Sex"
-                    value={(p.sex || "none") as Sex}
-                    onChange={(v) => {
-                      set("sex", v);
-                      setSexFromName(false);
-                    }}
-                    options={[
-                      { value: "female", label: "Female" },
-                      { value: "male", label: "Male" },
-                      { value: "other", label: "Other" },
-                    ]}
-                  />
+                {/* Three equal buttons, the same height as the boxes around them. */}
+                <div
+                  id="rg-sex"
+                  role="radiogroup"
+                  aria-labelledby="rg-sex-label"
+                  tabIndex={-1}
+                  className={`mt-1.5 grid h-10 grid-cols-3 overflow-hidden rounded-md border bg-surface shadow-xs ${errors.sex ? "border-danger" : "border-line-input"}`}
+                >
+                  {(
+                    [
+                      ["female", "Female"],
+                      ["male", "Male"],
+                      ["other", "Other"],
+                    ] as Array<[Sex, string]>
+                  ).map(([value, label], i) => {
+                    const on = p.sex === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => {
+                          set("sex", value);
+                          setSexFromName(false);
+                        }}
+                        className={`text-sm font-medium outline-none transition-colors focus-visible:shadow-focus ${i ? "border-l border-line-input" : ""} ${on ? "bg-primary text-fg-inverse" : "text-fg-muted hover:bg-surface-muted hover:text-fg"}`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
                 {errors.sex ? (
-                  <p className="mt-1.5 text-sm font-medium text-danger">{errors.sex}</p>
+                  <p className="mt-1 text-xs font-medium text-danger">{errors.sex}</p>
                 ) : sexFromName && p.sex ? (
-                  <p className="mt-1.5 text-sm text-fg-subtle">Picked from the title in the name.</p>
+                  <p className="mt-1 text-xs text-fg-subtle">Picked from the title in the name.</p>
                 ) : null}
               </div>
-              <Field id="rg-email" label="Email" optional hint="Report also reaches their patient account." error={err("email")}>
-                <Input id="rg-email" type="email" value={p.email} onChange={(e) => set("email", e.target.value)} aria-invalid={errors.email ? true : undefined} aria-describedby={describedBy("rg-email", { hint: !errors.email, error: errors.email })} />
-              </Field>
               <div>
                 <label htmlFor="rg-doctor" className="text-sm font-medium text-fg">
                   Referred by
@@ -846,11 +882,20 @@ export default function LabRegisterPage() {
                     }} onAdd={addDoctor} />
                 </div>
               </div>
-              <div className="sm:col-span-2">
-                <Field id="rg-address" label="Address" optional>
-                  <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
-                </Field>
-              </div>
+              <Field id="rg-email" label="Email" optional error={err("email")}>
+                <Input
+                  id="rg-email"
+                  type="email"
+                  placeholder="Report link is also emailed here"
+                  value={p.email}
+                  onChange={(e) => set("email", e.target.value)}
+                  aria-invalid={errors.email ? true : undefined}
+                  aria-describedby={describedBy("rg-email", { error: errors.email })}
+                />
+              </Field>
+              <Field id="rg-address" label="Address" optional>
+                <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
+              </Field>
             </div>
           </Card>
 
@@ -896,7 +941,7 @@ export default function LabRegisterPage() {
                     }
                   }}
                   aria-activedescendant={activeTest ? `rg-test-${activeTest.id}` : undefined}
-                  placeholder="Type a test, ↑↓ to choose, Enter to add"
+                  placeholder="Type a test, Enter to add"
                   aria-label="Filter tests"
                   aria-invalid={errors.tests ? true : undefined}
                   className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
