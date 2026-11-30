@@ -108,6 +108,12 @@ export default function DoctorStatementsPage() {
     void Promise.resolve().then(load);
   }, [load]);
 
+  // /admin/lab/referrals/?doctor=<id> (from Referring doctors) opens that doctor's details.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("doctor");
+    if (id) void Promise.resolve().then(() => setOpen(id));
+  }, []);
+
   const feeOf = useCallback(
     (o: Order) => {
       if (o.referral_fee_inr != null) return { fee: Number(o.referral_fee_inr), auto: false };
@@ -220,7 +226,7 @@ export default function DoctorStatementsPage() {
       {noRate.length ? (
         <Alert tone="info">
           No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Type it in the box next to their name below, or in{" "}
-          <Link href="/admin/lab/master?tab=doctors" className="font-medium text-accent hover:underline">
+          <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
             Referring doctors
           </Link>
           , or type the fee on each order below.

@@ -108,7 +108,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
     roles: ["admin"],
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
-      { href: "/admin/lab/master?tab=doctors", label: "Referring doctors", icon: Stethoscope },
+      { href: "/admin/lab/doctors", label: "Referring doctors", icon: Stethoscope },
       { href: "/admin/users", label: "Users", icon: UserCog, adminOnly: true },
       { href: "/admin/activity", label: "Activity", icon: Activity },
     ],
