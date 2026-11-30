@@ -8,6 +8,7 @@ import { checkFormula, rupees } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { doctorName } from "@/lib/lab/people";
 import { ReportSignatures } from "@/components/lab/ReportSignatures";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { DEPARTMENTS, type LabDoctor, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
@@ -957,7 +958,7 @@ function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; o
     try {
       await saveDoctor({
         ...(init ? { id: init.id } : {}),
-        name: f.name.trim(),
+        name: doctorName(f.name),
         qualification: f.qualification.trim() || null,
         clinic: f.clinic.trim() || null,
         mobile: f.mobile.trim() || null,

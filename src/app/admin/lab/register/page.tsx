@@ -14,7 +14,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { siteConfig } from "@/config/site";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, loadOtherSources, mergeQuick, normName, properName, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, mergeQuick, normName, properName, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -368,7 +368,7 @@ export default function LabRegisterPage() {
 
   const addDoctor = async (name: string) => {
     try {
-      const d = await saveDoctor({ name, is_active: true });
+      const d = await saveDoctor({ name: doctorName(name), is_active: true });
       setMaster((m) => (m ? { ...m, doctors: [...m.doctors, d] } : m));
       toast({ tone: "success", title: "Referring doctor added", description: d.name });
       return d;

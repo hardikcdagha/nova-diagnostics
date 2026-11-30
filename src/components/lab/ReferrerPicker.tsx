@@ -9,6 +9,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Plus, Search, Stethoscope, UserRound } from "lucide-react";
 import type { LabDoctor } from "@/lib/lab/types";
+import { doctorName } from "@/lib/lab/people";
 
 export const WALK_IN = "Walk-in / No referrer";
 
@@ -48,8 +49,10 @@ export function ReferrerPicker({
     const out: Option[] = [];
     if (!s || WALK_IN.toLowerCase().includes(s) || "self".includes(s)) out.push({ kind: "walkin" });
     out.push(...list);
-    // Offer to add a new doctor only when nobody in the list matches what's typed.
-    if (q.trim().length > 1 && !list.length) out.push({ kind: "add", name: q.trim() });
+    // Offer to add what's typed as a new doctor unless a listed doctor already has exactly that name.
+    // When nobody matches it is the only choice, so Enter adds it.
+    const typed = doctorName(q);
+    if (typed.length > 4 && !doctors.some((d) => d.name.toLowerCase() === typed.toLowerCase())) out.push({ kind: "add", name: typed });
     return out;
   }, [doctors, q]);
 
@@ -68,8 +71,7 @@ export function ReferrerPicker({
     else if (o.kind === "doctor") onChange(o.doctor.name);
     else {
       setAdding(true);
-      const name = /^dr\b/i.test(o.name) ? o.name : `Dr ${o.name}`;
-      const d = await onAdd(name);
+      const d = await onAdd(doctorName(o.name));
       setAdding(false);
       if (!d) return;
       onChange(d.name);
@@ -184,7 +186,7 @@ export function ReferrerPicker({
                       </>
                     ) : (
                       <>
-                        <span className="block truncate font-medium text-fg">{adding ? "Adding…" : `Add “${/^dr\b/i.test(o.name) ? o.name : `Dr ${o.name}`}”`}</span>
+                        <span className="block truncate font-medium text-fg">{adding ? "Adding…" : `Add “${o.name}”`}</span>
                         <span className="block text-xs text-fg-subtle">Saves them to the referring doctors list</span>
                       </>
                     )}
