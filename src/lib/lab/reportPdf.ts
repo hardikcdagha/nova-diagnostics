@@ -14,6 +14,7 @@
  */
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFEmbeddedPage, type PDFFont, type PDFPage } from "pdf-lib";
 import { formatAge, formatNumber } from "./logic";
+import { titleYears, withTitle } from "./titles";
 import type { LabPanel, LabParameter, LabResult, LabVisit, LabVisitTest } from "./types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { drawLetterheadFooter, drawLetterheadHeader, drawRoundedBox } from "@/lib/pdf/brand";
@@ -212,7 +213,8 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     const sex = v.sex ? `${v.sex[0].toUpperCase()}${v.sex.slice(1)}` : "";
     const doctor = (v.doctor_name ?? "").split(",")[0].trim();
     const left: Array<[string, string]> = [
-      ["Patient Name", v.patient_name],
+      // Older orders saved without Mr. / Mrs. get it from the sex and age.
+      ["Patient Name", withTitle(v.patient_name, v.sex, titleYears(v.age_years, v.age_months, v.age_days))],
       ["Age / Sex", [ageText(v), sex].filter(Boolean).join(" / ") || "-"],
       ["Referred By", doctor || "Self"],
     ];

@@ -6,6 +6,9 @@
  */
 
 import { formatAge } from "./logic";
+import { TITLE_SEX } from "./titles";
+
+export { defaultTitle, titleYears, withTitle } from "./titles";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 
 /** Name for matching: no titles, case, punctuation or extra spaces. */
@@ -34,12 +37,6 @@ export function properName(name: string) {
     )
     .join(" ");
 }
-
-/** Titles staff type before a patient's name, and the sex each one means. */
-const TITLE_SEX: Array<[RegExp, "male" | "female"]> = [
-  [/^(mr|master|mast|shri|shree|sri)\.?$/i, "male"],
-  [/^(mrs|ms|miss|smt|shrimati|kumari|kum|km|kumar[iy])\.?$/i, "female"],
-];
 
 /**
  * The sex given by a title at the start of a name ("Mr Navin Shah" -> male,
