@@ -194,7 +194,7 @@ export default function LabWorklistPage() {
                     <TD>
                       <span className="block font-medium">{row.patient_name}</span>
                       <span className="block text-xs text-fg-subtle">
-                        {formatAge(row.age_years, row.age_months, row.age_days)} · {row.sex}
+                        {[formatAge(row.age_years, row.age_months, row.age_days), row.sex].filter(Boolean).join(" · ")}
                         {row.doctor_name ? ` · ${row.doctor_name}` : ""}
                       </span>
                     </TD>

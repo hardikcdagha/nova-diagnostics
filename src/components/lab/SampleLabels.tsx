@@ -194,7 +194,7 @@ function LabelFace({ visit, tube }: { visit: LabelVisit; tube: Tube }) {
       <div className="flex items-baseline justify-between gap-1 text-[7.5pt]">
         <b className="truncate">{visit.patient_name}</b>
         <span className="shrink-0">
-          {formatAge(visit.age_years, visit.age_months, visit.age_days)}/{visit.sex[0]?.toUpperCase()}
+          {[formatAge(visit.age_years, visit.age_months, visit.age_days), visit.sex[0]?.toUpperCase()].filter(Boolean).join("/")}
         </span>
       </div>
       <svg viewBox={bc.viewBox} preserveAspectRatio="none" className="h-[45%] w-full" aria-label={`Barcode ${visit.lab_no}`}>

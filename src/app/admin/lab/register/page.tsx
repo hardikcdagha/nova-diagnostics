@@ -384,9 +384,8 @@ export default function LabRegisterPage() {
     const enterResults = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "results";
     const found: Record<string, string> = {};
     if (p.name.trim().length < 2) found.name = "Enter the patient's name.";
-    if (p.dob && (p.dob > todayIST() || p.dob < "1900-01-01" || !ageFromDob(p.dob, todayIST()))) found.dob = "Check the date of birth, or leave it blank.";
-    if (!p.years && !p.months && !p.days) found.age = "Enter the age in years.";
-    else if (Number(p.years) > 130) found.age = "Check the age.";
+    // Age is optional; a birthdate carried over from an earlier visit is kept as it is.
+    if (p.years && Number(p.years) > 130) found.age = "Check the age.";
     if (!p.sex) found.sex = "Choose the sex. Normal ranges depend on it.";
     if (p.mobile && !isValidIndianMobile(p.mobile)) found.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
@@ -404,9 +403,13 @@ export default function LabRegisterPage() {
     const input: RegisterInput = {
       patient_id: patientId,
       patient_name: properName(p.name),
-      age_years: p.years ? Number(p.years) : null,
-      age_months: p.months ? Number(p.months) : null,
-      age_days: p.days ? Number(p.days) : null,
+      // No age typed but a birthdate known from an earlier visit: work the age out from it.
+      ...(!p.years && !p.months && !p.days && p.dob && ageFromDob(p.dob, todayIST())
+        ? (() => {
+            const d = ageFromDob(p.dob, todayIST())!;
+            return { age_years: d.years ? Number(d.years) : null, age_months: d.months ? Number(d.months) : null, age_days: d.days ? Number(d.days) : null };
+          })()
+        : { age_years: p.years ? Number(p.years) : null, age_months: p.months ? Number(p.months) : null, age_days: p.days ? Number(p.days) : null }),
       date_of_birth: p.dob || null,
       sex: p.sex,
       mobile: p.mobile ? normalizeIndianMobile(p.mobile) : null,
@@ -459,7 +462,12 @@ export default function LabRegisterPage() {
       });
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Couldn't save the registration.");
+      const msg = err instanceof Error ? err.message : "";
+      setSaveError(
+        /lab_visit_has_age/.test(msg)
+          ? "Saving without an age needs a small database update (migration 20261201160000). Enter the age for now."
+          : msg || "Couldn't save the registration.",
+      );
     } finally {
       setSaving(false);
     }
@@ -699,7 +707,8 @@ export default function LabRegisterPage() {
                     role="combobox"
                     aria-autocomplete="list"
                     aria-expanded={nameHits.length > 0}
-                    className="[&::-webkit-search-cancel-button]:hidden"
+                    // Shows each word capitalised while typing ("mohan" reads "Mohan"); tidied for real on leaving the field.
+                    className="capitalize [&::-webkit-search-cancel-button]:hidden"
                     value={p.name}
                     onChange={(e) => {
                       set("name", e.target.value);
@@ -721,7 +730,10 @@ export default function LabRegisterPage() {
                         setNameHits([]);
                       }
                     }}
-                    onBlur={() => window.setTimeout(() => setNameHits([]), 150)}
+                    onBlur={() => {
+                      window.setTimeout(() => setNameHits([]), 150);
+                      setP((x) => (x.name.trim() ? { ...x, name: properName(x.name) } : x));
+                    }}
                     aria-invalid={errors.name ? true : undefined}
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
                   />
@@ -750,32 +762,15 @@ export default function LabRegisterPage() {
                   </ul>
                 ) : null}
               </div>
-                <Field id="rg-dob" label="Date of birth" optional hint="Fills in the age." error={err("dob")}>
-                  <Input
-                    id="rg-dob"
-                    type="date"
-                    min="1900-01-01"
-                    max={todayIST()}
-                    value={p.dob}
-                    onChange={(e) => {
-                      const dob = e.target.value;
-                      const age = dob ? ageFromDob(dob, todayIST()) : null;
-                      setP((x) => ({ ...x, dob, ...(age ?? {}) }));
-                    }}
-                    aria-invalid={errors.dob ? true : undefined}
-                    aria-describedby={describedBy("rg-dob", { hint: !errors.dob, error: errors.dob })}
-                  />
-                </Field>
                 <div>
                   <p id="rg-age-label" className="text-sm font-medium text-fg">
-                    Age <span className="text-danger" aria-hidden="true">*</span>
+                    Age <span className="font-normal text-fg-subtle">(optional)</span>
                   </p>
                   <div className="relative mt-1.5">
                     <Input
                       id="rg-age"
                       inputMode="numeric"
                       aria-labelledby="rg-age-label"
-                      aria-required="true"
                       aria-invalid={errors.age ? true : undefined}
                       value={p.years}
                       placeholder="-"

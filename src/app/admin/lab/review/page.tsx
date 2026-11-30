@@ -181,7 +181,7 @@ export default function ReviewPage() {
                     <TD>
                       <span className="block font-medium">{r.patient_name}</span>
                       <span className="block text-xs text-fg-subtle">
-                        {formatAge(r.age_years, r.age_months, r.age_days)} · {r.sex}
+                        {[formatAge(r.age_years, r.age_months, r.age_days), r.sex].filter(Boolean).join(" · ")}
                         {r.doctor_name ? ` · ${r.doctor_name}` : ""}
                       </span>
                     </TD>

@@ -473,8 +473,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
   const save = async () => {
     const e: Record<string, string> = {};
     if (f.name.trim().length < 2) e.name = "Enter the patient's name.";
-    if (latest && !f.years.trim() && latest.age_months == null && latest.age_days == null) e.years = "Enter the age in years.";
-    else if (Number(f.years) > 130) e.years = "Check the age.";
+    if (f.years.trim() && Number(f.years) > 130) e.years = "Check the age.";
     if (f.dob && yearsFromDob(f.dob) == null) e.dob = "Check the date of birth, or leave it blank.";
     if (f.mobile.trim() && !isValidIndianMobile(f.mobile)) e.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Check the email.";
@@ -586,7 +585,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
               }}
             />
           </Field>
-          <Field id="ep-age" label="Age (years)" required error={err.years}>
+          <Field id="ep-age" label="Age (years)" optional error={err.years}>
             <Input id="ep-age" inputMode="numeric" value={f.years} onChange={(e) => set("years", e.target.value.replace(/\D/g, "").slice(0, 3))} aria-invalid={err.years ? true : undefined} />
           </Field>
           <div>

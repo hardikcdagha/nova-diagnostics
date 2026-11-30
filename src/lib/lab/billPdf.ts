@@ -163,7 +163,7 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
     const boxTop = top - 26;
     const left: Array<[string, string]> = [
       ["Patient Name", v.patient_name],
-      ["Age / Sex", `${age}${sex ? ` / ${sex}` : ""}`],
+      ["Age / Sex", [age, sex].filter(Boolean).join(" / ") || "-"],
       ["Mobile", v.mobile ? v.mobile.replace(/\D/g, "").slice(-10) : "-"],
       ["Referred By", (v.doctor_name ?? "").split(",")[0].trim() || "Self"],
     ];

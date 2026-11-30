@@ -19,13 +19,18 @@ export type RangeRow = {
 
 export type Flag = "L" | "H" | "LL" | "HH" | "A" | null;
 
-/** Age in days from years, months and days as written on the form. */
+/** Age assumed when none was given (age is optional): an adult, so adult normal ranges apply. */
+export const UNKNOWN_AGE_DAYS = Math.round(30 * 365.25);
+
+/** Age in days from years, months and days as written on the form; an adult when no age was given. */
 export function ageInDays(years?: number | null, months?: number | null, days?: number | null) {
+  if (years == null && months == null && days == null) return UNKNOWN_AGE_DAYS;
   return Math.round((years ?? 0) * 365.25 + (months ?? 0) * 30.4375 + (days ?? 0));
 }
 
-/** "40 Y", "7 M 12 D", "3 D". */
+/** "40 Y", "7 M 12 D", "3 D"; empty when no age was given. */
 export function formatAge(years?: number | null, months?: number | null, days?: number | null) {
+  if (years == null && months == null && days == null) return "";
   const parts: string[] = [];
   if (years) parts.push(`${years} Y`);
   if (months) parts.push(`${months} M`);
