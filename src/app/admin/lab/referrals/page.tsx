@@ -58,8 +58,8 @@ const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 export default function DoctorStatementsPage() {
-  // Every staff member can view statements; only admins set cuts and record payments.
-  const { isAdmin } = useStaff();
+  // Every role sets cuts and records payments to doctors.
+  const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -304,7 +304,7 @@ export default function DoctorStatementsPage() {
                     <button type="button" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
-                    {isAdmin ? (
+                    {canEdit ? (
                       <label className="mt-1 flex items-center gap-1.5 text-xs text-fg-subtle print:hidden">
                         Referral
                         <input
@@ -338,7 +338,7 @@ export default function DoctorStatementsPage() {
                       <Button size="sm" variant="secondary" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)}>
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
-                      {isAdmin ? (
+                      {canEdit ? (
                         <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
                           Record payment
                         </Button>
@@ -359,7 +359,7 @@ export default function DoctorStatementsPage() {
             const saved = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
             const typed = calc != null && calc.trim() !== "" ? Math.min(100, Math.max(0, Number(calc) || 0)) : null;
             const pct = calc == null ? saved : typed;
-            const trying = isAdmin && calc != null && pct !== saved;
+            const trying = canEdit && calc != null && pct !== saved;
             const cutNow = r.orders.reduce((n, o) => n + feeAt(o, pct), 0);
             const dueNow = r.carried + cutNow - r.paidMonth;
             // What the cut is made of, without sums that could round differently from the total.
@@ -382,7 +382,7 @@ export default function DoctorStatementsPage() {
             const parts = [...base.entries()].sort((a, b) => (a[0].startsWith(`${pct}%`) ? -1 : b[0].startsWith(`${pct}%`) ? 1 : b[1] - a[1]));
             return (
               <div className="grid gap-6">
-                {isAdmin ? (
+                {canEdit ? (
                   <Card className="print:hidden">
                     <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                       <div className="flex min-w-0 flex-col gap-3">
@@ -462,9 +462,9 @@ export default function DoctorStatementsPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3">
                     <div>
                     <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
-                    <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{isAdmin ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                    <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
                     </div>
-                    {!isAdmin ? (
+                    {!canEdit ? (
                       <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, saved, true)}>
                         Statement PDF
                       </Button>
@@ -505,7 +505,7 @@ export default function DoctorStatementsPage() {
                               <TD className="text-right tabular text-sm text-fg-muted">{rupees(paidOf(o))}</TD>
                               <TD className={`text-right tabular text-sm ${bal > 0 ? "font-semibold text-danger" : "text-fg-muted"}`}>{rupees(bal)}</TD>
                               <TD className="text-right">
-                                {isAdmin ? (
+                                {canEdit ? (
                                   <span className="inline-flex items-center gap-2">
                                     {f.auto ? <Badge>auto</Badge> : null}
                                     <input
@@ -550,7 +550,7 @@ export default function DoctorStatementsPage() {
                 </Card>
 
                 <div className="grid items-start gap-4 md:grid-cols-2">
-                  {paying === r.doctor.id && isAdmin ? (
+                  {paying === r.doctor.id && canEdit ? (
                     <PaymentForm
                       doctor={r.doctor}
                       due={r.due}
@@ -564,7 +564,7 @@ export default function DoctorStatementsPage() {
                     <Card>
                       <p className="text-sm text-fg-muted">Balance due</p>
                       <p className={`text-2xl font-semibold tabular ${r.due > 0 ? "text-danger" : "text-fg"}`}>{r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}</p>
-                      {isAdmin ? (
+                      {canEdit ? (
                         <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded} onClick={() => setPaying(r.doctor.id)}>
                           Record payment
                         </Button>
@@ -585,7 +585,7 @@ export default function DoctorStatementsPage() {
                                 {p.note ? ` · ${p.note}` : ""}
                               </span>
                             </span>
-                            <button type="button" aria-label="Remove payment" hidden={!isAdmin} onClick={() => void removePayment(p, r.doctor.name)} className="grid size-8 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-danger-soft hover:text-danger print:hidden">
+                            <button type="button" aria-label="Remove payment" hidden={!canEdit} onClick={() => void removePayment(p, r.doctor.name)} className="grid size-8 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-danger-soft hover:text-danger print:hidden">
                               <Trash2 className="size-4" />
                             </button>
                           </li>

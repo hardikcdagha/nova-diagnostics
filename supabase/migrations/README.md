@@ -246,3 +246,11 @@ statements shows the right balances now that Operations (Analytics,
 Inventory, Doctor statements, Finance: day book) is open to the Staff role.
 Recording, editing and removing payouts stays admin-only. Apply after
 `20261201200000_doctor_statements_access.sql`.
+
+## 20261201230000_staff_edit_doctor_payouts.sql (staff edit everything)
+
+Every active staff member (staff, doctor, admin) can add, change and remove
+payments to referring doctors in `lab_doctor_payouts`. Prices, the test
+catalogue and referring doctors were already editable by all staff.
+Permanent deletes and managing staff users stay admin-only. Apply after
+`20261201220000_staff_operations_access.sql`.

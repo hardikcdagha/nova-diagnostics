@@ -98,7 +98,7 @@ const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as S
 
 export default function LabRegisterPage() {
   const { toast, confirm } = useFeedback();
-  const { isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   // Doctor's referral fee: worked out from their rate unless an admin types an amount.
   const [feeTyped, setFeeTyped] = useState<string | null>(null);
   const router = useRouter();
@@ -1141,7 +1141,7 @@ export default function LabRegisterPage() {
               <span className="font-semibold text-fg">Total</span>
               <span className="tabular text-2xl font-semibold text-fg">{rupees(total)}</span>
             </div>
-            {doctorMatch && isAdmin ? (
+            {doctorMatch && canEdit ? (
               <div className="mt-3 rounded-md border border-dashed border-line-strong bg-surface-muted/50 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="rg-fee" className="text-sm font-medium text-fg">

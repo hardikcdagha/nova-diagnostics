@@ -38,13 +38,18 @@ import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
 type QueueCounts = Record<QueueKind, number>;
 
-/** staff and doctor: Workspace, Reports and Orders, and Operations. admin: everything. */
+/**
+ * Every role (staff, doctor, admin) opens and edits everything, prices and
+ * doctors' cuts included. Admins only: Users, Activity, and permanent deletes.
+ */
 export type StaffRole = "staff" | "doctor" | "admin";
 
 type StaffContextValue = {
   email: string | null;
   role: StaffRole;
   isAdmin: boolean;
+  /** Can change prices, doctors' cuts, payments to doctors, signatures and the rest: every role. */
+  canEdit: boolean;
   counts: QueueCounts;
   /** Re-count open requests after a status change. */
   refreshCounts: () => void;
@@ -54,6 +59,7 @@ const StaffContext = createContext<StaffContextValue>({
   email: null,
   role: "staff",
   isAdmin: false,
+  canEdit: true,
   counts: { home: 0, prescription: 0, enquiry: 0 },
   refreshCounts: () => undefined,
 });
@@ -105,19 +111,22 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
   },
   {
     label: "Admin",
-    roles: ["admin"],
+    roles: ALL,
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
       { href: "/admin/lab/doctors", label: "Referring doctors", icon: Stethoscope },
       { href: "/admin/users", label: "Users", icon: UserCog, adminOnly: true },
-      { href: "/admin/activity", label: "Activity", icon: Activity },
+      { href: "/admin/activity", label: "Activity", icon: Activity, adminOnly: true },
     ],
   },
 ];
 
-/** Pages a role may not open (by address too, not just the menu): Operations and Admin pages. */
+/** Pages a role may not open (by address too, not just the menu): admin-only items (Users, Activity) and any group not open to every role. */
 const RESTRICTED = NAV_GROUPS.flatMap((g) =>
-  g.roles.includes("staff") ? [] : g.items.map((item) => ({ prefix: item.href.split("?")[0], roles: item.adminOnly ? (["admin"] as StaffRole[]) : g.roles })),
+  g.items.flatMap((item) => {
+    const roles = item.adminOnly ? (["admin"] as StaffRole[]) : g.roles;
+    return roles.length === ALL.length ? [] : [{ prefix: item.href.split("?")[0], roles }];
+  }),
 );
 function canOpen(pathname: string, role: StaffRole) {
   const path = pathname.replace(/\/$/, "");
@@ -266,6 +275,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
       // The role comes from staff_users (managed on the Users screen).
       role: staffRole === "admin" || staffRole === "doctor" ? staffRole : "staff",
       isAdmin: staffRole === "admin",
+      canEdit: true,
       counts,
       refreshCounts,
     }),
