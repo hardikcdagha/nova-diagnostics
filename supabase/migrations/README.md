@@ -238,3 +238,11 @@ Adds `lab_is_doctor_or_admin()` and lets doctors (and admins) read
 `lab_doctor_payouts`, so the Doctor statements page works for the Doctor
 role. Recording, editing and removing payouts stays admin-only. Staff still
 see nothing.
+
+## 20261201220000_staff_operations_access.sql (staff see Operations)
+
+Lets every active staff member read `lab_doctor_payouts`, so Doctor
+statements shows the right balances now that Operations (Analytics,
+Inventory, Doctor statements, Finance: day book) is open to the Staff role.
+Recording, editing and removing payouts stays admin-only. Apply after
+`20261201200000_doctor_statements_access.sql`.
