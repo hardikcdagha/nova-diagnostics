@@ -251,6 +251,7 @@ export const STARTER_PANELS: PanelSpec[] = [
   { code: "BTCT", name: "Bleeding and clotting time", dept: H, params: ["BT", "CT"], test: { name: "Bleeding time and clotting time (BT / CT)", sample: "Capillary blood", container: "None (done at the bench)" } },
   { code: "AEC_P", name: "Absolute eosinophil count", dept: H, params: ["TLC", "EOS", "AEC"], test: { name: "Absolute eosinophil count (AEC)", sample: "Whole blood", container: "EDTA (lavender)" } },
   { code: "STOOL", name: "Stool routine examination", dept: C, params: ["ST_COLOUR", "ST_CONS", "ST_MUCUS", "ST_BLOOD", "ST_OCCULT", "ST_OVA", "ST_CYST", "ST_PUS", "ST_RBC"], test: { name: "Stool routine and microscopy", sample: "Stool", container: "Sterile stool container" } },
+  { code: "PROT", name: "Serum proteins", dept: B, params: ["TPROT", "ALB", "GLOB", "AGRATIO"], test: { name: "Serum proteins (total, albumin, globulin, A/G)", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "SEMEN", name: "Semen analysis", dept: C, params: ["SEM_VOL", "SEM_LIQ", "SEM_VISC", "SEM_PH", "SEM_CONC", "SEM_TMOT", "SEM_PMOT", "SEM_NPMOT", "SEM_IMMOT", "SEM_MORPH", "SEM_PUS", "SEM_RBC"], test: { name: "Semen analysis", sample: "Semen", container: "Sterile container" } },
 ];
 
@@ -294,6 +295,16 @@ export const STARTER_SINGLE_TESTS: Array<{ code: string; param: string; name: st
   { code: "PLT", param: "PLT", name: "Platelet count", sample: "Whole blood", container: "EDTA (lavender)" },
   { code: "RETIC", param: "RETIC", name: "Reticulocyte count", sample: "Whole blood", container: "EDTA (lavender)" },
   { code: "PS", param: "PS", name: "Peripheral blood smear", sample: "Whole blood", container: "EDTA (lavender)" },
+  // From the lab's own test and price list.
+  { code: "ALP", param: "ALP", name: "Alkaline phosphatase", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "GGT", param: "GGT", name: "Gamma GT (GGT)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "HDL", param: "HDL", name: "HDL cholesterol", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "TCHOL", param: "TCHOL", name: "Serum cholesterol", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "TG", param: "TG", name: "Serum triglycerides", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "NA", param: "NA", name: "Serum sodium", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "K", param: "K", name: "Serum potassium", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "CL", param: "CL", name: "Serum chloride", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "TLC", param: "TLC", name: "Leucocyte count (WBC)", sample: "Whole blood", container: "EDTA (lavender)" },
 ];
 
 /** The billable test code made for a starter panel. */
