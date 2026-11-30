@@ -40,7 +40,7 @@ type QueueCounts = Record<QueueKind, number>;
 
 /**
  * Every role (staff, doctor, admin) opens and edits everything, prices and
- * doctors' cuts included. Admins only: Users, Activity, and permanent deletes.
+ * doctors' cuts included, and deletes records. Admins only: Users and Activity.
  */
 export type StaffRole = "staff" | "doctor" | "admin";
 

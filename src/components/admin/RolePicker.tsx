@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export type Role = "admin" | "doctor" | "staff";
 
 export const ROLE_OPTIONS: Array<{ value: Role; label: string; hint: string; icon: typeof ShieldCheck }> = [
-  { value: "staff", label: "Staff", hint: "Everything except Users, Activity and deleting", icon: UserRound },
+  { value: "staff", label: "Staff", hint: "Everything except Users and Activity", icon: UserRound },
   { value: "doctor", label: "Doctor", hint: "Same as Staff", icon: Stethoscope },
   { value: "admin", label: "Admin", hint: "Everything, including Users and Activity", icon: ShieldCheck },
 ];
