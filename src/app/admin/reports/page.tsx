@@ -291,6 +291,8 @@ function AdminReportsContent() {
           patientName: displayName(selected.patient_name),
           reportNumber: selected.report_number,
           reportUrl: reportUrl(activeToken),
+          testName: selected.test_name || undefined,
+          reportDate: selected.report_date || undefined,
         }),
       });
       const json = await res.json().catch(() => ({}));

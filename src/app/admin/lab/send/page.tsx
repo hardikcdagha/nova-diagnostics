@@ -21,7 +21,7 @@ import { normalizeIndianMobile } from "@/lib/utils";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
-type ReportRow = { id: string; report_number: string; token: string | null; status: string; file_path: string | null; patient_email: string | null };
+type ReportRow = { id: string; report_number: string; token: string | null; status: string; file_path: string | null; patient_email: string | null; test_name: string | null; report_date: string | null };
 
 const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
@@ -65,7 +65,7 @@ function SendInner() {
       const b = await loadVisit(id);
       setBundle(b);
       if (b.visit.report_id) {
-        const { data } = await db.from("reports").select("id, report_number, token, status, file_path, patient_email").eq("id", b.visit.report_id).maybeSingle();
+        const { data } = await db.from("reports").select("id, report_number, token, status, file_path, patient_email, test_name, report_date").eq("id", b.visit.report_id).maybeSingle();
         const r = (data as ReportRow | null) ?? null;
         setReport(r);
         setEmail(r?.patient_email ?? b.visit.email ?? "");
@@ -167,7 +167,7 @@ function SendInner() {
       const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ patientEmail: to, patientName: name, reportNumber: report.report_number, reportUrl: reportUrl(token) }),
+        body: JSON.stringify({ patientEmail: to, patientName: name, reportNumber: report.report_number, reportUrl: reportUrl(token), testName: report.test_name || undefined, reportDate: report.report_date || undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!json.success) {

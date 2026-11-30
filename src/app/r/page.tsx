@@ -13,12 +13,14 @@
  *    → Returns safe metadata (no file path, no raw token)
  * 3. On Download click, call the same function with ?action=download
  *    → Edge Function generates a signed URL (8 min TTL), increments download_count, logs access
- *    → We open the signed URL directly
+ *    → The browser downloads the PDF from the signed URL (saved as a file)
+ * 4. Links with &dl=1 (the email's Download button) start the download as
+ *    soon as the page opens and show "Your report is downloading".
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Clock, Download, ExternalLink, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, ShieldCheck, XCircle } from "lucide-react";
 import { Alert, Button, buttonClasses } from "@/components/ds";
 import { PatientHelp } from "@/components/patient/PatientShell";
 import { ReportCard } from "@/components/patient/ReportCard";
@@ -82,6 +84,8 @@ export default function ReportPage() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [autoDownload, setAutoDownload] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -92,35 +96,37 @@ export default function ReportPage() {
         setState({ phase: "error", code: "not_found" });
         return;
       }
+      const wantsDownload = new URLSearchParams(window.location.search).get("dl") === "1";
       try {
         const json = await verify(t);
         if (json.error) setState({ phase: "error", code: json.error });
-        else setState({ phase: "ready", data: json as ReportMeta });
+        else {
+          setState({ phase: "ready", data: json as ReportMeta });
+          if (wantsDownload) {
+            setAutoDownload(true);
+            await startDownload(t, (json as ReportMeta).reportNumber);
+          }
+        }
       } catch {
         setState({ phase: "error", code: "server_error" });
       }
     })();
   }, []);
 
-  const handleDownload = async () => {
-    if (!token) return;
+  /** Get a short-lived signed link and save the PDF as a file. */
+  async function startDownload(t: string, reportNumber: string) {
     setIsDownloading(true);
     setDownloadFailed(false);
     try {
-      const json = await verify(token, true);
+      const json = await verify(t, true);
       if (json.signedUrl) {
-        // Signed links last about 8 minutes; go back to "Download report" before then.
+        const fileUrl = `${json.signedUrl}${json.signedUrl.includes("?") ? "&" : "?"}download=${encodeURIComponent(`Nova-Diagnostics-${reportNumber}.pdf`)}`;
+        // Signed links last about 8 minutes; the fallback link is hidden before then.
         window.setTimeout(() => setPdfUrl(null), 7 * 60 * 1000);
-        // Try to open straight away. Phones may block this after a network
-        // wait, so a real "Open PDF" link is also shown for the patient to tap.
-        setPdfUrl(json.signedUrl);
-        const a = document.createElement("a");
-        a.href = json.signedUrl;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        setPdfUrl(fileUrl);
+        setDownloaded(true);
+        // A download link doesn't leave this page; the browser saves the file.
+        window.location.href = fileUrl;
       } else if (json.error && json.error !== "server_error") {
         setState({ phase: "error", code: json.error });
       } else {
@@ -131,6 +137,11 @@ export default function ReportPage() {
     } finally {
       setIsDownloading(false);
     }
+  }
+
+  const handleDownload = async () => {
+    if (!token || state.phase !== "ready") return;
+    await startDownload(token, state.data.reportNumber);
   };
 
   if (state.phase === "loading") {
@@ -172,16 +183,68 @@ export default function ReportPage() {
   if (state.phase !== "ready") return null;
   const { data } = state;
 
+  if (autoDownload) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
+        <div className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8" role="status">
+          {isDownloading ? (
+            <>
+              <div className="mx-auto size-12 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+              <h1 className="mt-5 font-display text-display-md font-medium text-fg">Downloading your report…</h1>
+            </>
+          ) : downloaded ? (
+            <>
+              <span className="mx-auto grid size-14 place-items-center rounded-full bg-accent-soft text-accent">
+                <CheckCircle2 className="size-7" aria-hidden="true" />
+              </span>
+              <h1 className="mt-5 font-display text-display-md font-medium text-fg">Your report is downloading</h1>
+              <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
+                {data.testName} · {data.reportNumber}
+              </p>
+              <p className="mt-1 text-sm text-fg-subtle">Check your Downloads if it doesn&apos;t open by itself.</p>
+            </>
+          ) : (
+            <h1 className="font-display text-display-md font-medium text-fg">Your report is ready</h1>
+          )}
+          {!isDownloading ? (
+            <div className="mt-6 flex flex-col gap-3">
+              {pdfUrl ? (
+                <a href={pdfUrl} className={buttonClasses({ variant: "secondary", size: "lg", block: true })}>
+                  <Download className="size-5" aria-hidden="true" />
+                  Download again
+                </a>
+              ) : (
+                <Button size="lg" block icon={<Download />} onClick={() => void handleDownload()}>
+                  Download report
+                </Button>
+              )}
+            </div>
+          ) : null}
+          {downloadFailed ? (
+            <Alert tone="danger" className="mt-3">
+              We couldn&apos;t prepare the PDF. Please try again in a moment.
+            </Alert>
+          ) : null}
+          <p className="mt-5 flex items-start justify-center gap-2 text-sm leading-6 text-fg-subtle">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            This link is private to you. Please don&apos;t forward it.
+          </p>
+        </div>
+        <PatientHelp />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
       <ReportCard title="Your report is ready" patientName={data.patientName} testName={data.testName} reportNumber={data.reportNumber} reportDate={data.reportDate}>
         {pdfUrl ? (
           <div className="flex flex-col gap-3">
-            <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "accent", size: "lg", block: true })}>
-              <ExternalLink className="size-5" aria-hidden="true" />
-              Open PDF
+            <a href={pdfUrl} className={buttonClasses({ variant: "accent", size: "lg", block: true })}>
+              <Download className="size-5" aria-hidden="true" />
+              Download again
             </a>
-            <p className="text-center text-sm text-fg-subtle">If the PDF didn&apos;t open, tap the button above. It works for a few minutes.</p>
+            <p className="text-center text-sm text-fg-subtle">Your report is downloading. Check your Downloads if it doesn&apos;t open by itself.</p>
           </div>
         ) : (
           <Button size="lg" block loading={isDownloading} icon={<Download />} onClick={() => void handleDownload()}>
