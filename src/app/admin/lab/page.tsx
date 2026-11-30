@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FlaskConical, RefreshCw, Search, UserPlus } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Input, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { loadWorklist, type WorklistRow } from "@/lib/lab/api";
+import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { todayIST } from "@/lib/staff";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -83,20 +84,19 @@ export default function LabWorklistPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Lab worklist</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Every registration, from sample to published report.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => void load()} loading={loading}>
-            Refresh
-          </Button>
-          <Button href="/admin/lab/register" size="sm" icon={<UserPlus />}>
-            New registration
-          </Button>
-        </div>
-      </div>
+      <OrdersReportsHeader
+        active="orders"
+        actions={
+          <>
+            <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => void load()} loading={loading}>
+              Refresh
+            </Button>
+            <Button href="/admin/lab/register" size="sm" icon={<UserPlus />}>
+              New order
+            </Button>
+          </>
+        }
+      />
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 

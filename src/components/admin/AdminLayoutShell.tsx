@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ClipboardList,
-  FileText,
   BadgeCheck,
   BarChart3,
   Boxes,
@@ -75,10 +74,11 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
-    label: "Orders",
+    label: "Reports and Orders",
     items: [
       { href: "/admin/lab/register", label: "New order", icon: UserPlus },
-      { href: "/admin/lab", label: "Worklist", icon: ListChecks },
+      { href: "/admin/lab", label: "Orders & reports", icon: ListChecks },
+      { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
       { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
       { href: QUEUES.prescription.path, label: "Prescriptions", icon: ScrollText, countKey: "prescription" },
@@ -95,16 +95,9 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     ],
   },
   {
-    label: "Reports",
-    items: [
-      { href: "/admin/reports", label: "Released reports", icon: FileText },
-      { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
-      { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
-    ],
-  },
-  {
     label: "Operations",
     items: [
+      { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
       { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope, adminOnly: true },
       { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
@@ -123,7 +116,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  if (href === "/admin/reports" || href === "/admin/lab") return path === href || (href === "/admin/lab" && (path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send")));
+  // Orders & reports covers the Orders and Released reports tabs, and an open order or its Send page.
+  if (href === "/admin/lab") return path === href || path === "/admin/reports" || path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send");
   return path === href || path.startsWith(`${href}/`);
 }
 
