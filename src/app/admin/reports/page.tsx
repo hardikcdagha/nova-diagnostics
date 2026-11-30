@@ -40,6 +40,7 @@ import {
   useFeedback,
 } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
 import { siteConfig } from "@/config/site";
 import { formatDateOnly, formatDateTimeIST } from "@/lib/format";
 import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLabel, statusTone, todayIST, whatsappLink } from "@/lib/staff";
@@ -354,20 +355,19 @@ function AdminReportsContent() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Reports</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Every uploaded report. Open one to share, re-send or revoke its link.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => void load()} loading={loading}>
-            Refresh
-          </Button>
-          <Button href="/admin/reports/upload" size="sm" icon={<Upload />}>
-            Upload report
-          </Button>
-        </div>
-      </div>
+      <OrdersReportsHeader
+        active="reports"
+        actions={
+          <>
+            <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => void load()} loading={loading}>
+              Refresh
+            </Button>
+            <Button href="/admin/reports/upload" size="sm" icon={<Upload />}>
+              Upload a report
+            </Button>
+          </>
+        }
+      />
 
       {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
 

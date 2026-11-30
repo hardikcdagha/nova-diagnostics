@@ -341,7 +341,7 @@ function VisitInner() {
       description: [
         ...notes,
         again
-          ? "A new report and link are created with the changes. Revoke the old link from Released reports if it should stop working."
+          ? "A new report and link are created with the changes. Revoke the old link under Orders & reports, Released reports, if it should stop working."
           : `The results are signed in your name. The report appears in the patient's account with a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`,
       ].join(" "),
       confirmLabel: again ? "Publish corrected" : "Publish",
@@ -375,7 +375,7 @@ function VisitInner() {
       title: `Cancel ${bundle.visit.lab_no}?`,
       description:
         bundle.visit.status === "published"
-          ? "It drops out of the worklist, insights and reagent counts. The published report link still works: revoke it on the Reports page if needed. Payments stay in the ledger; refund them on the Bill tab."
+          ? "It drops out of the worklist, insights and reagent counts. The published report link still works: revoke it under Orders & reports, Released reports, if needed. Payments stay in the ledger; refund them on the Bill tab."
           : "It drops out of the worklist, insights and reagent counts. Payments stay in the ledger; refund them on the Bill tab.",
       confirmLabel: "Cancel visit",
       cancelLabel: "Keep it",
@@ -426,7 +426,7 @@ function VisitInner() {
     return (
       <div className="flex flex-col gap-4">
         <Button href="/admin/lab" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Worklist
+          Orders &amp; reports
         </Button>
         <Alert tone="danger">{error}</Alert>
         {id ? (
@@ -478,7 +478,7 @@ function VisitInner() {
     <div className="flex flex-col gap-6 pb-24">
       <div className="flex flex-col gap-3">
         <Button href="/admin/lab" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Worklist
+          Orders &amp; reports
         </Button>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
