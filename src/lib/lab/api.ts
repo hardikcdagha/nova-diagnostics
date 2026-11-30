@@ -323,7 +323,7 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
   const session = sessionData.session;
   if (!session) throw new LabError("Your session has ended. Sign in again and retry.");
   const v = bundle.visit;
-  if (!v.mobile) throw new LabError("Add the patient's mobile number before publishing, so the report link can be sent.");
+  // A mobile isn't needed to publish: without one the report is printed, downloaded or emailed instead.
 
   const number = reportNumber();
   const { raw, hash } = await linkToken();
@@ -334,13 +334,11 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
     console.error("[lab] upload", up.error.message);
     throw new LabError("The PDF couldn't be uploaded. Check your connection and try again.");
   }
-  const inserted = await db
-    .from("reports")
-    .insert({
+  const row = (mobile: string | null) => ({
       report_number: number,
       patient_id: v.patient_id,
       patient_name: v.patient_name,
-      patient_mobile: v.mobile,
+      patient_mobile: mobile,
       patient_email: v.email,
       test_name: testLabel,
       report_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
@@ -349,9 +347,12 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
       token: raw,
       status: "ready",
       uploaded_by: session.user.id,
-    })
-    .select("id")
-    .single();
+  });
+  let inserted = await db.from("reports").insert(row(v.mobile)).select("id").single();
+  // Older report tables require a mobile; save an empty one rather than refuse to publish.
+  if (inserted.error && !v.mobile && (inserted.error.code === "23502" || /null value/i.test(inserted.error.message))) {
+    inserted = await db.from("reports").insert(row("")).select("id").single();
+  }
   if (inserted.error) {
     await db.storage.from("reports").remove([filePath]);
     console.error("[lab] report insert", inserted.error.message);

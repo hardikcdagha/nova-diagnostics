@@ -187,16 +187,11 @@ function AdminReportsContent() {
 
   // Same mobile and test uploaded more than once on the same day.
   const duplicates = useMemo(() => {
+    // Same mobile, test and day. Reports without a mobile are matched by name instead.
+    const keyOf = (r: Report) => `${last10(r.patient_mobile) || `name:${(r.patient_name ?? "").trim().toLowerCase()}`}|${(r.test_name ?? "").trim().toLowerCase()}|${istDay(r.created_at)}`;
     const seen = new Map<string, number>();
-    for (const r of reports) {
-      const key = `${last10(r.patient_mobile)}|${r.test_name.trim().toLowerCase()}|${istDay(r.created_at)}`;
-      seen.set(key, (seen.get(key) ?? 0) + 1);
-    }
-    return new Set(
-      reports
-        .filter((r) => (seen.get(`${last10(r.patient_mobile)}|${r.test_name.trim().toLowerCase()}|${istDay(r.created_at)}`) ?? 0) > 1)
-        .map((r) => r.id),
-    );
+    for (const r of reports) seen.set(keyOf(r), (seen.get(keyOf(r)) ?? 0) + 1);
+    return new Set(reports.filter((r) => (seen.get(keyOf(r)) ?? 0) > 1).map((r) => r.id));
   }, [reports]);
 
   const filtered = useMemo(() => {
