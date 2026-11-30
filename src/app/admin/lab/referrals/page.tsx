@@ -13,12 +13,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, HandCoins, Printer, Trash2, Wallet } from "lucide-react";
+import { Calculator, Download, FileText, HandCoins, Printer, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { explain } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { missingRate, referralFee } from "@/lib/lab/referral";
+import { buildDoctorStatementPdf } from "@/lib/lab/doctorStatementPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
 
@@ -70,6 +71,9 @@ export default function DoctorStatementsPage() {
   const [paying, setPaying] = useState<string | null>(null);
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
   const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
+  const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
+  // Cut calculator: the % typed for the doctor whose details are open (null = their usual %).
+  const [calc, setCalc] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -94,10 +98,12 @@ export default function DoctorStatementsPage() {
     // Each test's own Referral %, and what the patient has paid on each bill.
     const invoiceIds = list.map((x) => invOf(x)?.id).filter(Boolean) as string[];
     const [t, bal] = await Promise.all([
-      db.from("lab_tests").select("id, referral_pct"),
+      db.from("lab_tests").select("id, name, referral_pct"),
       invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
     ]);
-    setTestPct(new Map(((t.data ?? []) as Array<{ id: string; referral_pct: number | null }>).map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
+    const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
+    setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
+    setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
     setPaidByInvoice(Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])));
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
@@ -183,6 +189,37 @@ export default function DoctorStatementsPage() {
     toast({ tone: "success", title: `${d.name}: ${v ?? "no"}% saved`, description: "Cuts on this page are worked out again." });
   };
 
+  const openDoctor = (id: string | null) => {
+    setOpen(id);
+    setCalc(null);
+  };
+
+  /** Cut for one order at a given doctor %: a typed cut stays; otherwise per test (test % first). */
+  const feeAt = (o: Order, pct: number | null) => (o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(testsOf(o), testPct, pct, grossOf(o), netOf(o)));
+
+  const statementPdf = async (r: (typeof rows)[number], pct: number | null, letterhead: boolean) => {
+    const win = window.open("", "_blank");
+    try {
+      const own = [...new Set(r.orders.flatMap((o) => testsOf(o).filter((t) => testPct.get(t.test_id) != null).map((t) => `${testNames.get(t.test_id) ?? t.test_name} at ${testPct.get(t.test_id)}%`)))];
+      const basis = `Cut: ${pct != null ? `${pct}% of each test` : "only tests with their own %"} after concession${own.length ? `; ${own.join(", ")}` : ""}${r.orders.some((o) => o.referral_fee_inr != null) ? "; some cuts agreed per order" : ""}.`;
+      const bytes = await buildDoctorStatementPdf({
+        doctor: r.doctor,
+        month,
+        rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeAt(o, pct) })),
+        carried: r.carried,
+        payments: r.payments.filter((p) => p.paid_on >= from).map((p) => ({ date: p.paid_on, mode: MODES.find((m) => m.value === p.mode)?.label ?? p.mode, reference: p.reference, amount: Number(p.amount_inr) })),
+        basis,
+        letterhead,
+      });
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      if (win) win.location.href = url;
+      else window.open(url, "_blank");
+    } catch (e) {
+      win?.close();
+      toast({ tone: "danger", title: "Couldn't make the statement", description: e instanceof Error ? e.message : undefined });
+    }
+  };
+
   const removePayment = async (p: Payout, name: string) => {
     const ok = await confirm({ title: `Remove this ${rupees(Number(p.amount_inr))} payment?`, description: `Paid to ${name} on ${day(p.paid_on)}. Only remove it if it was entered by mistake.`, confirmLabel: "Remove payment", tone: "danger" });
     if (!ok) return;
@@ -207,7 +244,7 @@ export default function DoctorStatementsPage() {
           <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
         </div>
         <div className="flex gap-2 print:hidden">
-          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); setOpen(null); }} className="w-44" />
+          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); }} className="w-44" />
           <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!rows.length}>
             CSV
           </Button>
@@ -272,7 +309,7 @@ export default function DoctorStatementsPage() {
               {rows.map((r) => (
                 <TR key={r.doctor.id} selected={open === r.doctor.id}>
                   <TD>
-                    <button type="button" onClick={() => setOpen(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
+                    <button type="button" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
                     {isAdmin ? (
@@ -306,11 +343,11 @@ export default function DoctorStatementsPage() {
                   </TD>
                   <TD className="text-right print:hidden">
                     <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setOpen(open === r.doctor.id ? null : r.doctor.id)}>
+                      <Button size="sm" variant="secondary" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)}>
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
                       {isAdmin ? (
-                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { setOpen(r.doctor.id); setPaying(r.doctor.id); }}>
+                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
                           Record payment
                         </Button>
                       ) : null}
@@ -327,12 +364,119 @@ export default function DoctorStatementsPage() {
         ? (() => {
             const r = rows.find((x) => x.doctor.id === open);
             if (!r) return null;
+            const saved = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
+            const typed = calc != null && calc.trim() !== "" ? Math.min(100, Math.max(0, Number(calc) || 0)) : null;
+            const pct = calc == null ? saved : typed;
+            const trying = isAdmin && calc != null && pct !== saved;
+            const cutNow = r.orders.reduce((n, o) => n + feeAt(o, pct), 0);
+            const dueNow = r.carried + cutNow - r.paidMonth;
+            // What the cut is made of, without sums that could round differently from the total.
+            const base = new Map<string, number>();
+            let typedCount = 0;
+            let typedSum = 0;
+            for (const o of r.orders) {
+              if (o.referral_fee_inr != null) {
+                typedCount += 1;
+                typedSum += Number(o.referral_fee_inr);
+                continue;
+              }
+              const factor = grossOf(o) > 0 ? Math.min(1, Math.max(0, netOf(o) / grossOf(o))) : 1;
+              for (const t of testsOf(o)) {
+                const own = testPct.get(t.test_id);
+                const key = own != null ? `${testNames.get(t.test_id) ?? t.test_name} at its own ${own}%` : pct != null ? `${pct}%` : "No % (not counted)";
+                base.set(key, (base.get(key) ?? 0) + Number(t.price_inr) * factor);
+              }
+            }
+            const parts = [...base.entries()].sort((a, b) => (a[0].startsWith(`${pct}%`) ? -1 : b[0].startsWith(`${pct}%`) ? 1 : b[1] - a[1]));
             return (
               <div className="grid gap-6">
+                {isAdmin ? (
+                  <Card className="print:hidden">
+                    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="flex min-w-0 flex-col gap-3">
+                        <h2 className="flex items-center gap-2 font-semibold text-fg">
+                          <Calculator className="size-4 text-fg-subtle" aria-hidden="true" />
+                          Cut calculator · {r.doctor.name}
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex items-center gap-2 text-sm text-fg-muted">
+                            Cut
+                            <span className="relative">
+                              <input
+                                aria-label={`Cut % for ${r.doctor.name}`}
+                                inputMode="decimal"
+                                value={calc ?? (saved != null ? String(saved) : "")}
+                                placeholder="%"
+                                onChange={(e) => setCalc(e.target.value.replace(/[^\d.]/g, "").slice(0, 5))}
+                                className="h-11 w-24 rounded-md border border-line-input bg-surface pl-3 pr-7 text-right text-lg font-semibold tabular text-fg outline-none focus:border-focus focus:shadow-focus"
+                              />
+                              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
+                            </span>
+                          </label>
+                          {[10, 20, 30, 40, 50].map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => setCalc(String(p))}
+                              className={`h-9 rounded-md border px-3 text-sm font-medium tabular ${pct === p ? "border-accent bg-accent text-white" : "border-line-input bg-surface text-fg hover:border-fg-subtle"}`}
+                            >
+                              {p}%
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-xs text-fg-subtle">
+                          {parts.length ? parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ") : "No orders this month."}
+                          {typedCount ? ` · ${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)}) kept as is` : ""}
+                          {parts.length ? ". Amounts are after concession." : ""}
+                        </p>
+                      </div>
+                      <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-1 text-right">
+                        <dt className="text-xs text-fg-subtle">Cut for {monthText.split(" ")[0]}</dt>
+                        <dt className="text-xs text-fg-subtle">Balance due</dt>
+                        <dd className="text-2xl font-semibold tabular text-fg">{rupees(cutNow)}</dd>
+                        <dd className={`text-2xl font-semibold tabular ${dueNow > 0 ? "text-danger" : "text-fg"}`}>{dueNow < 0 ? `${rupees(-dueNow)} ahead` : rupees(dueNow)}</dd>
+                        {trying ? (
+                          <dd className="col-span-2 text-xs text-fg-subtle">
+                            Saved {saved != null ? `${saved}%` : "no %"} gives {rupees(r.earned)}
+                          </dd>
+                        ) : null}
+                      </dl>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                      {trying ? (
+                        <>
+                          <Button size="sm" onClick={() => void setDoctorPct(r.doctor, pct != null ? String(pct) : "").then(() => setCalc(null))}>
+                            Save {pct != null ? `${pct}%` : "no %"} as {r.doctor.name}&apos;s usual cut
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setCalc(null)}>
+                            Back to {saved != null ? `${saved}%` : "saved"}
+                          </Button>
+                        </>
+                      ) : (
+                        <span className="text-xs text-fg-subtle">Type a % or tap one to see the cut. Saving it sets this doctor&apos;s usual cut for every order.</span>
+                      )}
+                      <span className="ml-auto flex flex-wrap gap-2">
+                        <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, pct, true)}>
+                          Statement PDF
+                        </Button>
+                        <Button size="sm" variant="ghost" icon={<FileText />} onClick={() => void statementPdf(r, pct, false)}>
+                          Without letterhead
+                        </Button>
+                      </span>
+                    </div>
+                  </Card>
+                ) : null}
                 <Card padded={false} className="overflow-hidden">
-                  <div className="border-b border-line px-5 py-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3">
+                    <div>
                     <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
                     <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{isAdmin ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                    </div>
+                    {!isAdmin ? (
+                      <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, saved, true)}>
+                        Statement PDF
+                      </Button>
+                    ) : null}
                   </div>
                   {r.orders.length ? (
                     <div className="overflow-x-auto">
@@ -352,7 +496,7 @@ export default function DoctorStatementsPage() {
                       </THead>
                       <TBody>
                         {r.orders.map((o) => {
-                          const f = feeOf(o);
+                          const f = { ...feeOf(o), fee: feeAt(o, pct) };
                           const bal = Math.max(0, netOf(o) - paidOf(o));
                           return (
                             <TR key={o.id}>
@@ -403,7 +547,7 @@ export default function DoctorStatementsPage() {
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + conOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + paidOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + Math.max(0, netOf(o) - paidOf(o)), 0))}</TD>
-                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.earned)}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(cutNow)}</TD>
                         </TR>
                       </TBody>
                     </Table>
