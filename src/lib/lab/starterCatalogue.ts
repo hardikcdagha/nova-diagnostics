@@ -209,6 +209,14 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "ST_PUS", name: "Pus cells", unit: "/hpf", type: "text", dept: C, ranges: [text("0 to 2")] },
   { code: "ST_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
 
+  // Blood sugar with urine (the lab's "Bl. Sugar (F & PP)") and glucose tolerance
+  { code: "U_SUG_F", name: "Urine sugar (fasting sample)", type: "option", options: ["Absent", "Trace", "+", "++", "+++", "++++", "Not provided"], dept: B, ranges: [normal("Absent")] },
+  { code: "U_ACE_F", name: "Urine acetone (fasting sample)", type: "option", options: ["Absent", "Present", "Not provided"], dept: B, ranges: [normal("Absent")] },
+  { code: "U_SUG_PP", name: "Urine sugar (post-lunch sample)", type: "option", options: ["Absent", "Trace", "+", "++", "+++", "++++", "Not provided"], dept: B, ranges: [normal("Absent")] },
+  { code: "U_ACE_PP", name: "Urine acetone (post-lunch sample)", type: "option", options: ["Absent", "Present", "Not provided"], dept: B, ranges: [normal("Absent")] },
+  { code: "GLU_1H", name: "Glucose, 1 hour after 75 g glucose", unit: "mg/dL", dec: 0, dept: B, ranges: [any(null, 180)] },
+  { code: "GLU_2H", name: "Glucose, 2 hours after 75 g glucose", unit: "mg/dL", dec: 0, dept: B, ranges: [text("Normal below 140; impaired 140 to 199; diabetes 200 and above", null, 139)] },
+
   // Semen analysis (WHO 2010 lower reference limits)
   { code: "SEM_VOL", name: "Volume", unit: "mL", dec: 1, dept: C, sub: "Physical examination", ranges: [any(1.5, null)] },
   { code: "SEM_LIQ", name: "Liquefaction time", unit: "min", type: "text", dept: C, ranges: [text("Within 30 min")] },
@@ -224,7 +232,7 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "SEM_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
 ];
 
-type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string } };
+type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string; price?: number } };
 
 export const STARTER_PANELS: PanelSpec[] = [
   { code: "CBC", name: "Complete blood count", dept: H, params: ["HB", "RBC", "PCV", "MCV", "MCH", "MCHC", "RDW", "TLC", "NEUT", "LYMPH", "MONO", "EOS", "BASO", "ANC", "ALC", "AMC", "AEC", "ABC", "PLT", "MPV"], test: { name: "Complete blood count (CBC)", sample: "Whole blood", container: "EDTA (lavender)" } },
@@ -251,6 +259,9 @@ export const STARTER_PANELS: PanelSpec[] = [
   { code: "BTCT", name: "Bleeding and clotting time", dept: H, params: ["BT", "CT"], test: { name: "Bleeding time and clotting time (BT / CT)", sample: "Capillary blood", container: "None (done at the bench)" } },
   { code: "AEC_P", name: "Absolute eosinophil count", dept: H, params: ["TLC", "EOS", "AEC"], test: { name: "Absolute eosinophil count (AEC)", sample: "Whole blood", container: "EDTA (lavender)" } },
   { code: "STOOL", name: "Stool routine examination", dept: C, params: ["ST_COLOUR", "ST_CONS", "ST_MUCUS", "ST_BLOOD", "ST_OCCULT", "ST_OVA", "ST_CYST", "ST_PUS", "ST_RBC"], test: { name: "Stool routine and microscopy", sample: "Stool", container: "Sterile stool container" } },
+  { code: "BSFPP", name: "Bl. Sugar (F & PP)", dept: B, params: ["FBS", "U_SUG_F", "U_ACE_F", "PPBS", "U_SUG_PP", "U_ACE_PP"], test: { name: "Bl. Sugar (F & PP)", sample: "Plasma and urine", container: "Fluoride (grey) + urine container", price: 150 } },
+  { code: "GTT2", name: "Glucose tolerance test (2 samples)", dept: B, params: ["FBS", "GLU_2H"], test: { name: "Glucose tolerance test (2 samples)", sample: "Plasma", container: "Fluoride (grey)", price: 120 } },
+  { code: "GTT3", name: "Glucose tolerance test (3 samples)", dept: B, params: ["FBS", "GLU_1H", "GLU_2H"], test: { name: "Glucose tolerance test (3 samples)", sample: "Plasma", container: "Fluoride (grey)", price: 180 } },
   { code: "PROT", name: "Serum proteins", dept: B, params: ["TPROT", "ALB", "GLOB", "AGRATIO"], test: { name: "Serum proteins (total, albumin, globulin, A/G)", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "SEMEN", name: "Semen analysis", dept: C, params: ["SEM_VOL", "SEM_LIQ", "SEM_VISC", "SEM_PH", "SEM_CONC", "SEM_TMOT", "SEM_PMOT", "SEM_NPMOT", "SEM_IMMOT", "SEM_MORPH", "SEM_PUS", "SEM_RBC"], test: { name: "Semen analysis", sample: "Semen", container: "Sterile container" } },
 ];
@@ -307,6 +318,28 @@ export const STARTER_SINGLE_TESTS: Array<{ code: string; param: string; name: st
   { code: "TLC", param: "TLC", name: "Leucocyte count (WBC)", sample: "Whole blood", container: "EDTA (lavender)" },
 ];
 
+/**
+ * Profiles: one billable test made of several groups and single tests, as
+ * the lab sells them (names and prices from the lab's price list; contents
+ * as commonly offered by Indian labs; the lab can change them in Test
+ * catalogue). Items are panel codes or parameter codes.
+ */
+type ProfileSpec = { code: string; name: string; price: number; items: string[] };
+export const STARTER_PROFILES: ProfileSpec[] = [
+  { code: "CBCESR", name: "Complete blood count and ESR", price: 300, items: ["CBC", "ESR"] },
+  { code: "CBCMP", name: "Complete blood count and MP", price: 300, items: ["CBC", "MP"] },
+  { code: "FEVERP", name: "Fever profile", price: 550, items: ["CBC", "ESR", "MP", "WIDAL", "URINE"] },
+  { code: "DIABP", name: "Diabetic profile", price: 900, items: ["FBS", "PPBS", "HBA1C_P", "CREAT", "URINE"] },
+  { code: "ANCP", name: "Antenatal profile", price: 1000, items: ["CBC", "BLOODGRP", "RBS", "HIV", "HBSAG", "VDRL", "TSH", "URINE"] },
+  { code: "PREOP", name: "Pre-operative profile", price: 400, items: ["CBC", "BTCT", "RBS", "HIV", "HBSAG", "HCV"] },
+  { code: "EXECP", name: "Executive profile", price: 1400, items: ["CBC", "ESR", "FBS", "LIPID", "LFT", "KFT", "URINE", "TSH"] },
+  { code: "JAUNDP", name: "Jaundice profile", price: 950, items: ["LFT", "HBSAG", "URINE"] },
+  { code: "ANAEMP", name: "Anaemia profile", price: 400, items: ["CBC", "PS", "RETIC"] },
+  { code: "BLEEDP", name: "Bleeding disorder profile", price: 400, items: ["BTCT", "PTINR", "PLT"] },
+  { code: "BIOCHP", name: "Biochemical profile", price: 750, items: ["FBS", "UREA", "CREAT", "URIC", "TCHOL", "SGOT", "SGPT", "ALP"] },
+  { code: "OBESP", name: "Obesity profile", price: 1200, items: ["LIPID", "FBS", "HBA1C_P", "TSH"] },
+];
+
 /** The billable test code made for a starter panel. */
 const testCodeFor = (panelCode: string) => (panelCode === "HBA1C_P" ? "HBA1C" : panelCode === "IRONP" ? "IRON" : panelCode);
 
@@ -316,6 +349,7 @@ export function missingStarterTests(master: Master): string[] {
   return [
     ...STARTER_PANELS.filter((p) => p.test && !have.has(testCodeFor(p.code))).map((p) => p.test!.name),
     ...STARTER_SINGLE_TESTS.filter((t) => !have.has(t.code)).map((t) => t.name),
+    ...STARTER_PROFILES.filter((p) => !have.has(p.code)).map((p) => `${p.name} (profile)`),
   ];
 }
 
@@ -327,7 +361,7 @@ export async function loadStarterCatalogue(master: Master, onProgress: (done: nu
   const params = new Map(master.parameters.map((p) => [p.code, p.id]));
   const panels = new Map(master.panels.map((p) => [p.code, p.id]));
   const testCodes = new Set(master.tests.map((t) => t.code));
-  const total = STARTER_PARAMETERS.length + STARTER_PANELS.length * 2 + STARTER_SINGLE_TESTS.length;
+  const total = STARTER_PARAMETERS.length + STARTER_PANELS.length * 2 + STARTER_SINGLE_TESTS.length + STARTER_PROFILES.length;
   let done = 0;
   const step = (label: string) => onProgress(++done, total, label);
 
@@ -368,7 +402,7 @@ export async function loadStarterCatalogue(master: Master, onProgress: (done: nu
   for (const pn of STARTER_PANELS) {
     const code = testCodeFor(pn.code);
     if (pn.test && !testCodes.has(code)) {
-      await saveTest({ code, name: pn.test.name, price_inr: 0, sample_type: pn.test.sample, container: pn.test.container, category: pn.dept, is_active: true }, [{ panel_id: panels.get(pn.code)!, parameter_id: null }], []);
+      await saveTest({ code, name: pn.test.name, price_inr: pn.test.price ?? 0, sample_type: pn.test.sample, container: pn.test.container, category: pn.dept, is_active: true }, [{ panel_id: panels.get(pn.code)!, parameter_id: null }], []);
       testCodes.add(code);
     }
     step(pn.test?.name ?? pn.name);
@@ -380,6 +414,22 @@ export async function loadStarterCatalogue(master: Master, onProgress: (done: nu
       testCodes.add(t.code);
     }
     step(t.name);
+  }
+
+  for (const pf of STARTER_PROFILES) {
+    if (!testCodes.has(pf.code)) {
+      type Part = { panel_id: string | null; parameter_id: string | null };
+      const components: Part[] = [];
+      for (const c of pf.items) {
+        if (panels.has(c)) components.push({ panel_id: panels.get(c)!, parameter_id: null });
+        else if (params.has(c)) components.push({ panel_id: null, parameter_id: params.get(c)! });
+      }
+      if (components.length === pf.items.length) {
+        await saveTest({ code: pf.code, name: pf.name, price_inr: pf.price, sample_type: "As per tests", container: null, category: "Profiles", is_active: true }, components, []);
+        testCodes.add(pf.code);
+      }
+    }
+    step(pf.name);
   }
 }
 
