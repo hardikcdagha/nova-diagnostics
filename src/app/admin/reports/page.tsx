@@ -29,7 +29,6 @@ import {
   Drawer,
   EmptyState,
   Segmented,
-  Select,
   Skeleton,
   Table,
   TBody,
@@ -47,13 +46,13 @@ import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLa
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
+import { rupees } from "@/lib/lab/logic";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const PAGE_SIZE = 25;
 
 type Range = "all" | "today" | "7" | "30";
-type StatusFilter = "all" | "ready" | "revoked" | "attention";
 
 // Issues a new share link. Replaces the old token (old links stop working)
 // and sets the report back to "ready", which restores access if it was revoked.
@@ -77,6 +76,8 @@ async function generateNewToken(reportId: string) {
 
 /** The lab number of a report made in Nova Lab (stored as <report no>/<lab no>.pdf), or null for an upload. */
 const labNoOf = (filePath: string | null | undefined) => filePath?.match(/\/(\d{6}-\d{3,})\.pdf$/)?.[1] ?? null;
+
+const timeIST = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true });
 
 const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 
@@ -108,13 +109,12 @@ function AdminReportsContent() {
   const { isAdmin } = useStaff();
 
   const [reports, setReports] = useState<Report[]>([]);
-  const [orderByLabNo, setOrderByLabNo] = useState<Record<string, string>>({});
+  const [orderByLabNo, setOrderByLabNo] = useState<Record<string, { id: string; amount: number | null; balance: number | null }>>({});
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [range, setRange] = useState<Range>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(0);
 
   // Per-report state. The plaintext token is fetched only for the open report.
@@ -135,10 +135,18 @@ function AdminReportsContent() {
       setReports(list);
       // Reports made in Nova Lab are stored as <report no>/<lab no>.pdf: find their orders.
       const labNos = [...new Set(list.map((r) => labNoOf(r.file_path)).filter(Boolean) as string[])];
-      const map: Record<string, string> = {};
+      const map: Record<string, { id: string; amount: number | null; balance: number | null }> = {};
       for (let i = 0; i < labNos.length; i += 200) {
         const { data: visits } = await supabase.from("lab_visits").select("id, lab_no").in("lab_no", labNos.slice(i, i + 200));
-        for (const v of (visits ?? []) as Array<{ id: string; lab_no: string }>) map[v.lab_no] = v.id;
+        const list2 = (visits ?? []) as Array<{ id: string; lab_no: string }>;
+        for (const v of list2) map[v.lab_no] = { id: v.id, amount: null, balance: null };
+        // Bill total and balance for each order.
+        const { data: bills } = await supabase.from("lab_invoice_balances").select("visit_id, total_inr, balance_inr").in("visit_id", list2.map((v) => v.id));
+        const byVisit = new Map(((bills ?? []) as Array<{ visit_id: string; total_inr: number; balance_inr: number }>).map((b) => [b.visit_id, b]));
+        for (const v of list2) {
+          const b = byVisit.get(v.id);
+          if (b) map[v.lab_no] = { id: v.id, amount: Number(b.total_inr), balance: Math.max(0, Number(b.balance_inr)) };
+        }
       }
       setOrderByLabNo(map);
     }
@@ -190,23 +198,19 @@ function AdminReportsContent() {
     const sinceMs = since ? new Date(since).getTime() : null;
     return reports.filter((r) => {
       if (sinceMs && new Date(r.created_at).getTime() < sinceMs) return false;
-      if (statusFilter === "ready" && r.status !== "ready") return false;
-      if (statusFilter === "revoked" && r.status !== "revoked") return false;
-      if (statusFilter === "attention" && !duplicates.has(r.id) && !isStaffNumber(r.patient_mobile)) return false;
       if (!q) return true;
-      return `${r.patient_name} ${r.report_number} ${r.test_name} ${r.patient_mobile} ${r.patient_email ?? ""}`.toLowerCase().includes(q);
+      return `${labNoOf(r.file_path) ?? ""} ${r.patient_name} ${r.report_number} ${r.test_name} ${r.patient_mobile} ${r.patient_email ?? ""}`.toLowerCase().includes(q);
     });
-  }, [reports, query, range, statusFilter, duplicates]);
+  }, [reports, query, range]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const pageRows = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
-  const attentionCount = useMemo(() => reports.filter((r) => duplicates.has(r.id) || isStaffNumber(r.patient_mobile)).length, [reports, duplicates]);
 
   // A Nova Lab report opens its order (results and bill); an uploaded EzyReports PDF opens its panel.
   const openReport = (id: string) => {
     const r = reports.find((x) => x.id === id);
-    const visitId = r ? orderByLabNo[labNoOf(r.file_path) ?? ""] : undefined;
+    const visitId = r ? orderByLabNo[labNoOf(r.file_path) ?? ""]?.id : undefined;
     if (visitId) router.push(`/admin/lab/visit/?id=${visitId}`);
     else setSelectedId(id);
   };
@@ -402,7 +406,7 @@ function AdminReportsContent() {
               setPage(0);
             }}
             aria-label="Search reports"
-            placeholder="Name, mobile, report no. or test"
+            placeholder="Lab no., name, mobile, report no. or test"
             className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
           />
         </div>
@@ -420,21 +424,6 @@ function AdminReportsContent() {
             { value: "30", label: "30 days" },
           ]}
         />
-        <div className="lg:ml-auto lg:w-56">
-          <Select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as StatusFilter);
-              setPage(0);
-            }}
-          >
-            <option value="all">All statuses</option>
-            <option value="ready">Ready</option>
-            <option value="revoked">Revoked</option>
-            <option value="attention">Needs checking ({attentionCount})</option>
-          </Select>
-        </div>
       </div>
 
       <Card padded={false} className="overflow-hidden">
@@ -447,9 +436,9 @@ function AdminReportsContent() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<FileText />}
-            title={loadError ? "Reports couldn't be loaded" : query || range !== "all" || statusFilter !== "all" ? "No reports match" : "No reports yet"}
-            description={query || range !== "all" || statusFilter !== "all" ? "Try clearing the search or filters." : undefined}
-            action={!query && range === "all" && statusFilter === "all" && !loadError ? <Button href="/admin/reports/upload">Upload a report</Button> : undefined}
+            title={loadError ? "Reports couldn't be loaded" : query || range !== "all" ? "No reports match" : "No reports yet"}
+            description={query || range !== "all" ? "Try clearing the search or filters." : undefined}
+            action={!query && range === "all" && !loadError ? <Button href="/admin/reports/upload">Upload a report</Button> : undefined}
           />
         ) : (
           <>
@@ -457,19 +446,22 @@ function AdminReportsContent() {
               <Table>
                 <THead>
                   <tr>
+                    <TH>Lab no.</TH>
                     <TH>Patient</TH>
+                    <TH>Tests</TH>
                     <TH>Report no.</TH>
-                    <TH>Test</TH>
                     <TH>Report date</TH>
-                    <TH className="hidden xl:table-cell">Uploaded</TH>
-                    <TH>Status</TH>
-                    <TH className="text-right">Opened</TH>
+                    <TH>Time</TH>
+                    <TH className="text-right">Amount</TH>
+                    <TH className="text-right">Balance</TH>
                   </tr>
                 </THead>
                 <TBody>
                   {pageRows.map((r) => {
                     const dup = duplicates.has(r.id);
                     const staffNo = isStaffNumber(r.patient_mobile);
+                    const labNo = labNoOf(r.file_path);
+                    const order = labNo ? orderByLabNo[labNo] : undefined;
                     return (
                       <TR
                         key={r.id}
@@ -485,26 +477,28 @@ function AdminReportsContent() {
                         }}
                         aria-label={`Open report ${r.report_number}`}
                       >
-                        <TD className="max-w-[15rem]">
+                        <TD className="whitespace-nowrap font-mono text-sm font-semibold text-fg">{labNo ?? <span className="font-sans text-xs font-normal text-fg-subtle">Uploaded</span>}</TD>
+                        <TD className="max-w-[14rem]">
                           <p className="truncate font-medium">{displayName(r.patient_name)}</p>
                           <p className={cn("tabular text-xs", staffNo ? "font-medium text-warning" : "text-fg-subtle")}>
                             {r.patient_mobile}
                             {staffNo ? " · lab number" : ""}
                           </p>
                         </TD>
-                        <TD className="font-mono text-xs text-fg-muted">{r.report_number}</TD>
-                        <TD className="max-w-[14rem]">
+                        <TD className="max-w-[16rem]">
                           <p className="truncate text-fg-muted">{r.test_name}</p>
                           {dup ? <p className="text-xs font-medium text-warning">Possible duplicate</p> : null}
                         </TD>
-                        <TD className="whitespace-nowrap text-fg-muted">{formatDateOnly(r.report_date)}</TD>
-                        <TD className="hidden whitespace-nowrap text-fg-subtle xl:table-cell">{formatDateTimeIST(r.created_at)}</TD>
-                        <TD>
-                          <Badge tone={statusTone(r.status)} dot>
-                            {reportStatusLabel(r.status)}
-                          </Badge>
+                        <TD className="whitespace-nowrap">
+                          <span className="font-mono text-xs text-fg-muted">{r.report_number}</span>
+                          {r.status === "revoked" ? <p className="text-xs font-medium text-danger">Link revoked</p> : null}
                         </TD>
-                        <TD className="tabular text-right text-fg-muted">{r.download_count}</TD>
+                        <TD className="whitespace-nowrap text-fg-muted">{formatDateOnly(r.report_date)}</TD>
+                        <TD className="whitespace-nowrap text-fg-muted">{timeIST(r.created_at)}</TD>
+                        <TD className="tabular whitespace-nowrap text-right text-fg-muted">{order?.amount != null ? rupees(order.amount) : "-"}</TD>
+                        <TD className={cn("tabular whitespace-nowrap text-right", order?.balance ? "font-semibold text-danger" : "text-fg-subtle")}>
+                          {order?.balance != null ? rupees(order.balance) : "-"}
+                        </TD>
                       </TR>
                     );
                   })}
@@ -513,23 +507,27 @@ function AdminReportsContent() {
             </div>
 
             <ul className="divide-y divide-line md:hidden">
-              {pageRows.map((r) => (
-                <li key={r.id}>
-                  <button type="button" onClick={() => openReport(r.id)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
-                    <span className="flex items-center justify-between gap-3">
-                      <span className="truncate font-medium text-fg">{displayName(r.patient_name)}</span>
-                      <Badge tone={statusTone(r.status)} dot>
-                        {reportStatusLabel(r.status)}
-                      </Badge>
-                    </span>
-                    <span className="truncate text-sm text-fg-muted">{r.test_name}</span>
-                    <span className="text-xs text-fg-subtle">
-                      {r.report_number} · {formatDateOnly(r.report_date)}
-                      {duplicates.has(r.id) ? " · possible duplicate" : ""}
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {pageRows.map((r) => {
+                const labNo = labNoOf(r.file_path);
+                const order = labNo ? orderByLabNo[labNo] : undefined;
+                return (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => openReport(r.id)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="truncate font-medium text-fg">{displayName(r.patient_name)}</span>
+                        <span className="font-mono text-xs font-semibold text-fg">{labNo ?? "Uploaded"}</span>
+                      </span>
+                      <span className="truncate text-sm text-fg-muted">{r.test_name}</span>
+                      <span className="text-xs text-fg-subtle">
+                        {r.report_number} · {formatDateOnly(r.report_date)} {timeIST(r.created_at)}
+                        {order?.amount != null ? ` · ${rupees(order.amount)}` : ""}
+                        {order?.balance ? ` · due ${rupees(order.balance)}` : ""}
+                        {duplicates.has(r.id) ? " · possible duplicate" : ""}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3 text-sm text-fg-subtle sm:px-5">
