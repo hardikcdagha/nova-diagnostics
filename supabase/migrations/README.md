@@ -224,3 +224,10 @@ Redeploy `manage-staff` with it so invites accept the Doctor role.
 Drops `lab_visit_has_age`, so an order can be saved without an age. The app
 uses adult normal ranges when no age is given and leaves the age blank on
 labels, reports and bills.
+
+## 20261201180000_staff_publish.sql (every role publishes)
+
+Replaces `lab_results_guard()` so any active staff member (staff, doctor,
+admin) can verify results and correct a released result; previously only
+admins could. Stamps, history and the no-delete rule for verified results
+are unchanged.

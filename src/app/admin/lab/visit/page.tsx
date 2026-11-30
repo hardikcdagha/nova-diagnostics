@@ -2,13 +2,12 @@
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
   bigChange,
   deleteVisit,
-  isPathologist,
   loadCriticalCalls,
   loadPrevious,
   logCriticalCall,
@@ -28,6 +27,7 @@ import { buildBillPdf } from "@/lib/lab/billPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
+import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
 type Row = {
@@ -113,7 +113,8 @@ function VisitInner() {
   // Auto-fill results staff have typed over; the rest follow their formula.
   const [manual, setManual] = useState<Set<string>>(new Set());
   const [comments, setComments] = useState<Record<string, string>>({});
-  const [pathologist, setPathologist] = useState(false);
+  // Every staff role publishes directly (no review step); only admins may delete an order.
+  const { isAdmin } = useStaff();
   const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen">("");
   const [centreName, setCentreName] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -150,7 +151,6 @@ function VisitInner() {
 
   useEffect(() => {
     void Promise.resolve().then(load);
-    void isPathologist().then(setPathologist);
   }, [load]);
 
   const v = bundle?.visit;
@@ -197,8 +197,8 @@ function VisitInner() {
     });
   }, [bundle, v, raw, manual, comments, ageDays, previous]);
 
-  // A pathologist (admin) can change any result, including released ones, and publish again.
-  const dirtyCount = rows.filter((x) => x.dirty && (pathologist || x.r.status !== "verified")).length;
+  // Any staff member can change a result, including released ones, and publish again (the history keeps every change).
+  const dirtyCount = rows.filter((x) => x.dirty).length;
 
   // Differential counts must add up to 100% before review or release.
   const differentials = useMemo(() => {
@@ -235,7 +235,7 @@ function VisitInner() {
   /* ---------- Actions ---------- */
 
   const persist = async () => {
-    const changed = rows.filter((x) => (pathologist || x.r.status !== "verified") && (x.dirty || (x.p.result_type === "calculated" && x.raw !== initialRaw(x.r, x.p))));
+    const changed = rows.filter((x) => (x.dirty || (x.p.result_type === "calculated" && x.raw !== initialRaw(x.r, x.p))));
     if (!changed.length) return 0;
     await saveResults(
       changed.map((x) => {
@@ -270,33 +270,6 @@ function VisitInner() {
       if (!n) toast({ tone: "info", title: "Nothing new to save" });
     } catch (e) {
       // Values stay on screen; nothing typed is lost.
-      setSaveState({ kind: "failed", msg: e instanceof Error ? e.message : "Couldn't save." });
-    } finally {
-      setBusy("");
-    }
-  };
-
-  // Staff hand the report to the pathologist's review queue.
-  const sendForReview = async () => {
-    if (blockForDifferential()) return;
-    const blanks = rows.filter((x) => !x.raw.trim() && x.p.result_type !== "calculated").length;
-    if (blanks) {
-      const ok = await confirm({
-        title: `${blanks} result${blanks === 1 ? " is" : "s are"} blank`,
-        description: "Blank results are left off the report. Send the rest for review anyway?",
-        confirmLabel: "Send for review",
-        cancelLabel: "Keep entering",
-      });
-      if (!ok) return;
-    }
-    setBusy("save");
-    setSaveState({ kind: "saving" });
-    try {
-      await persist();
-      await load();
-      setSaveState({ kind: "saved", at: stamp() });
-      toast({ tone: "success", title: "Sent for review", description: "It's in the pathologist's Review and sign-off queue." });
-    } catch (e) {
       setSaveState({ kind: "failed", msg: e instanceof Error ? e.message : "Couldn't save." });
     } finally {
       setBusy("");
@@ -362,7 +335,12 @@ function VisitInner() {
       router.push(`/admin/lab/send/?id=${id}&new=1`);
       return;
     } catch (e) {
-      toast({ tone: "danger", title: "Couldn't publish", description: e instanceof Error ? e.message : undefined });
+      const msg = e instanceof Error ? e.message : "";
+      toast({
+        tone: "danger",
+        title: "Couldn't publish",
+        description: /Only a pathologist/i.test(msg) ? "Staff publishing needs a small database update (migration 20261201180000). Until then, ask an admin to publish." : msg || undefined,
+      });
       await load();
     } finally {
       setBusy("");
@@ -524,7 +502,7 @@ function VisitInner() {
                 Cancel visit
               </Button>
             ) : null}
-            {pathologist ? (
+            {isAdmin ? (
               <Button variant="ghost" size="sm" icon={<Trash2 />} className="text-danger hover:text-danger" onClick={() => void removeVisit()}>
                 Delete order
               </Button>
@@ -628,7 +606,7 @@ function VisitInner() {
                 <TBody>
                   {sections.map((s, si) => (
                     <SectionRows
-                      canEditVerified={pathologist}
+                      canEditVerified
                       key={`${test.id}-${si}`}
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
@@ -676,17 +654,11 @@ function VisitInner() {
                 <Button variant="secondary" size="sm" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
                   Save
                 </Button>
-                {pathologist ? (
-                  v.status === "published" && !dirtyCount && !toVerify.length ? null : (
-                    <Button size="sm" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
-                      {v.status === "published" ? "Publish corrected" : "Publish report"}
-                    </Button>
-                  )
-                ) : toVerify.length || dirtyCount ? (
-                  <Button size="sm" icon={<BadgeCheck />} loading={busy === "save"} onClick={() => void sendForReview()}>
-                    Send for review
+                {v.status === "published" && !dirtyCount && !toVerify.length ? null : (
+                  <Button size="sm" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
+                    {v.status === "published" ? "Publish corrected" : "Publish report"}
                   </Button>
-                ) : null}
+                )}
               </div>
             </div>
           </div>
