@@ -14,7 +14,7 @@ import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, mergeQuick, normName, properName, sexFromTitle, stripTitle, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, mergeQuick, normName, patientName, sexFromTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 
 type Sex = "female" | "male" | "other";
@@ -436,7 +436,7 @@ export default function LabRegisterPage() {
     setSaveError("");
     const input: RegisterInput = {
       patient_id: patientId,
-      patient_name: properName(stripTitle(p.name)),
+      patient_name: patientName(p.name),
       // No age typed but a birthdate known from an earlier visit: work the age out from it.
       ...(!p.years && !p.months && !p.days && p.dob && ageFromDob(p.dob, todayIST())
         ? (() => {
@@ -757,8 +757,8 @@ export default function LabRegisterPage() {
                     }}
                     onBlur={() => {
                       window.setTimeout(() => setNameHits([]), 150);
-                      // The title has done its job (it set the sex); the name is saved without it.
-                      setP((x) => (x.name.trim() ? { ...x, name: properName(stripTitle(x.name)) } : x));
+                      // The title stays (it prints on the report), tidied: "mr chetan mota" -> "Mr. Chetan Mota".
+                      setP((x) => (x.name.trim() ? { ...x, name: patientName(x.name) } : x));
                     }}
                     aria-invalid={errors.name ? true : undefined}
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
