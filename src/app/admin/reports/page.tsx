@@ -16,6 +16,7 @@ import {
   MessageCircle,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Upload,
   XCircle,
@@ -47,6 +48,7 @@ import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
 import { rupees } from "@/lib/lab/logic";
+import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -122,7 +124,12 @@ function AdminReportsContent() {
   const [newToken, setNewToken] = useState<string | null>(null);
   const activeTokenRaw = newToken ?? storedToken;
   const [showMessage, setShowMessage] = useState(false);
-  const [busy, setBusy] = useState<"link" | "revoke" | "pdf" | "email" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"link" | "revoke" | "pdf" | "email" | "whatsapp" | "delete" | null>(null);
+  // Nova's own WhatsApp (Evolution API): true connected, false disconnected, null not set up.
+  const [waConnected, setWaConnected] = useState<boolean | null>(null);
+  useEffect(() => {
+    void whatsappConnected().then(setWaConnected);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -637,8 +644,24 @@ function AdminReportsContent() {
                     <pre className="mt-2 whitespace-pre-wrap break-all rounded-md border border-line bg-surface p-3 font-sans text-sm leading-6 text-fg">{buildMessage(selected, activeToken)}</pre>
                   ) : null}
                   <div className="mt-4 flex flex-wrap gap-2">
+                    {waConnected && wa ? (
+                      <Button
+                        size="sm"
+                        icon={<Send />}
+                        loading={busy === "whatsapp"}
+                        onClick={() => {
+                          setBusy("whatsapp");
+                          void sendReportOnWhatsApp(selected.id)
+                            .then((r) => toast({ tone: "success", title: "Sent on WhatsApp", description: r.pdf ? "The PDF and link were sent from Nova's WhatsApp." : "The report link was sent from Nova's WhatsApp." }))
+                            .catch((e: unknown) => toast({ tone: "danger", title: "WhatsApp not sent", description: e instanceof Error ? e.message : undefined }))
+                            .finally(() => setBusy(null));
+                        }}
+                      >
+                        Send on WhatsApp
+                      </Button>
+                    ) : null}
                     {wa ? (
-                      <Button href={wa} size="sm" icon={<MessageCircle />}>
+                      <Button href={wa} size="sm" variant={waConnected ? "secondary" : "primary"} icon={<MessageCircle />}>
                         Open in WhatsApp
                       </Button>
                     ) : (

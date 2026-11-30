@@ -12,6 +12,7 @@ All functions are Deno-based and deployed on Supabase Edge Runtime. Staff email 
 | `send-home-collection-email` | Staff session | Admin portal `/admin/home-collections` | Emails confirmed appointment details to patient via Resend |
 | `send-staff-email` | Active staff session | Admin portal composer and request panels | Sends staff-authored plain-text email from the fixed Nova Diagnostics sender via Resend |
 | `manage-staff` | Active admin session | Admin portal `/admin/users` | Invites staff (creates their account and staff_users row), resends invites and sends password-reset links; emails a one-time link to `/admin/accept-invite/` via Resend |
+| `send-whatsapp` | Active staff session | Send report page and Released reports panel | Sends the report PDF (or the link) to the patient from the lab's WhatsApp number via self-hosted Evolution API; also reports whether that number is connected |
 
 ## Required Secrets (set in Supabase Dashboard → Settings → Edge Functions)
 
@@ -19,6 +20,7 @@ All functions are Deno-based and deployed on Supabase Edge Runtime. Staff email 
 |---|---|
 | `SUPABASE_URL` | All functions (auto-provided by Supabase) |
 | `SUPABASE_SERVICE_ROLE_KEY` | All functions (auto-provided by Supabase) |
+| `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | `send-whatsapp` (Evolution API base URL, its global API key, and the instance name linked to the lab's WhatsApp) |
 | `RESEND_API_KEY` | `send-report-email`, `send-home-collection-email`, `send-staff-email`, `manage-staff` |
 
 ## Deploy
@@ -31,6 +33,7 @@ supabase functions deploy send-report-email --no-verify-jwt
 supabase functions deploy send-home-collection-email --no-verify-jwt
 supabase functions deploy send-staff-email --no-verify-jwt
 supabase functions deploy manage-staff --no-verify-jwt
+supabase functions deploy send-whatsapp --no-verify-jwt
 ```
 
 Or via the Supabase Dashboard → Edge Functions → Deploy from GitHub.
