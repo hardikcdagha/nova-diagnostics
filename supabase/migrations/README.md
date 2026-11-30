@@ -194,3 +194,19 @@ Additive; admins only.
 
 Before it is applied, Doctor payouts shows fees from each doctor's % but
 can't record payments.
+
+## 20261201100000_admin_delete_order.sql (admin delete order)
+
+Admin-only `lab_delete_visit(visit_id)` removes an order with its tests,
+results, bill, payments, critical calls and released reports in one
+transaction. The verified-result and payment guards allow deletes only while
+that function deletes the same order.
+
+## 20261201120000_staff_user_management.sql (Users screen)
+
+Additive. `staff_users` gains `full_name`, `email`, `invited_by`,
+`invited_at`. Admin-only `staff_list_users()` (with sign-in status) and
+`staff_update_user()` (role, name, remove / restore access). An admin can't
+remove their own access or admin role, and the last admin always keeps
+access. Invites are sent by the `manage-staff` Edge Function.
+

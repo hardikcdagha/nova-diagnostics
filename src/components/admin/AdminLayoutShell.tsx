@@ -15,6 +15,7 @@ import {
   Stethoscope,
   FlaskConical,
   ListChecks,
+  UserCog,
   UserPlus,
   Home,
   LayoutDashboard,
@@ -29,7 +30,7 @@ import { FeedbackProvider } from "@/components/ds";
 import { useNoBrowserSuggestions } from "@/components/admin/useNoBrowserSuggestions";
 import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase } from "@/lib/supabase/staffClient";
-import { ADMIN_EMAILS, QUEUES, doneFilter, type QueueKind } from "@/lib/staff";
+import { QUEUES, doneFilter, type QueueKind } from "@/lib/staff";
 import { cn } from "@/lib/utils";
 import { GlobalSearch } from "@/components/lab/GlobalSearch";
 
@@ -98,10 +99,14 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
       { href: "/admin/lab/master?tab=doctors", label: "Referring doctors", icon: Stethoscope },
+      { href: "/admin/users", label: "Users", icon: UserCog, adminOnly: true },
       { href: "/admin/activity", label: "Activity", icon: Activity },
     ],
   },
 ];
+
+/** Pages that open without signing in: the login page and the invite / set-password page. */
+const PUBLIC_PATHS = new Set(["/admin/login", "/admin/accept-invite"]);
 
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
@@ -132,6 +137,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   const [checking, setChecking] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [staffEmail, setStaffEmail] = useState<string | null>(null);
+  const [staffRole, setStaffRole] = useState<string | null>(null);
   const [businessDate, setBusinessDate] = useState("");
   const [counts, setCounts] = useState<QueueCounts>({ home: 0, prescription: 0, enquiry: 0 });
   const [countTick, setCountTick] = useState(0);
@@ -148,7 +154,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
     const verifyStaff = async (userId: string, email: string | undefined) => {
       const { data } = await staffSupabase
         .from("staff_users")
-        .select("id")
+        .select("id, role")
         .eq("user_id", userId)
         .eq("active", true)
         .maybeSingle();
@@ -163,6 +169,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
       }
 
       setStaffEmail(email ?? null);
+      setStaffRole((data as { role?: string }).role ?? null);
       setChecking(false);
     };
 
@@ -175,7 +182,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
       } else if (event === "INITIAL_SESSION" && !session) {
         setChecking(false);
         const currentPath = window.location.pathname.replace(/\/$/, "");
-        if (currentPath !== "/admin/login") router.replace("/admin/login/");
+        if (!PUBLIC_PATHS.has(currentPath)) router.replace("/admin/login/");
       } else if (event === "SIGNED_OUT") {
         setStaffEmail(null);
         setChecking(false);
@@ -236,17 +243,18 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   const contextValue = useMemo<StaffContextValue>(
     () => ({
       email: staffEmail,
-      isAdmin: Boolean(staffEmail && ADMIN_EMAILS.has(staffEmail)),
+      // Admin comes from the person's role in staff_users (managed on the Users screen).
+      isAdmin: staffRole === "admin",
       counts,
       refreshCounts,
     }),
-    [staffEmail, counts, refreshCounts],
+    [staffEmail, staffRole, counts, refreshCounts],
   );
 
   const normalizedPath = pathname?.replace(/\/$/, "") ?? "";
   const activePath = isPreviewRoute ? "/admin/dashboard" : pathname;
   const displayEmail = isPreviewRoute ? "Local design preview" : staffEmail;
-  if (normalizedPath === "/admin/login") return <FeedbackProvider>{children}</FeedbackProvider>;
+  if (PUBLIC_PATHS.has(normalizedPath)) return <FeedbackProvider>{children}</FeedbackProvider>;
 
   if (checking && !isPreviewRoute) {
     return (
