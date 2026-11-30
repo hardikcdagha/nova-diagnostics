@@ -784,7 +784,8 @@ function SectionRows({
                   onChange={(e) => setComment(x.r.id, e.target.value)}
                 />
               ) : !locked ? (
-                <button type="button" onClick={() => setOpenComment(x.r.id)} className="mt-0.5 text-xs text-fg-subtle hover:text-accent">
+                // Out of the Tab order, so Tab goes from one result box straight to the next.
+                <button type="button" tabIndex={-1} onClick={() => setOpenComment(x.r.id)} className="mt-0.5 text-xs text-fg-subtle hover:text-accent">
                   + comment
                 </button>
               ) : null}
@@ -820,7 +821,7 @@ function SectionRows({
                 x.auto ? (
                   <p className="mt-1 text-[11px] text-fg-subtle">Auto-filled · type to use the analyser value</p>
                 ) : (
-                  <button type="button" className="mt-1 text-[11px] text-accent hover:underline" onClick={() => resetToFormula(x.r.id)}>
+                  <button type="button" tabIndex={-1} className="mt-1 text-[11px] text-accent hover:underline" onClick={() => resetToFormula(x.r.id)}>
                     Use calculated value
                   </button>
                 )

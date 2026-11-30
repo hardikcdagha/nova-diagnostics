@@ -157,6 +157,71 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "U_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
   { code: "U_CAST", name: "Casts", type: "option", options: ["Absent", "Present"], dept: C, ranges: [normal("Absent")] },
   { code: "U_CRYS", name: "Crystals", type: "option", options: ["Absent", "Calcium oxalate", "Uric acid", "Amorphous phosphates"], dept: C, ranges: [normal("Absent")] },
+  // Added after the first catalogue: tests the lab already reports (from released reports) and other routine tests.
+  // Coagulation
+  { code: "PT", name: "Prothrombin time (patient)", unit: "seconds", dec: 1, dept: H, ranges: [any(11, 13.5)] },
+  { code: "PT_CTRL", name: "Prothrombin time (control)", unit: "seconds", dec: 1, dept: H, type: "text" },
+  { code: "INR", name: "INR", unit: "", dec: 2, dept: H, ranges: [text("0.8 to 1.2 (on anticoagulants usually 2.0 to 3.0)", 0.8, 1.2)] },
+  { code: "BT", name: "Bleeding time", unit: "min", type: "text", dept: H, ranges: [text("1 to 5 min")] },
+  { code: "CT", name: "Clotting time", unit: "min", type: "text", dept: H, ranges: [text("4 to 9 min")] },
+  { code: "RETIC", name: "Reticulocyte count", unit: "%", dec: 1, dept: H, ranges: [any(0.5, 2.5)] },
+  { code: "PS", name: "Peripheral blood smear", type: "memo", dept: H },
+
+  // Biochemistry
+  { code: "MG", name: "Magnesium", unit: "mg/dL", dec: 1, dept: B, ranges: [any(1.6, 2.6)] },
+  { code: "PHOS", name: "Phosphorus", unit: "mg/dL", dec: 1, dept: B, ranges: [{ ...any(2.5, 4.5), age_min_days: ADULT }, kid(4, 7)] },
+  { code: "AMYL", name: "Amylase", unit: "U/L", dec: 0, dept: B, ranges: [any(28, 100)] },
+  { code: "LIPASE", name: "Lipase", unit: "U/L", dec: 0, dept: B, ranges: [any(13, 60)] },
+  { code: "FERR", name: "Ferritin", unit: "ng/mL", dec: 1, dept: IM, ranges: sexed([30, 400], [13, 150]) },
+
+  // Hormones
+  { code: "FT3", name: "Free T3 (FT3)", unit: "pg/mL", dec: 2, dept: IM, ranges: [any(2, 4.4)] },
+  { code: "FT4", name: "Free T4 (FT4)", unit: "ng/dL", dec: 2, dept: IM, ranges: [any(0.93, 1.7)] },
+  { code: "BHCG", name: "Beta hCG (quantitative)", unit: "mIU/mL", dec: 1, dept: IM, ranges: [text("Non-pregnant women below 5; 5 to 25 borderline (repeat in 48 hours); pregnancy above 25", null, 5)] },
+  { code: "PSA", name: "PSA, total", unit: "ng/mL", dec: 2, dept: IM, ranges: [any(null, 4)] },
+
+  // Serology
+  { code: "WID_TO", name: "S. Typhi 'O'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40")] },
+  { code: "WID_TH", name: "S. Typhi 'H'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "WID_AH", name: "S. Paratyphi 'AH'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "WID_BH", name: "S. Paratyphi 'BH'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "MAL_PV", name: "Plasmodium vivax antigen", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "MAL_PF", name: "Plasmodium falciparum antigen", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "DEN_IGM", name: "Dengue IgM antibody", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "DEN_IGG", name: "Dengue IgG antibody", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "TYP_IGM", name: "S. Typhi IgM", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "TYP_IGG", name: "S. Typhi IgG", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "RA", name: "RA factor (rheumatoid factor)", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
+  { code: "HIV", name: "HIV I and II antibodies", type: "option", options: ["Non-reactive", "Reactive"], dept: S, ranges: [normal("Non-reactive")] },
+  { code: "HBSAG", name: "HBsAg (hepatitis B surface antigen)", type: "option", options: ["Non-reactive", "Reactive"], dept: S, ranges: [normal("Non-reactive")] },
+  { code: "HCV", name: "Anti-HCV antibodies", type: "option", options: ["Non-reactive", "Reactive"], dept: S, ranges: [normal("Non-reactive")] },
+  { code: "VDRL", name: "VDRL", type: "option", options: ["Non-reactive", "Reactive"], dept: S, ranges: [normal("Non-reactive")] },
+  { code: "UPT", name: "Urine pregnancy test", type: "option", options: ["Negative", "Positive"], dept: C },
+
+  // Stool routine
+  { code: "ST_COLOUR", name: "Colour", type: "option", options: ["Brown", "Yellow", "Green", "Black", "Clay", "Red"], dept: C, sub: "Physical examination", ranges: [normal("Brown", "Yellow")] },
+  { code: "ST_CONS", name: "Consistency", type: "option", options: ["Formed", "Semi-formed", "Loose", "Watery", "Hard"], dept: C, ranges: [normal("Formed", "Semi-formed")] },
+  { code: "ST_MUCUS", name: "Mucus", type: "option", options: ["Absent", "Present"], dept: C, ranges: [normal("Absent")] },
+  { code: "ST_BLOOD", name: "Visible blood", type: "option", options: ["Absent", "Present"], dept: C, ranges: [normal("Absent")] },
+  { code: "ST_OCCULT", name: "Occult blood", type: "option", options: ["Negative", "Positive"], dept: C, sub: "Chemical examination", ranges: [normal("Negative")] },
+  { code: "ST_OVA", name: "Ova", type: "text", dept: C, sub: "Microscopic examination", ranges: [text("Not seen")] },
+  { code: "ST_CYST", name: "Cysts", type: "text", dept: C, ranges: [text("Not seen")] },
+  { code: "ST_PUS", name: "Pus cells", unit: "/hpf", type: "text", dept: C, ranges: [text("0 to 2")] },
+  { code: "ST_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
+
+  // Semen analysis (WHO 2010 lower reference limits)
+  { code: "SEM_VOL", name: "Volume", unit: "mL", dec: 1, dept: C, sub: "Physical examination", ranges: [any(1.5, null)] },
+  { code: "SEM_LIQ", name: "Liquefaction time", unit: "min", type: "text", dept: C, ranges: [text("Within 30 min")] },
+  { code: "SEM_VISC", name: "Viscosity", type: "option", options: ["Normal", "Increased"], dept: C, ranges: [normal("Normal")] },
+  { code: "SEM_PH", name: "pH", unit: "", dec: 1, dept: C, ranges: [any(7.2, null)] },
+  { code: "SEM_CONC", name: "Sperm concentration", unit: "million/mL", dec: 0, dept: C, sub: "Microscopic examination", ranges: [any(15, null)] },
+  { code: "SEM_TMOT", name: "Total motility", unit: "%", dec: 0, dept: C, ranges: [any(40, null)] },
+  { code: "SEM_PMOT", name: "Progressive motility", unit: "%", dec: 0, dept: C, ranges: [any(32, null)] },
+  { code: "SEM_NPMOT", name: "Non-progressive motility", unit: "%", dec: 0, dept: C },
+  { code: "SEM_IMMOT", name: "Immotile", unit: "%", dec: 0, dept: C },
+  { code: "SEM_MORPH", name: "Normal forms", unit: "%", dec: 0, dept: C, ranges: [any(4, null)] },
+  { code: "SEM_PUS", name: "Pus cells", unit: "/hpf", type: "text", dept: C, ranges: [text("0 to 5")] },
+  { code: "SEM_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
 ];
 
 type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string } };
@@ -172,6 +237,21 @@ export const STARTER_PANELS: PanelSpec[] = [
   { code: "IRONP", name: "Iron studies", dept: B, params: ["IRON", "TIBC", "UIBC", "TSAT"], test: { name: "Iron studies", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "BLOODGRP", name: "Blood group and Rh", dept: S, params: ["ABO", "RH"], test: { name: "Blood group and Rh", sample: "Whole blood", container: "EDTA (lavender)" } },
   { code: "URINE", name: "Urine routine examination", dept: C, params: ["U_COLOUR", "U_APPEAR", "U_PH", "U_SG", "U_PROT", "U_GLU", "U_KET", "U_BIL", "U_PUS", "U_EPI", "U_RBC", "U_CAST", "U_CRYS"], test: { name: "Urine routine and microscopy", sample: "Urine", container: "Sterile container" } },
+  // Added after the first catalogue.
+  { code: "UREABUN", name: "Blood urea and BUN", dept: B, params: ["UREA", "BUN"], test: { name: "Blood urea nitrogen (BUN) and blood urea", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "BILI", name: "Serum bilirubin", dept: B, params: ["TBIL", "DBIL", "IBIL"], test: { name: "Serum bilirubin (total, direct, indirect)", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "FTHYROID", name: "Free thyroid profile", dept: IM, params: ["FT3", "FT4", "TSH"], test: { name: "Free thyroid profile (FT3, FT4, TSH)", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "WIDAL", name: "Widal test (slide agglutination)", dept: S, params: ["WID_TO", "WID_TH", "WID_AH", "WID_BH"], test: { name: "Widal test", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "MALAG", name: "Malaria antigen (rapid card test)", dept: S, params: ["MAL_PV", "MAL_PF"], test: { name: "Malaria antigen, rapid (RMA / MAT)", sample: "Whole blood", container: "EDTA (lavender)" } },
+  { code: "DENAB", name: "Dengue antibodies", dept: S, params: ["DEN_IGM", "DEN_IGG"], test: { name: "Dengue IgM and IgG antibodies", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "DENPROF", name: "Dengue profile", dept: S, params: ["NS1", "DEN_IGM", "DEN_IGG"], test: { name: "Dengue profile (NS1, IgM, IgG)", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "TYPHIDOT", name: "Typhi dot", dept: S, params: ["TYP_IGM", "TYP_IGG"], test: { name: "Typhi dot (S. Typhi IgM / IgG)", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "HHH", name: "HIV, HBsAg and HCV", dept: S, params: ["HIV", "HBSAG", "HCV"], test: { name: "HIV, HBsAg, HCV (HHH)", sample: "Serum", container: "Plain (red) / SST" } },
+  { code: "PTINR", name: "Prothrombin time", dept: H, params: ["PT", "PT_CTRL", "INR"], test: { name: "Prothrombin time (PT / INR)", sample: "Plasma", container: "Citrate (light blue)" } },
+  { code: "BTCT", name: "Bleeding and clotting time", dept: H, params: ["BT", "CT"], test: { name: "Bleeding time and clotting time (BT / CT)", sample: "Capillary blood", container: "None (done at the bench)" } },
+  { code: "AEC_P", name: "Absolute eosinophil count", dept: H, params: ["TLC", "EOS", "AEC"], test: { name: "Absolute eosinophil count (AEC)", sample: "Whole blood", container: "EDTA (lavender)" } },
+  { code: "STOOL", name: "Stool routine examination", dept: C, params: ["ST_COLOUR", "ST_CONS", "ST_MUCUS", "ST_BLOOD", "ST_OCCULT", "ST_OVA", "ST_CYST", "ST_PUS", "ST_RBC"], test: { name: "Stool routine and microscopy", sample: "Stool", container: "Sterile stool container" } },
+  { code: "SEMEN", name: "Semen analysis", dept: C, params: ["SEM_VOL", "SEM_LIQ", "SEM_VISC", "SEM_PH", "SEM_CONC", "SEM_TMOT", "SEM_PMOT", "SEM_NPMOT", "SEM_IMMOT", "SEM_MORPH", "SEM_PUS", "SEM_RBC"], test: { name: "Semen analysis", sample: "Semen", container: "Sterile container" } },
 ];
 
 // Single-parameter tests.
@@ -189,7 +269,44 @@ export const STARTER_SINGLE_TESTS: Array<{ code: string; param: string; name: st
   { code: "NS1", param: "NS1", name: "Dengue NS1 antigen", sample: "Serum", container: "Plain (red) / SST" },
   { code: "MP", param: "MP", name: "Malaria parasite", sample: "Whole blood", container: "EDTA (lavender)" },
   { code: "CA", param: "CA", name: "Serum calcium", sample: "Serum", container: "Plain (red) / SST" },
+  // Added after the first catalogue.
+  { code: "UREA", param: "UREA", name: "Blood urea", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "SGOT", param: "SGOT", name: "SGOT (AST)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "SGPT", param: "SGPT", name: "SGPT (ALT)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "MG", param: "MG", name: "Serum magnesium", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "PHOS", param: "PHOS", name: "Serum phosphorus", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "AMYL", param: "AMYL", name: "Serum amylase", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "LIPASE", param: "LIPASE", name: "Serum lipase", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "FERR", param: "FERR", name: "Ferritin", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "T3", param: "T3", name: "T3, total", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "T4", param: "T4", name: "T4, total", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "FT3", param: "FT3", name: "Free T3 (FT3)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "FT4", param: "FT4", name: "Free T4 (FT4)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "BHCG", param: "BHCG", name: "Beta hCG (quantitative)", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "PSA", param: "PSA", name: "PSA, total", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "RA", param: "RA", name: "RA factor", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "HIV", param: "HIV", name: "HIV I and II", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "HBSAG", param: "HBSAG", name: "HBsAg", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "HCV", param: "HCV", name: "Anti-HCV", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "VDRL", param: "VDRL", name: "VDRL", sample: "Serum", container: "Plain (red) / SST" },
+  { code: "UPT", param: "UPT", name: "Urine pregnancy test (UPT)", sample: "Urine", container: "Sterile container" },
+  { code: "HB", param: "HB", name: "Haemoglobin (Hb)", sample: "Whole blood", container: "EDTA (lavender)" },
+  { code: "PLT", param: "PLT", name: "Platelet count", sample: "Whole blood", container: "EDTA (lavender)" },
+  { code: "RETIC", param: "RETIC", name: "Reticulocyte count", sample: "Whole blood", container: "EDTA (lavender)" },
+  { code: "PS", param: "PS", name: "Peripheral blood smear", sample: "Whole blood", container: "EDTA (lavender)" },
 ];
+
+/** The billable test code made for a starter panel. */
+const testCodeFor = (panelCode: string) => (panelCode === "HBA1C_P" ? "HBA1C" : panelCode === "IRONP" ? "IRON" : panelCode);
+
+/** Starter tests (panel tests and single tests) not yet in the master, by name. */
+export function missingStarterTests(master: Master): string[] {
+  const have = new Set(master.tests.map((t) => t.code));
+  return [
+    ...STARTER_PANELS.filter((p) => p.test && !have.has(testCodeFor(p.code))).map((p) => p.test!.name),
+    ...STARTER_SINGLE_TESTS.filter((t) => !have.has(t.code)).map((t) => t.name),
+  ];
+}
 
 /**
  * Loads everything not already in the master (matched by code). Safe to run
@@ -238,7 +355,7 @@ export async function loadStarterCatalogue(master: Master, onProgress: (done: nu
   }
 
   for (const pn of STARTER_PANELS) {
-    const code = pn.code === "HBA1C_P" ? "HBA1C" : pn.code === "IRONP" ? "IRON" : pn.code;
+    const code = testCodeFor(pn.code);
     if (pn.test && !testCodes.has(code)) {
       await saveTest({ code, name: pn.test.name, price_inr: 0, sample_type: pn.test.sample, container: pn.test.container, category: pn.dept, is_active: true }, [{ panel_id: panels.get(pn.code)!, parameter_id: null }], []);
       testCodes.add(code);
