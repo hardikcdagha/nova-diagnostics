@@ -113,6 +113,7 @@ function VisitInner() {
   const [raw, setRaw] = useState<Record<string, string>>({});
   // Auto-fill results staff have typed over; the rest follow their formula.
   const [manual, setManual] = useState<Set<string>>(new Set());
+  // Comments can no longer be typed here; one saved earlier is kept as it is.
   const [comments, setComments] = useState<Record<string, string>>({});
   // Every staff role publishes directly (no review step); only admins may delete an order.
   const { canEdit } = useStaff();
@@ -550,18 +551,6 @@ function VisitInner() {
               </Alert>
             );
           })()}
-          <datalist id="preset-remarks">
-            {[
-              "Repeated and confirmed.",
-              "Please correlate clinically.",
-              "Sample haemolysed. Repeat sample advised.",
-              "Lipaemic sample.",
-              "Kindly repeat after 2 weeks.",
-              "Value rechecked on a fresh sample.",
-            ].map((r) => (
-              <option key={r} value={r} />
-            ))}
-          </datalist>
           <Card padded={false} className="overflow-hidden">
             <ul className="flex flex-wrap divide-x divide-line text-sm">
               <li className="flex items-center gap-2 px-4 py-2.5">
@@ -609,7 +598,6 @@ function VisitInner() {
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
                       raw={raw}
-                      comments={comments}
                       setRaw={(rid, val) => {
                         setRaw((m) => ({ ...m, [rid]: val }));
                         if (bundle.parameters[bundle.results.find((r) => r.id === rid)?.parameter_id ?? ""]?.formula) setManual((m) => new Set(m).add(rid));
@@ -622,7 +610,6 @@ function VisitInner() {
                         });
                       }}
                       differential={differentials.get(test.id) ?? null}
-                      setComment={(rid, val) => setComments((m) => ({ ...m, [rid]: val }))}
                       register={(rid, el) => (inputs.current[rid] = el)}
                       onEnter={focusNext}
                     />
@@ -686,11 +673,9 @@ function SectionRows({
   title,
   rows,
   raw,
-  comments,
   setRaw,
   resetToFormula,
   differential,
-  setComment,
   register,
   onEnter,
   canEditVerified,
@@ -698,16 +683,13 @@ function SectionRows({
   title: string;
   rows: Row[];
   raw: Record<string, string>;
-  comments: Record<string, string>;
   setRaw: (id: string, v: string) => void;
   resetToFormula: (id: string) => void;
   differential: { total: number; complete: boolean; ok: boolean; missing: number } | null;
-  setComment: (id: string, v: string) => void;
   register: (id: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
   onEnter: (id: string, back?: boolean) => void;
   canEditVerified: boolean;
 }) {
-  const [openComment, setOpenComment] = useState<string | null>(null);
   const lastDiff = differential ? [...rows].reverse().find((x) => DIFFERENTIAL_CODES.includes(x.p.code))?.r.id : undefined;
   return (
     <>
@@ -739,26 +721,6 @@ function SectionRows({
           <TR className={x.flag ? "bg-warning-soft/30" : undefined}>
             <TD>
               <span className="block font-medium">{p.print_name || p.name}</span>
-              <span className="block font-mono text-[11px] text-fg-subtle">
-                {p.code}
-                {locked ? " · verified" : x.r.status === "entered" ? " · entered" : ""}
-              </span>
-              {openComment === x.r.id || comments[x.r.id] ? (
-                <Input
-                  list="preset-remarks"
-                  className="mt-1.5 h-8 text-xs"
-                  placeholder="Comment printed under this result"
-                  aria-label={`Comment for ${p.name}`}
-                  disabled={locked}
-                  value={comments[x.r.id] ?? ""}
-                  onChange={(e) => setComment(x.r.id, e.target.value)}
-                />
-              ) : !locked ? (
-                // Out of the Tab order, so Tab goes from one result box straight to the next.
-                <button type="button" tabIndex={-1} onClick={() => setOpenComment(x.r.id)} className="mt-0.5 text-xs text-fg-subtle hover:text-accent">
-                  + comment
-                </button>
-              ) : null}
             </TD>
             <TD>
               {p.result_type === "calculated" ? (
