@@ -48,24 +48,28 @@ export const STARTER_PARAMETERS: Spec[] = [
   // Complete blood count
   { code: "HB", name: "Haemoglobin", unit: "g/dL", dec: 1, dept: H, ranges: [...sexed([13, 17], [12, 15], { critical_low: 7, critical_high: 20 }), any(11, 16)] },
   { code: "RBC", name: "Total RBC count", unit: "mill/cumm", dec: 2, dept: H, ranges: [...sexed([4.5, 5.5], [3.8, 4.8]), kid(4, 5.2)] },
-  { code: "PCV", name: "Haematocrit (PCV)", unit: "%", dec: 1, dept: H, ranges: [...sexed([40, 50], [36, 46]), kid(35, 45)] },
+  { code: "PCV", name: "Haematocrit (PCV)", unit: "%", dec: 1, dept: H, sub: "RBC indices", ranges: [...sexed([40, 50], [36, 46]), kid(35, 45)] },
   // Red cell indices fill themselves from Hb, RBC and PCV; staff can type the analyser's value over them.
-  { code: "MCV", name: "MCV", unit: "fL", dec: 1, dept: H, sub: "Red cell indices", formula: "{PCV} / {RBC} * 10", ranges: [any(83, 101)] },
-  { code: "MCH", name: "MCH", unit: "pg", dec: 1, dept: H, formula: "{HB} / {RBC} * 10", ranges: [any(27, 32)] },
-  { code: "MCHC", name: "MCHC", unit: "g/dL", dec: 1, dept: H, formula: "{HB} / {PCV} * 100", ranges: [any(31.5, 34.5)] },
+  { code: "MCV", name: "MCV", unit: "fL", dec: 1, dept: H, formula: "{PCV} / {RBC} * 10", ranges: [any(78, 92)] },
+  { code: "MCH", name: "MCH", unit: "pg", dec: 1, dept: H, formula: "{HB} / {RBC} * 10", ranges: [any(28, 32)] },
+  { code: "MCHC", name: "MCHC", unit: "g/dL", dec: 1, dept: H, formula: "{HB} / {PCV} * 100", ranges: [any(32, 37)] },
   { code: "RDW", name: "RDW-CV", unit: "%", dec: 1, dept: H, ranges: [any(11.6, 14)] },
-  { code: "TLC", name: "Total leucocyte count", unit: "/cumm", dec: 0, dept: H, ranges: [{ ...any(4000, 10000, { critical_low: 2000, critical_high: 30000 }), age_min_days: ADULT }, kid(4500, 13500, { critical_low: 2000, critical_high: 30000 })] },
-  { code: "NEUT", name: "Neutrophils", unit: "%", dec: 0, dept: H, sub: "Differential count", ranges: [any(40, 80)] },
+  { code: "TLC", name: "Total leucocyte count", unit: "/cumm", dec: 0, dept: H, ranges: [{ ...any(5000, 10000, { critical_low: 2000, critical_high: 30000 }), age_min_days: ADULT }, kid(4500, 13500, { critical_low: 2000, critical_high: 30000 })] },
+  { code: "NEUT", name: "Neutrophils", unit: "%", dec: 0, dept: H, sub: "WBC differential count", ranges: [any(60, 75)] },
   { code: "LYMPH", name: "Lymphocytes", unit: "%", dec: 0, dept: H, ranges: [any(20, 40)] },
-  { code: "MONO", name: "Monocytes", unit: "%", dec: 0, dept: H, ranges: [any(2, 10)] },
-  { code: "EOS", name: "Eosinophils", unit: "%", dec: 0, dept: H, ranges: [any(1, 6)] },
-  { code: "BASO", name: "Basophils", unit: "%", dec: 0, dept: H, ranges: [any(0, 2)] },
+  { code: "MONO", name: "Monocytes", unit: "%", dec: 0, dept: H, ranges: [any(2, 5)] },
+  { code: "EOS", name: "Eosinophils", unit: "%", dec: 0, dept: H, ranges: [any(0, 6)] },
+  { code: "BASO", name: "Basophils", unit: "%", dec: 0, dept: H, ranges: [any(0, 1)] },
   { code: "ANC", name: "Absolute neutrophil count", unit: "/cumm", dec: 0, dept: H, sub: "Absolute counts", type: "calculated", formula: "{TLC} * {NEUT} / 100", ranges: [any(2000, 7000, { critical_low: 500 })] },
   { code: "ALC", name: "Absolute lymphocyte count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {LYMPH} / 100", ranges: [any(1000, 3000)] },
   { code: "AMC", name: "Absolute monocyte count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {MONO} / 100", ranges: [any(200, 1000)] },
   { code: "AEC", name: "Absolute eosinophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {EOS} / 100", ranges: [any(20, 500)] },
   { code: "ABC", name: "Absolute basophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {BASO} / 100", ranges: [any(0, 100)] },
-  { code: "PLT", name: "Platelet count", unit: "/cumm", dec: 0, dept: H, sub: "Platelets", ranges: [any(150000, 410000, { critical_low: 50000, critical_high: 1000000 })] },
+  // Peripheral smear findings, typed in words (e.g. "Absent", "Mild hypochromia", "Adequate").
+  { code: "PS_WBC", name: "Abnormalities of leucocytes", type: "text", dept: H, sub: "Peripheral smear findings" },
+  { code: "PS_RBC", name: "Abnormalities of erythrocytes", type: "text", dept: H },
+  { code: "PS_PLT", name: "Platelets on smear", type: "text", dept: H },
+  { code: "PLT", name: "Platelet count", unit: "/cumm", dec: 0, dept: H, ranges: [any(150000, 450000, { critical_low: 50000, critical_high: 1000000 })] },
   { code: "MPV", name: "Mean platelet volume (MPV)", unit: "fL", dec: 1, dept: H, ranges: [any(6.5, 12)] },
   { code: "ESR", name: "ESR (Westergren)", unit: "mm/hr", dec: 0, dept: H, ranges: [...sexed([0, 15], [0, 20]), kid(0, 10)] },
 
@@ -235,7 +239,7 @@ export const STARTER_PARAMETERS: Spec[] = [
 type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string; price?: number } };
 
 export const STARTER_PANELS: PanelSpec[] = [
-  { code: "CBC", name: "Complete blood count", dept: H, params: ["HB", "RBC", "PCV", "MCV", "MCH", "MCHC", "RDW", "TLC", "NEUT", "LYMPH", "MONO", "EOS", "BASO", "PLT", "MPV"], test: { name: "Complete blood count (CBC)", sample: "Whole blood", container: "EDTA (lavender)" } },
+  { code: "CBC", name: "Complete blood count", dept: H, params: ["RBC", "HB", "PCV", "MCV", "MCH", "MCHC", "TLC", "NEUT", "EOS", "BASO", "LYMPH", "MONO", "PS_WBC", "PS_RBC", "PS_PLT", "PLT"], test: { name: "Complete blood count (CBC)", sample: "Whole blood", container: "EDTA (lavender)" } },
   { code: "LIPID", name: "Lipid profile", dept: B, params: ["TCHOL", "TG", "HDL", "LDL", "VLDL", "NONHDL", "CHOLHDL", "LDLHDL"], test: { name: "Lipid profile", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "LFT", name: "Liver function test", dept: B, params: ["TBIL", "DBIL", "IBIL", "SGOT", "SGPT", "ASTALT", "ALP", "GGT", "TPROT", "ALB", "GLOB", "AGRATIO"], test: { name: "Liver function test (LFT)", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "KFT", name: "Kidney function test", dept: B, params: ["UREA", "BUN", "CREAT", "BUNCREAT", "EGFR", "URIC", "CA", "NA", "K", "CL"], test: { name: "Kidney function test (KFT)", sample: "Serum", container: "Plain (red) / SST" } },
