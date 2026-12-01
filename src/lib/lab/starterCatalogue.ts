@@ -235,7 +235,7 @@ export const STARTER_PARAMETERS: Spec[] = [
 type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string; price?: number } };
 
 export const STARTER_PANELS: PanelSpec[] = [
-  { code: "CBC", name: "Complete blood count", dept: H, params: ["HB", "RBC", "PCV", "MCV", "MCH", "MCHC", "RDW", "TLC", "NEUT", "LYMPH", "MONO", "EOS", "BASO", "ANC", "ALC", "AMC", "AEC", "ABC", "PLT", "MPV"], test: { name: "Complete blood count (CBC)", sample: "Whole blood", container: "EDTA (lavender)" } },
+  { code: "CBC", name: "Complete blood count", dept: H, params: ["HB", "RBC", "PCV", "MCV", "MCH", "MCHC", "RDW", "TLC", "NEUT", "LYMPH", "MONO", "EOS", "BASO", "PLT", "MPV"], test: { name: "Complete blood count (CBC)", sample: "Whole blood", container: "EDTA (lavender)" } },
   { code: "LIPID", name: "Lipid profile", dept: B, params: ["TCHOL", "TG", "HDL", "LDL", "VLDL", "NONHDL", "CHOLHDL", "LDLHDL"], test: { name: "Lipid profile", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "LFT", name: "Liver function test", dept: B, params: ["TBIL", "DBIL", "IBIL", "SGOT", "SGPT", "ASTALT", "ALP", "GGT", "TPROT", "ALB", "GLOB", "AGRATIO"], test: { name: "Liver function test (LFT)", sample: "Serum", container: "Plain (red) / SST" } },
   { code: "KFT", name: "Kidney function test", dept: B, params: ["UREA", "BUN", "CREAT", "BUNCREAT", "EGFR", "URIC", "CA", "NA", "K", "CL"], test: { name: "Kidney function test (KFT)", sample: "Serum", container: "Plain (red) / SST" } },
