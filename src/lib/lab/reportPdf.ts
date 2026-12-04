@@ -400,11 +400,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
           note("Method:", p.method.trim(), 7.5, 0);
           y -= 3;
         }
-        if (r.comment) {
-          y += 2;
-          note("Note:", r.comment, 8, 0);
-          y -= 3;
-        }
+        // Result comments are no longer printed; any saved earlier stay in the record only.
         if (p.interpretation) {
           y += 2;
           note("Interpretation:", p.interpretation, 7.5, 0);

@@ -179,7 +179,6 @@ function ResultsInner() {
                   <div className="min-w-0">
                     <p className="font-medium text-fg">{r.name}</p>
                     {r.ref_text ? <p className="text-xs text-fg-subtle">Normal: {r.ref_text}{r.unit ? ` ${r.unit}` : ""}</p> : null}
-                    {r.comment ? <p className="mt-1 text-sm text-fg-muted">{r.comment}</p> : null}
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
