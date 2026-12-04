@@ -7,10 +7,10 @@
  * the clinic's pre-printed letterhead paper.
  */
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Mail, MessageCircle, Printer, Send } from "lucide-react";
-import { Alert, Button, Card, Input, Skeleton, useFeedback } from "@/components/ds";
+import { ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileText, Mail, MessageCircle, Printer, Send } from "lucide-react";
+import { Alert, Badge, Button, Card, IconButton, Input, Skeleton, useFeedback } from "@/components/ds";
 import { loadVisit, updateVisit, type VisitBundle } from "@/lib/lab/api";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
@@ -67,15 +67,15 @@ function SendInner() {
     }
     try {
       const b = await loadVisit(id);
-      setBundle(b);
+      // Load the report before showing the page, so it doesn't flash "Not published".
+      let r: ReportRow | null = null;
       if (b.visit.report_id) {
         const { data } = await db.from("reports").select("id, report_number, token, status, file_path, patient_email, test_name, report_date").eq("id", b.visit.report_id).maybeSingle();
-        const r = (data as ReportRow | null) ?? null;
-        setReport(r);
-        setEmail(r?.patient_email ?? b.visit.email ?? "");
-      } else {
-        setEmail(b.visit.email ?? "");
+        r = (data as ReportRow | null) ?? null;
       }
+      setReport(r);
+      setEmail(r?.patient_email ?? b.visit.email ?? "");
+      setBundle(b);
       if (b.visit.centre_id) {
         const { data } = await db.from("lab_centres").select("name").eq("id", b.visit.centre_id).maybeSingle();
         setCentreName((data as { name: string } | null)?.name ?? null);
@@ -207,25 +207,52 @@ function SendInner() {
     }
   };
 
+  const copyMessage = () => {
+    void navigator.clipboard.writeText(message).then(
+      () => toast({ tone: "success", title: "Message copied" }),
+      () => toast({ tone: "danger", title: "Couldn't copy" }),
+    );
+  };
+  const mobile = v.mobile ? normalizeIndianMobile(v.mobile) : "";
+  const reportDate = report?.report_date ? new Date(`${report.report_date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
+  const canSendWa = Boolean(waConnected && report && token && v.mobile && !staffNo);
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <Button href={`/admin/lab/visit/?id=${v.id}`} variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Back to order
-        </Button>
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Send report</h1>
-          <p className="mt-1 text-fg-muted">
-            <span className="font-medium text-fg">{name}</span> · Sample ID <span className="font-mono">{v.lab_no}</span>
-            {report ? (
-              <>
-                {" "}
-                · Report <span className="font-mono">{report.report_number}</span>
-              </>
-            ) : null}
-          </p>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <Button href={`/admin/lab/visit/?id=${v.id}`} variant="ghost" size="sm" icon={<ArrowLeft />} className="-ml-3 self-start">
+        Back to order
+      </Button>
+
+      <Card className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-teal-50 text-base font-semibold text-teal-800">
+          {initials(name)}
+        </span>
+        <div className="min-w-48 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Send report</p>
+          <h1 className="truncate text-xl font-semibold tracking-tight text-fg">{name}</h1>
+          <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-muted">
+            <Meta label="Sample ID" value={v.lab_no} mono />
+            {report ? <Meta label="Report" value={report.report_number} mono /> : null}
+            {report?.test_name ? <Meta label="Tests" value={report.test_name} /> : null}
+            {reportDate ? <Meta label="Date" value={reportDate} /> : null}
+          </dl>
         </div>
-      </div>
+        {report ? (
+          report.status === "revoked" ? (
+            <Badge tone="danger" dot>
+              Link revoked
+            </Badge>
+          ) : (
+            <Badge tone="success" dot>
+              Published
+            </Badge>
+          )
+        ) : (
+          <Badge tone="warning" dot>
+            Not published
+          </Badge>
+        )}
+      </Card>
 
       {!report ? (
         <Alert tone="warning" title="This report isn't published yet">
@@ -244,133 +271,158 @@ function SendInner() {
             </Alert>
           ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="flex flex-col gap-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-muted text-fg">
-                  <MessageCircle className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-semibold text-fg">WhatsApp</h2>
-                  <p className="text-sm text-fg-subtle">
-                    {staffNo
-                      ? "This order has a staff number, so it isn't sent to the patient."
-                      : !v.mobile
-                        ? "No mobile number on this order."
-                        : waConnected
-                          ? `Sends the PDF and link from Nova's WhatsApp to ${normalizeIndianMobile(v.mobile)}.`
-                          : `Opens WhatsApp with the report link for ${normalizeIndianMobile(v.mobile)}.`}
-                  </p>
-                  {waConnected === false ? <p className="mt-1 text-xs font-medium text-warning">Nova&apos;s WhatsApp is disconnected. Use Open in WhatsApp for now.</p> : null}
-                  {waSent ? <p className="mt-1 text-xs font-medium text-success">Sent on WhatsApp.</p> : null}
-                </div>
-              </div>
-              <div className="mt-auto flex flex-wrap gap-2">
-                {waConnected && report && token && v.mobile && !staffNo ? (
+          <section className="flex flex-col gap-2" aria-labelledby="send-heading">
+            <h2 id="send-heading" className="px-1 text-sm font-semibold text-fg-muted">
+              Send to patient
+            </h2>
+            <Card padded={false} className="divide-y divide-line overflow-hidden">
+              <Row
+                icon={<MessageCircle />}
+                iconClass="bg-[#e7f7ee] text-[#128c4a]"
+                title="WhatsApp"
+                status={waSent ? <Badge tone="success">Sent</Badge> : null}
+                detail={
+                  staffNo ? (
+                    "This order has a staff number, so it isn't sent to the patient."
+                  ) : !v.mobile ? (
+                    "No mobile number on this order."
+                  ) : (
+                    <>
+                      <span className="font-mono text-fg">{mobile}</span>
+                      <span className="text-fg-subtle"> · {waConnected ? "PDF and link from Nova's WhatsApp" : "Opens WhatsApp with the report link"}</span>
+                    </>
+                  )
+                }
+                note={waConnected === false ? <span className="text-warning">Nova&apos;s WhatsApp is disconnected. Use Open in WhatsApp for now.</span> : null}
+              >
+                {canSendWa ? (
                   <Button icon={<Send />} loading={busy === "whatsapp"} disabled={busy !== ""} onClick={() => void sendWhatsApp()}>
-                    {waSent ? "Send again" : "Send on WhatsApp"}
+                    {waSent ? "Send again" : "Send"}
                   </Button>
-                ) : null}
-                {wa ? (
-                  <Button href={wa} external variant={waConnected ? "secondary" : "primary"} icon={<MessageCircle />}>
-                    Open in WhatsApp
-                  </Button>
-                ) : !waConnected ? (
-                  <Button icon={<MessageCircle />} disabled>
+                ) : wa ? (
+                  <Button href={wa} external icon={<MessageCircle />}>
                     Open in WhatsApp
                   </Button>
                 ) : null}
-                <Button
-                  variant="secondary"
-                  icon={<Copy />}
-                  disabled={!message}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(message).then(
-                      () => toast({ tone: "success", title: "Message copied" }),
-                      () => toast({ tone: "danger", title: "Couldn't copy" }),
-                    );
+                {canSendWa && wa ? (
+                  <Button href={wa} external variant="secondary" aria-label="Open in WhatsApp" title="Open in WhatsApp" className="px-3">
+                    <ExternalLink className="size-[1.125rem]" aria-hidden="true" />
+                  </Button>
+                ) : null}
+                <IconButton variant="secondary" label="Copy message" icon={<Copy />} disabled={!message} onClick={copyMessage} />
+              </Row>
+
+              <Row icon={<Mail />} iconClass="bg-info-soft text-info" title="Email" detail={<span className="text-fg-subtle">Sends the secure report link</span>}>
+                <form
+                  className="flex w-full gap-2 sm:w-auto"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendEmail();
                   }}
                 >
-                  Copy message
-                </Button>
-              </div>
+                  <Input type="email" aria-label="Patient's email" placeholder="patient@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="min-w-0 flex-1 sm:w-64" />
+                  <Button type="submit" variant="secondary" icon={<Send />} loading={busy === "email"} disabled={!token || busy !== ""}>
+                    Send
+                  </Button>
+                </form>
+              </Row>
             </Card>
+          </section>
 
-            <Card className="flex flex-col gap-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-muted text-fg">
-                  <Mail className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-semibold text-fg">Email</h2>
-                  <p className="text-sm text-fg-subtle">Emails the secure report link from Nova Diagnostics.</p>
-                </div>
-              </div>
-              <form
-                className="mt-auto flex flex-col gap-2 sm:flex-row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendEmail();
-                }}
+          <section className="flex flex-col gap-2" aria-labelledby="pdf-heading">
+            <h2 id="pdf-heading" className="px-1 text-sm font-semibold text-fg-muted">
+              Download or print
+            </h2>
+            <Card padded={false} className="divide-y divide-line overflow-hidden">
+              <Row icon={<FileText />} iconClass="bg-teal-50 text-teal-800" title="With Nova letterhead" detail={<span className="text-fg-subtle">What the patient receives. Print on plain paper.</span>}>
+                <PdfActions kind="full" busy={busy} onGet={getPdf} />
+              </Row>
+              <Row
+                icon={<FileText />}
+                iconClass="bg-surface-muted text-fg-muted"
+                title="Without header and footer"
+                detail={<span className="text-fg-subtle">For pre-printed letterhead paper. Print at Actual size (100%).</span>}
               >
-                <Input type="email" aria-label="Patient's email" placeholder="patient@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="sm:flex-1" />
-                <Button type="submit" icon={<Mail />} loading={busy === "email"} disabled={!token}>
-                  Send email
-                </Button>
-              </form>
+                <PdfActions kind="plain" busy={busy} onGet={getPdf} />
+              </Row>
             </Card>
+          </section>
 
-            <Card className="flex flex-col gap-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-muted text-fg">
-                  <Download className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-semibold text-fg">Report with letterhead</h2>
-                  <p className="text-sm text-fg-subtle">Exactly what the patient receives, with the Nova header and footer. Print on plain paper.</p>
-                </div>
-              </div>
-              <div className="mt-auto flex flex-wrap gap-2">
-                <Button variant="secondary" icon={<Download />} loading={busy === "full"} disabled={busy !== ""} onClick={() => void getPdf("full", false)}>
-                  Download
-                </Button>
-                <Button variant="secondary" icon={<Printer />} loading={busy === "full-print"} disabled={busy !== ""} onClick={() => void getPdf("full", true)}>
-                  Open to print
-                </Button>
-              </div>
-            </Card>
-
-            <Card className="flex flex-col gap-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-muted text-fg">
-                  <FileText className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-semibold text-fg">Without header and footer</h2>
-                  <p className="text-sm text-fg-subtle">For the clinic&apos;s pre-printed letterhead paper. Print at Actual size (100%), not &ldquo;Fit to page&rdquo;.</p>
-                </div>
-              </div>
-              <div className="mt-auto flex flex-wrap gap-2">
-                <Button variant="secondary" icon={<Download />} loading={busy === "plain"} disabled={busy !== ""} onClick={() => void getPdf("plain", false)}>
-                  Download
-                </Button>
-                <Button variant="secondary" icon={<Printer />} loading={busy === "plain-print"} disabled={busy !== ""} onClick={() => void getPdf("plain", true)}>
-                  Open to print
-                </Button>
-              </div>
-            </Card>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <p className="flex items-center gap-2 text-sm text-fg-subtle">
               <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
-              Also listed under Reports where you can re-send or revoke the link.
+              Also under Reports, where you can re-send or revoke the link.
             </p>
             <Button href="/admin/reports/">Done</Button>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+function Meta({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex gap-1.5">
+      <dt className="text-fg-subtle">{label}</dt>
+      <dd className={mono ? "font-mono text-fg" : "text-fg"}>{value}</dd>
+    </div>
+  );
+}
+
+/** One line in a grouped list: icon, title and detail on the left, actions on the right. */
+function Row({
+  icon,
+  iconClass,
+  title,
+  status,
+  detail,
+  note,
+  children,
+}: {
+  icon: ReactNode;
+  iconClass: string;
+  title: string;
+  status?: ReactNode;
+  detail?: ReactNode;
+  note?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-md [&_svg]:size-5 ${iconClass}`}>
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="font-semibold text-fg">{title}</h3>
+            {status}
+          </div>
+          {detail ? <p className="mt-0.5 text-sm">{detail}</p> : null}
+          {note ? <p className="mt-1 text-xs font-medium">{note}</p> : null}
+        </div>
+      </div>
+      {children ? <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div> : null}
+    </div>
+  );
+}
+
+function PdfActions({ kind, busy, onGet }: { kind: "full" | "plain"; busy: string; onGet: (kind: "full" | "plain", print: boolean) => Promise<void> }) {
+  return (
+    <>
+      <Button variant="secondary" icon={<Download />} loading={busy === kind} disabled={busy !== ""} onClick={() => void onGet(kind, false)}>
+        Download
+      </Button>
+      <Button variant="secondary" icon={<Printer />} loading={busy === `${kind}-print`} disabled={busy !== ""} onClick={() => void onGet(kind, true)}>
+        Print
+      </Button>
+    </>
   );
 }
 
