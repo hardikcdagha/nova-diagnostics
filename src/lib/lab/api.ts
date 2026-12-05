@@ -142,26 +142,30 @@ export async function saveDoctor(d: Partial<LabDoctor> & { name: string }) {
  */
 export type DoctorTestRates = { rates: Map<string, DoctorTestPct>; status: "ok" | "missing" | "error" };
 
-const isMissingTable = (e: { message?: string; code?: string }) => e.code === "PGRST205" || e.code === "42P01" || /relation .* does not exist|schema cache|Could not find the table/i.test(e.message ?? "");
+// Only a table that really isn't there counts as "missing"; a passing schema-cache error (PGRST002) is an "error".
+const isMissingTable = (e: { message?: string; code?: string }) => e.code === "PGRST205" || e.code === "42P01" || /relation .* does not exist|Could not find the table/i.test(e.message ?? "");
 
 export async function loadDoctorTestRates(doctorId?: string): Promise<DoctorTestRates> {
   const rates = new Map<string, DoctorTestPct>();
   const page = 1000; // the API returns at most 1,000 rows a request, so read every page
-  for (let from = 0; ; from += page) {
-    let q = db.from("lab_doctor_test_rates").select("id, doctor_id, test_id, cut_pct").order("id").range(from, from + page - 1);
+  // Each page starts after the last id read (not at an offset), so rows removed meanwhile can't make it skip any.
+  for (let after: string | null = null; ; ) {
+    let q = db.from("lab_doctor_test_rates").select("id, doctor_id, test_id, cut_pct").order("id").limit(page);
     if (doctorId) q = q.eq("doctor_id", doctorId);
+    if (after) q = q.gt("id", after);
     const { data, error } = await q;
     if (error) {
       console.error("[lab]", error.message);
       return { rates: new Map(), status: isMissingTable(error) ? "missing" : "error" };
     }
-    const rows = (data ?? []) as Array<{ doctor_id: string; test_id: string; cut_pct: number }>;
+    const rows = (data ?? []) as Array<{ id: string; doctor_id: string; test_id: string; cut_pct: number }>;
     for (const r of rows) {
       const m = rates.get(r.doctor_id) ?? new Map<string, number>();
       m.set(r.test_id, Number(r.cut_pct));
       rates.set(r.doctor_id, m);
     }
     if (rows.length < page) return { rates, status: "ok" };
+    after = rows[rows.length - 1].id;
   }
 }
 

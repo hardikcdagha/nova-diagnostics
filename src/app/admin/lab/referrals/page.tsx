@@ -15,7 +15,7 @@
  * doctors can view.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
@@ -78,10 +78,15 @@ export default function DoctorStatementsPage() {
   const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
   // The doctors' own test cuts couldn't be loaded: cuts below may be wrong, so payments and PDFs wait.
   const [ratesError, setRatesError] = useState(false);
-  const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
+  // What patients have paid on each bill, for the month it was loaded for (ADV and BAL use it only for that month).
+  const [paidByInvoice, setPaidByInvoice] = useState<{ month: string; paid: Record<string, number> } | null>(null);
+  // Only the latest load may set state: switching months quickly can't leave an earlier month's answer on screen.
+  const loadSeq = useRef(0);
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const stale = () => seq !== loadSeq.current;
     setError("");
     const to = monthEnd(month);
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
@@ -91,14 +96,17 @@ export default function DoctorStatementsPage() {
       db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000),
       db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").order("paid_on", { ascending: false }).limit(5000),
     ]);
+    if (stale()) return;
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
     const o: { data: unknown; error: { message?: string; code?: string } | null } = withFee.error
       ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000)
       : withFee;
+    if (stale()) return;
     setSetupNeeded(Boolean(withFee.error || p.error));
     if (d.error || o.error) {
       setError(explain(d.error ?? o.error, "Couldn't load doctor payouts."));
       setOrders([]);
+      setPaidByInvoice({ month, paid: {} });
       return;
     }
     const list = (o.data ?? []) as unknown as Order[];
@@ -109,12 +117,13 @@ export default function DoctorStatementsPage() {
       invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
       loadDoctorTestRates(),
     ]);
+    if (stale()) return;
     setOwnCuts(own.rates);
     setRatesError(own.status === "error");
     const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
-    setPaidByInvoice(Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])));
+    setPaidByInvoice({ month, paid: Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
     setPayouts(p.error ? [] : ((p.data ?? []) as Payout[]));
@@ -180,7 +189,9 @@ export default function DoctorStatementsPage() {
     return { owed, ahead };
   }, [doctors, orders, payouts, feeOf]);
   const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
-  const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
+  // The month on screen has finished loading, bill balances included.
+  const ready = orders != null && paidByInvoice?.month === month;
+  const paidOf = (o: Order) => (paidByInvoice?.month === month ? paidByInvoice.paid[invOf(o)?.id ?? ""] : undefined) ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
   const download = () => {
@@ -260,10 +271,10 @@ export default function DoctorStatementsPage() {
         </div>
         <div className="flex gap-2 print:hidden">
           <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); }} className="w-44" />
-          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!rows.length}>
+          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!ready || !rows.length}>
             CSV
           </Button>
-          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!rows.length}>
+          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!ready || !rows.length}>
             Print
           </Button>
         </div>
@@ -313,7 +324,7 @@ export default function DoctorStatementsPage() {
       </dl>
 
       <Card padded={false} className="overflow-hidden">
-        {!orders ? (
+        {!ready ? (
           <div className="p-6">
             <Skeleton className="h-40 w-full" />
           </div>
@@ -382,7 +393,7 @@ export default function DoctorStatementsPage() {
       {open
         ? (() => {
             const r = rows.find((x) => x.doctor.id === open);
-            if (!r) return null;
+            if (!r || !ready) return null;
             const pct = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
             // What the cut is made of, without sums that could round differently from the total.
             const base = new Map<string, number>();

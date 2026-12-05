@@ -70,6 +70,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
   const addable = (tests ?? []).filter((t) => t.is_active && !cuts.some((c) => c.test_id === t.id));
 
   const save = async () => {
+    // Until the doctor's cuts have loaded, the list is empty, and saving it would remove them all.
+    if (!tests) return toast({ tone: "warning", title: "Still loading this doctor's test cuts", description: "Try again in a moment." });
     if (!f.name.trim()) return toast({ tone: "warning", title: "Enter the doctor's name" });
     if (f.referral_pct && !(Number(f.referral_pct) >= 0 && Number(f.referral_pct) <= 100)) return toast({ tone: "warning", title: "The usual % must be between 0 and 100" });
     const bad = cuts.find((c) => c.pct.trim() === "" || !(Number(c.pct) >= 0 && Number(c.pct) <= 100));
@@ -122,7 +124,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} onClick={() => void save()}>
+          <Button loading={busy} disabled={!tests} onClick={() => void save()}>
             Save
           </Button>
         </div>
