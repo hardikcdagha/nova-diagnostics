@@ -38,6 +38,7 @@ export default function ReferringDoctorsPage() {
   const [paid, setPaid] = useState<Record<string, number>>({});
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
   const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
+  const [ratesError, setRatesError] = useState(false);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<LabDoctor | "new" | null>(null);
@@ -60,6 +61,7 @@ export default function ReferringDoctorsPage() {
     setError("");
     setDoctors((d.data ?? []) as LabDoctor[]);
     setOwnCuts(own.rates);
+    setRatesError(own.status === "error");
     setOrders((o.data ?? []) as unknown as Order[]);
     setTestPct(new Map(((t.data ?? []) as Array<{ id: string; referral_pct: number | null }>).map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     const sums: Record<string, number> = {};
@@ -127,6 +129,11 @@ export default function ReferringDoctorsPage() {
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {ratesError ? (
+        <Alert tone="danger" title="Doctors' test cuts didn't load">
+          Their cut and Owed now may be wrong until they load. Reload the page to try again.
+        </Alert>
+      ) : null}
       {noPct.length ? (
         <Alert tone="warning" title="Set a usual % for each doctor">
           {noPct.map((d) => d.name).join(", ")} {noPct.length === 1 ? "has" : "have"} no Referral %, so only tests with their own % (like Dengue NS1) count towards their cut. Click the doctor to set it once; every order is then worked out for you.

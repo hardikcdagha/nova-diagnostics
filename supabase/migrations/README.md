@@ -271,6 +271,8 @@ cut % (unique per doctor and test). Set in Referring doctors (click a doctor,
 "Different cut for these tests"). The cut on a test is the doctor's % for
 that test, else the test's own Referral %, else the doctor's usual %. The
 patient's price is unchanged. Same access as `lab_doctors`: every active
-staff member reads and edits; public and patients can't. Additive, no data
-changes. Until it is applied, the app works exactly as before and the new
+staff member reads and edits; public and patients can't. Also adds
+`lab_set_doctor_test_rates(doctor, rates)`, which saves a doctor's whole list
+in one step (all or nothing; runs as the caller, so the same rule applies).
+Additive, no data changes. Until it is applied, the app works exactly as before and the new
 list in the doctor drawer says it needs this update.

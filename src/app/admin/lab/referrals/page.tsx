@@ -73,6 +73,8 @@ export default function DoctorStatementsPage() {
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
   // Each doctor's own cut on particular tests (set in Referring doctors): doctor id → (test id → %).
   const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
+  // The doctors' own test cuts couldn't be loaded: cuts below may be wrong, so payments and PDFs wait.
+  const [ratesError, setRatesError] = useState(false);
   const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
   // Cut calculator: the % typed for the doctor whose details are open (null = their usual %).
@@ -106,6 +108,7 @@ export default function DoctorStatementsPage() {
       loadDoctorTestRates(),
     ]);
     setOwnCuts(own.rates);
+    setRatesError(own.status === "error");
     const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
@@ -262,6 +265,11 @@ export default function DoctorStatementsPage() {
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {ratesError ? (
+        <Alert tone="danger" title="Doctors' test cuts didn't load">
+          Cuts on this page may be wrong, so payments and statement PDFs are paused. Reload the page to try again.
+        </Alert>
+      ) : null}
       {setupNeeded ? (
         <Alert tone="warning" title="One database update needed">
           Fees below are worked out from each doctor&apos;s %, but payments can&apos;t be recorded and fees can&apos;t be changed per order until the referral-fee update is applied.
@@ -354,7 +362,7 @@ export default function DoctorStatementsPage() {
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
                       {canEdit ? (
-                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
+                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded || ratesError} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
                           Record payment
                         </Button>
                       ) : null}
@@ -466,10 +474,10 @@ export default function DoctorStatementsPage() {
                         <span className="text-xs text-fg-subtle">Type a % or tap one to see the cut. Saving it sets this doctor&apos;s usual cut for every order.</span>
                       )}
                       <span className="ml-auto flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, pct, true)}>
+                        <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, pct, true)}>
                           Statement PDF
                         </Button>
-                        <Button size="sm" variant="ghost" icon={<FileText />} onClick={() => void statementPdf(r, pct, false)}>
+                        <Button size="sm" variant="ghost" icon={<FileText />} disabled={ratesError} onClick={() => void statementPdf(r, pct, false)}>
                           Without letterhead
                         </Button>
                       </span>
@@ -483,7 +491,7 @@ export default function DoctorStatementsPage() {
                     <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
                     </div>
                     {!canEdit ? (
-                      <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, saved, true)}>
+                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, saved, true)}>
                         Statement PDF
                       </Button>
                     ) : null}
@@ -583,7 +591,7 @@ export default function DoctorStatementsPage() {
                       <p className="text-sm text-fg-muted">Balance due</p>
                       <p className={`text-2xl font-semibold tabular ${r.due > 0 ? "text-danger" : "text-fg"}`}>{r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}</p>
                       {canEdit ? (
-                        <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded} onClick={() => setPaying(r.doctor.id)}>
+                        <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded || ratesError} onClick={() => setPaying(r.doctor.id)}>
                           Record payment
                         </Button>
                       ) : null}
