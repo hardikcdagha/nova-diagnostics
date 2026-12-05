@@ -882,7 +882,7 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
           <Field id="ts-tat" label="Report in (hours)" optional>
             <Input id="ts-tat" inputMode="numeric" value={f.tat_hours} onChange={(e) => set("tat_hours", e.target.value.replace(/\D/g, ""))} />
           </Field>
-          <Field id="ts-ref" label="Referral %" optional>
+          <Field id="ts-ref" label="Referral %" optional hint="Doctor's cut on this test, unless the doctor has a different cut for it.">
             <Input id="ts-ref" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>
           <Field id="ts-cat" label="Category" optional>
