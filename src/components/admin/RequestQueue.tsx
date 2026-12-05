@@ -528,7 +528,7 @@ export function RequestQueue<T extends QueueRow>({
               </Button>
             </div>
 
-            {isStaffNumber(selected.mobile) ? (
+            {isStaffNumber(selected.mobile, selected.full_name) ? (
               <Alert tone="warning" title="This is a Nova staff number">
                 The mobile on this request belongs to the lab or its leadership, not the patient. Ask for the patient&apos;s own number.
               </Alert>

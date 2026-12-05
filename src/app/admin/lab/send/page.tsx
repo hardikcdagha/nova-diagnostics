@@ -14,7 +14,7 @@ import { Alert, Badge, Button, Card, IconButton, Input, Skeleton, useFeedback } 
 import { loadVisit, updateVisit, type VisitBundle } from "@/lib/lab/api";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
-import { displayName, isStaffNumber, whatsappLink } from "@/lib/staff";
+import { displayName, isStaffNumber, staffNumberOwner, whatsappLink } from "@/lib/staff";
 import { siteConfig } from "@/config/site";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 import { normalizeIndianMobile } from "@/lib/utils";
@@ -59,6 +59,8 @@ function SendInner() {
   // Nova's own WhatsApp (Evolution API): true connected, false disconnected, null not set up.
   const [waConnected, setWaConnected] = useState<boolean | null | undefined>(undefined);
   const [waSent, setWaSent] = useState(false);
+  /** Staff chose to send to a lab or leadership number anyway. */
+  const [staffOverride, setStaffOverride] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) {
@@ -115,7 +117,8 @@ function SendInner() {
   const fileBase = `${name} ${v.lab_no}`.replace(/[\\/:*?"<>|]+/g, " ").trim();
   const token = report && report.status !== "revoked" ? report.token : null;
   const message = report && token ? `Hello ${name}, your report from Nova Diagnostics is ready.\n\nReport No: ${report.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}` : "";
-  const staffNo = isStaffNumber(v.mobile);
+  const staffNo = isStaffNumber(v.mobile, v.patient_name) && !staffOverride;
+  const staffOwner = staffNumberOwner(v.mobile);
   const wa = message && v.mobile && !staffNo ? whatsappLink(v.mobile, message) : null;
 
   /** The published PDF, exactly as the patient gets it (with letterhead). */
@@ -283,7 +286,10 @@ function SendInner() {
                 status={waSent ? <Badge tone="success">Sent</Badge> : null}
                 detail={
                   staffNo ? (
-                    "This order has a staff number, so it isn't sent to the patient."
+                    <>
+                      {staffOwner === "the lab" ? "This is Nova's lab number" : `This is ${staffOwner}'s number`}, not the patient&apos;s. Send only if
+                      this report is meant for that number.
+                    </>
                   ) : !v.mobile ? (
                     "No mobile number on this order."
                   ) : (
@@ -295,6 +301,11 @@ function SendInner() {
                 }
                 note={waConnected === false ? <span className="text-warning">Nova&apos;s WhatsApp is disconnected. Use Open in WhatsApp for now.</span> : null}
               >
+                {staffNo && message ? (
+                  <Button variant="secondary" onClick={() => setStaffOverride(true)}>
+                    Send anyway
+                  </Button>
+                ) : null}
                 {canSendWa ? (
                   <Button icon={<Send />} loading={busy === "whatsapp"} disabled={busy !== ""} onClick={() => void sendWhatsApp()}>
                     {waSent ? "Send again" : "Send"}

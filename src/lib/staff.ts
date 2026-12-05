@@ -124,12 +124,53 @@ export function last10(mobile: string | null | undefined) {
   return (mobile ?? "").replace(/\D/g, "").slice(-10);
 }
 
-/** Lab and leadership numbers that must never be used as a patient's mobile. */
-export const STAFF_NUMBERS = new Set([last10(siteConfig.phone), ...siteConfig.doctors.map((d) => last10(d.phone))]);
+/**
+ * Lab and leadership numbers that must never be used as another patient's
+ * mobile, with the person each belongs to (null for the lab's own line).
+ */
+const STAFF_OWNERS = new Map<string, string | null>([
+  [last10(siteConfig.phone), null],
+  ...siteConfig.doctors.map((d) => [last10(d.phone), d.name] as [string, string]),
+]);
 
-export function isStaffNumber(mobile: string | null | undefined) {
+export const STAFF_NUMBERS = new Set(STAFF_OWNERS.keys());
+
+const TITLES = new Set(["mr", "mrs", "ms", "miss", "dr", "master", "baby", "shri", "sri", "smt", "kumari", "km", "prof"]);
+
+/** A name's words, lower-cased, without titles, punctuation or single-letter initials. */
+function nameWords(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/^\s*report\s+of\s+/, "")
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !TITLES.has(w));
+}
+
+/** True when every word of the staff member's name is in the patient's name. */
+function isSamePerson(ownerName: string, patientName: string) {
+  const owner = nameWords(ownerName);
+  const patient = new Set(nameWords(patientName));
+  return owner.length > 0 && owner.every((w) => patient.has(w));
+}
+
+/** Who a lab or leadership number belongs to: their name, "the lab", or null if it isn't one. */
+export function staffNumberOwner(mobile: string | null | undefined) {
   const n = last10(mobile);
-  return n.length === 10 && STAFF_NUMBERS.has(n);
+  if (n.length !== 10 || !STAFF_OWNERS.has(n)) return null;
+  return STAFF_OWNERS.get(n) ?? "the lab";
+}
+
+/**
+ * A lab or leadership number used as someone else's mobile. Pass the patient's
+ * name: a staff member's own report on their own number (Chandresh Dagha on
+ * his number) is a real patient number, not a staff one.
+ */
+export function isStaffNumber(mobile: string | null | undefined, patientName?: string | null) {
+  const n = last10(mobile);
+  if (n.length !== 10 || !STAFF_OWNERS.has(n)) return false;
+  const owner = STAFF_OWNERS.get(n);
+  return !(owner && patientName && isSamePerson(owner, patientName));
 }
 
 export function whatsappLink(mobile: string, text?: string) {
