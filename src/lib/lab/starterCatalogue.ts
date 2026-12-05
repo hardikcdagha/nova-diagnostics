@@ -150,7 +150,8 @@ export const STARTER_PARAMETERS: Spec[] = [
   // Urine routine
   { code: "U_COLOUR", name: "Colour", type: "option", options: ["Pale yellow", "Yellow", "Dark yellow", "Amber", "Red", "Colourless"], dept: C, sub: "Physical examination", ranges: [normal("Pale yellow", "Yellow")] },
   { code: "U_APPEAR", name: "Appearance", type: "option", options: ["Clear", "Slightly turbid", "Turbid"], dept: C, ranges: [normal("Clear")] },
-  { code: "U_PH", name: "Reaction (pH)", unit: "", dec: 1, dept: C, ranges: [any(4.6, 8)] },
+  // Read off the strip as acidic or alkaline, with no reference range (20261204120000_urine_ph_options.sql).
+  { code: "U_PH", name: "Reaction (pH)", type: "option", options: ["Acidic", "Alkaline"], dept: C },
   { code: "U_SG", name: "Specific gravity", unit: "", dec: 3, dept: C, ranges: [any(1.005, 1.03)] },
   { code: "U_PROT", name: "Protein", type: "option", options: ["Nil", "Trace", "+", "++", "+++", "++++"], dept: C, sub: "Chemical examination", ranges: [normal("Nil")] },
   { code: "U_GLU", name: "Glucose", type: "option", options: ["Nil", "Trace", "+", "++", "+++", "++++"], dept: C, ranges: [normal("Nil")] },

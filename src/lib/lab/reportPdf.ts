@@ -353,8 +353,9 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         }
 
         const name = p.print_name || p.name;
+        // A number saved before a parameter became a picklist (urine pH) still prints.
         const display =
-          r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? "");
+          r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? (r.value_num != null ? String(Number(r.value_num)) : ""));
 
         if (p.result_type === "memo") {
           const lines = wrap(regular, display, 9, RIGHT - 4 - C.name.x);
