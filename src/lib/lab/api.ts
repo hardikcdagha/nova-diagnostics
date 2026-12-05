@@ -181,6 +181,11 @@ const isMissingFunction = (e: { message?: string; code?: string }) => e.code ===
 export async function saveDoctorTestRates(doctorId: string, next: DoctorTestPct) {
   const res = await db.rpc("lab_set_doctor_test_rates", { p_doctor: doctorId, p_rates: [...next.entries()].map(([test_id, cut_pct]) => ({ test_id, cut_pct })) });
   if (!res.error || !isMissingFunction(res.error)) {
+    // A dropped connection leaves it unknown whether the save went through, so don't say nothing changed.
+    if (res.error && /Failed to fetch|NetworkError|Load failed|fetch failed|timed? ?out/i.test(res.error.message ?? "")) {
+      console.error("[lab]", res.error.message);
+      throw new LabError("The connection dropped, so it isn't known whether the test cuts were saved. Close and open the doctor again to check them before saving again.");
+    }
     must(res, "Couldn't save the test cuts. They weren't changed, so you can try again.");
     return;
   }

@@ -61,6 +61,20 @@ const grossOf = (o: Order) => Number(invOf(o)?.subtotal_inr ?? netOf(o));
 const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
+type Res = { data: unknown; error: { message?: string; code?: string } | null };
+/** Every row, not just the first 1,000 (the API's cap per request): each page starts after the last id read. */
+async function allPages<T extends { id: string }>(page: (after: string | null) => PromiseLike<Res>): Promise<{ data: T[] | null; error: Res["error"] }> {
+  const out: T[] = [];
+  for (let after: string | null = null; ; ) {
+    const { data, error } = await page(after);
+    if (error) return { data: null, error };
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < 1000) return { data: out, error: null };
+    after = rows[rows.length - 1].id;
+  }
+}
+
 export default function DoctorStatementsPage() {
   // Every role changes per-order cuts and records payments to doctors.
   const { canEdit } = useStaff();
@@ -90,17 +104,25 @@ export default function DoctorStatementsPage() {
     setError("");
     const to = monthEnd(month);
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
+    // Every referred order and every payment, all months and every page, so "owed now" and carried balances are complete.
+    const visits = (sel: string) =>
+      allPages<Order>((after) => {
+        let q = db.from("lab_visits").select(sel).not("doctor_id", "is", null).neq("status", "cancelled").order("id").limit(1000);
+        if (after) q = q.gt("id", after);
+        return q;
+      });
     const [d, withFee, p] = await Promise.all([
       db.from("lab_doctors").select("id, name, qualification, clinic, referral_pct, is_active").order("name"),
-      // Every order and payment, not just up to this month, so "owed now" covers all months.
-      db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000),
-      db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").order("paid_on", { ascending: false }).limit(5000),
+      visits(`${cols}, referral_fee_inr`),
+      allPages<Payout>((after) => {
+        let q = db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").order("id").limit(1000);
+        if (after) q = q.gt("id", after);
+        return q;
+      }),
     ]);
     if (stale()) return;
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
-    const o: { data: unknown; error: { message?: string; code?: string } | null } = withFee.error
-      ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000)
-      : withFee;
+    const o = withFee.error ? await visits(cols) : withFee;
     if (stale()) return;
     setSetupNeeded(Boolean(withFee.error || p.error));
     if (d.error || o.error) {
@@ -109,7 +131,7 @@ export default function DoctorStatementsPage() {
       setPaidByInvoice({ month, paid: {} });
       return;
     }
-    const list = (o.data ?? []) as unknown as Order[];
+    const list = [...(o.data ?? [])].sort((a, b) => a.visit_date.localeCompare(b.visit_date) || a.lab_no.localeCompare(b.lab_no));
     // Each test's own Referral %, and what the patient has paid on each bill this month.
     const invoiceIds = list.filter((x) => x.visit_date >= `${month}-01` && x.visit_date <= to).map((x) => invOf(x)?.id).filter(Boolean) as string[];
     const [t, bal, own] = await Promise.all([
@@ -126,7 +148,7 @@ export default function DoctorStatementsPage() {
     setPaidByInvoice({ month, paid: Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
-    setPayouts(p.error ? [] : ((p.data ?? []) as Payout[]));
+    setPayouts(p.error ? [] : [...(p.data ?? [])].sort((a, b) => b.paid_on.localeCompare(a.paid_on)));
   }, [month]);
 
   useEffect(() => {
