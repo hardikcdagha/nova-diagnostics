@@ -64,7 +64,9 @@ const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "canc
 type Res = { data: unknown; error: { message?: string; code?: string } | null };
 /** The referral-fee update isn't applied: lab_visits.referral_fee_inr or lab_doctor_payouts doesn't exist yet. Any other error is a failed load. */
 const missingFeeColumn = (e: Res["error"]) => Boolean(e && /referral_fee_inr/.test(e.message ?? "") && (["42703", "PGRST204"].includes(e.code ?? "") || /does not exist|Could not find the/i.test(e.message ?? "")));
-const missingPayoutsTable = (e: Res["error"]) => Boolean(e && /lab_doctor_payouts/.test(e.message ?? "") && (["42P01", "PGRST205"].includes(e.code ?? "") || /does not exist|Could not find the table/i.test(e.message ?? "")));
+// Only the table itself missing: a missing column of it (42703, e.g. lab_doctor_payouts.note) is a failed load.
+const missingPayoutsTable = (e: Res["error"]) =>
+  Boolean(e && e.code !== "42703" && /lab_doctor_payouts/.test(e.message ?? "") && (["42P01", "PGRST205"].includes(e.code ?? "") || /relation "?(public\.)?lab_doctor_payouts"? does not exist|Could not find the table '?(public\.)?lab_doctor_payouts/i.test(e.message ?? "")));
 /** Every row, not just the first 1,000 (the API's cap per request): each page starts after the last id read. */
 async function allPages<T extends { id: string }>(page: (after: string | null) => PromiseLike<Res>): Promise<{ data: T[] | null; error: Res["error"] }> {
   const out: T[] = [];
