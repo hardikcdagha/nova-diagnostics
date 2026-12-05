@@ -133,6 +133,12 @@ export default function DoctorStatementsPage() {
     void Promise.resolve().then(load);
   }, [load]);
 
+  // A payment saved after the month was changed refreshes the month now shown, not the one it started in.
+  const latestLoad = useRef(load);
+  useEffect(() => {
+    latestLoad.current = load;
+  }, [load]);
+
   // /admin/lab/referrals/?doctor=<id> opens that doctor's details.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("doctor");
@@ -270,11 +276,11 @@ export default function DoctorStatementsPage() {
           <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
         </div>
         <div className="flex gap-2 print:hidden">
-          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); }} className="w-44" />
-          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!ready || !rows.length}>
+          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); setPaying(null); }} className="w-44" />
+          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!ready || ratesError || !rows.length}>
             CSV
           </Button>
-          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!ready || !rows.length}>
+          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!ready || ratesError || !rows.length}>
             Print
           </Button>
         </div>
@@ -283,7 +289,7 @@ export default function DoctorStatementsPage() {
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {ratesError ? (
         <Alert tone="danger" title="Doctors' test cuts didn't load">
-          Cuts on this page may be wrong, so payments and statement PDFs are paused. Reload the page to try again.
+          Cuts on this page may be wrong, so payments, statement PDFs, CSV and Print are paused. Reload the page to try again.
         </Alert>
       ) : null}
       {setupNeeded ? (
@@ -524,14 +530,14 @@ export default function DoctorStatementsPage() {
                 </Card>
 
                 <div className="grid items-start gap-4 md:grid-cols-2">
-                  {paying === r.doctor.id && canEdit ? (
+                  {paying === r.doctor.id && canEdit && !setupNeeded && !ratesError ? (
                     <PaymentForm
                       doctor={r.doctor}
                       due={r.due}
                       onCancel={() => setPaying(null)}
                       onSaved={async () => {
                         setPaying(null);
-                        await load();
+                        await latestLoad.current();
                       }}
                     />
                   ) : (
