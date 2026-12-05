@@ -135,32 +135,69 @@ export async function saveDoctor(d: Partial<LabDoctor> & { name: string }) {
 
 /**
  * Doctors' own cuts on particular tests: doctor id → (test id → %).
- * Before the doctor-test-rates migration is applied the table is missing:
- * the map is then empty (cuts work out exactly as before) and ready is false.
+ * status "missing": the doctor-test-rates update isn't applied yet, so the
+ * map is empty and cuts work out exactly as before. status "error": the
+ * cuts couldn't be loaded; callers must not show or save money worked out
+ * from the empty map as if it were right.
  */
-export async function loadDoctorTestRates(doctorId?: string): Promise<{ rates: Map<string, DoctorTestPct>; ready: boolean }> {
-  let q = db.from("lab_doctor_test_rates").select("doctor_id, test_id, cut_pct").limit(20000);
-  if (doctorId) q = q.eq("doctor_id", doctorId);
-  const { data, error } = await q;
+export type DoctorTestRates = { rates: Map<string, DoctorTestPct>; status: "ok" | "missing" | "error" };
+
+// Only a table that really isn't there counts as "missing"; a passing schema-cache error (PGRST002) is an "error".
+const isMissingTable = (e: { message?: string; code?: string }) => e.code === "PGRST205" || e.code === "42P01" || /relation .* does not exist|Could not find the table/i.test(e.message ?? "");
+
+export async function loadDoctorTestRates(doctorId?: string): Promise<DoctorTestRates> {
   const rates = new Map<string, DoctorTestPct>();
-  if (error) {
-    console.error("[lab]", error.message);
-    return { rates, ready: false };
+  const page = 1000; // the API returns at most 1,000 rows a request, so read every page
+  // Each page starts after the last id read (not at an offset), so rows removed meanwhile can't make it skip any.
+  for (let after: string | null = null; ; ) {
+    let q = db.from("lab_doctor_test_rates").select("id, doctor_id, test_id, cut_pct").order("id").limit(page);
+    if (doctorId) q = q.eq("doctor_id", doctorId);
+    if (after) q = q.gt("id", after);
+    const { data, error } = await q;
+    if (error) {
+      console.error("[lab]", error.message);
+      return { rates: new Map(), status: isMissingTable(error) ? "missing" : "error" };
+    }
+    const rows = (data ?? []) as Array<{ id: string; doctor_id: string; test_id: string; cut_pct: number }>;
+    for (const r of rows) {
+      const m = rates.get(r.doctor_id) ?? new Map<string, number>();
+      m.set(r.test_id, Number(r.cut_pct));
+      rates.set(r.doctor_id, m);
+    }
+    if (rows.length < page) return { rates, status: "ok" };
+    after = rows[rows.length - 1].id;
   }
-  for (const r of (data ?? []) as Array<{ doctor_id: string; test_id: string; cut_pct: number }>) {
-    const m = rates.get(r.doctor_id) ?? new Map<string, number>();
-    m.set(r.test_id, Number(r.cut_pct));
-    rates.set(r.doctor_id, m);
-  }
-  return { rates, ready: true };
 }
 
-/** Make one doctor's own cuts exactly `next` (test id → %): adds, changes and removes rows as needed. Orders already made keep their saved cut. */
-export async function saveDoctorTestRates(doctorId: string, before: DoctorTestPct, next: DoctorTestPct) {
+const isMissingFunction = (e: { message?: string; code?: string }) => e.code === "PGRST202" || e.code === "42883" || /Could not find the function|function .* does not exist/i.test(e.message ?? "");
+
+/**
+ * Make one doctor's own cuts exactly `next` (test id → %) in one step: the
+ * database adds, changes and removes rows together or not at all
+ * (lab_set_doctor_test_rates, migration 20261206000000). Until that update is
+ * applied, the rows are changed one request at a time as before. Orders
+ * already made keep their saved cut.
+ */
+export async function saveDoctorTestRates(doctorId: string, next: DoctorTestPct) {
+  const res = await db.rpc("lab_set_doctor_test_rates", { p_doctor: doctorId, p_rates: [...next.entries()].map(([test_id, cut_pct]) => ({ test_id, cut_pct })) });
+  if (!res.error || !isMissingFunction(res.error)) {
+    // A dropped connection leaves it unknown whether the save went through, so don't say nothing changed.
+    if (res.error && /Failed to fetch|NetworkError|Load failed|fetch failed|timed? ?out/i.test(res.error.message ?? "")) {
+      console.error("[lab]", res.error.message);
+      throw new LabError("The connection dropped, so it isn't known whether the test cuts were saved. Close and open the doctor again to check them before saving again.");
+    }
+    must(res, "Couldn't save the test cuts. They weren't changed, so you can try again.");
+    return;
+  }
+  // Fallback while the one-step save isn't applied: compare with the rows as they are now.
+  const current = await loadDoctorTestRates(doctorId);
+  if (current.status !== "ok") throw new LabError("Couldn't save the test cuts. They weren't changed, so you can try again.");
+  const before = current.rates.get(doctorId) ?? new Map<string, number>();
   const upserts = [...next.entries()].filter(([t, v]) => before.get(t) !== v).map(([test_id, cut_pct]) => ({ doctor_id: doctorId, test_id, cut_pct }));
   const removed = [...before.keys()].filter((t) => !next.has(t));
-  if (upserts.length) must(await db.from("lab_doctor_test_rates").upsert(upserts, { onConflict: "doctor_id,test_id" }), "Couldn't save the test cuts.");
-  if (removed.length) must(await db.from("lab_doctor_test_rates").delete().eq("doctor_id", doctorId).in("test_id", removed), "Couldn't save the test cuts.");
+  const partly = "Couldn't save all the test cuts. Open the doctor again to check them, then save again.";
+  if (upserts.length) must(await db.from("lab_doctor_test_rates").upsert(upserts, { onConflict: "doctor_id,test_id" }), partly);
+  if (removed.length) must(await db.from("lab_doctor_test_rates").delete().eq("doctor_id", doctorId).in("test_id", removed), partly);
 }
 
 export async function savePriceList(p: Partial<LabPriceList> & { name: string }) {

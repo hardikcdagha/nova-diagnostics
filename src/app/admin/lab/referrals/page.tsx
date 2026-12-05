@@ -8,13 +8,16 @@
  * the doctor, anything carried from earlier months and the balance due.
  * The cut is the amount saved on the order, or worked out per test (the
  * doctor's own % for that test, else the test's Referral %, else the
- * doctor's usual %). Admins change cuts and record
- * payments; doctors can view.
+ * doctor's usual %). Those rates are set in Referring doctors, not here;
+ * this page is where all the money is: orders, cuts, payments, what's owed
+ * now (all months) and the statement PDF. Staff can change the cut on a
+ * single order (when it was agreed differently) and record payments;
+ * doctors can view.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Calculator, Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
+import { Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { explain, loadDoctorTestRates } from "@/lib/lab/api";
@@ -58,8 +61,27 @@ const grossOf = (o: Order) => Number(invOf(o)?.subtotal_inr ?? netOf(o));
 const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
+type Res = { data: unknown; error: { message?: string; code?: string } | null };
+/** The referral-fee update isn't applied: lab_visits.referral_fee_inr or lab_doctor_payouts doesn't exist yet. Any other error is a failed load. */
+const missingFeeColumn = (e: Res["error"]) => Boolean(e && /referral_fee_inr/.test(e.message ?? "") && (["42703", "PGRST204"].includes(e.code ?? "") || /does not exist|Could not find the/i.test(e.message ?? "")));
+// Only the table itself missing: a missing column of it (42703, e.g. lab_doctor_payouts.note) is a failed load.
+const missingPayoutsTable = (e: Res["error"]) =>
+  Boolean(e && e.code !== "42703" && /lab_doctor_payouts/.test(e.message ?? "") && (["42P01", "PGRST205"].includes(e.code ?? "") || /relation "?(public\.)?lab_doctor_payouts"? does not exist|Could not find the table '?(public\.)?lab_doctor_payouts/i.test(e.message ?? "")));
+/** Every row, not just the first 1,000 (the API's cap per request): each page starts after the last id read. */
+async function allPages<T extends { id: string }>(page: (after: string | null) => PromiseLike<Res>): Promise<{ data: T[] | null; error: Res["error"] }> {
+  const out: T[] = [];
+  for (let after: string | null = null; ; ) {
+    const { data, error } = await page(after);
+    if (error) return { data: null, error };
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < 1000) return { data: out, error: null };
+    after = rows[rows.length - 1].id;
+  }
+}
+
 export default function DoctorStatementsPage() {
-  // Every role sets cuts and records payments to doctors.
+  // Every role changes per-order cuts and records payments to doctors.
   const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
@@ -73,53 +95,93 @@ export default function DoctorStatementsPage() {
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
   // Each doctor's own cut on particular tests (set in Referring doctors): doctor id → (test id → %).
   const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
-  const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
+  // The doctors' own test cuts couldn't be loaded: cuts below may be wrong, so payments and PDFs wait.
+  const [ratesError, setRatesError] = useState(false);
+  // What patients have paid on each bill, for the month it was loaded for (ADV and BAL use it only for that month).
+  const [paidByInvoice, setPaidByInvoice] = useState<{ month: string; paid: Record<string, number> } | null>(null);
+  // Only the latest load may set state: switching months quickly can't leave an earlier month's answer on screen.
+  const loadSeq = useRef(0);
+  // A load is running (also a reload of the same month): CSV, Print, PDFs and payments wait for it.
+  const [loading, setLoading] = useState(true);
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
-  // Cut calculator: the % typed for the doctor whose details are open (null = their usual %).
-  const [calc, setCalc] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const stale = () => seq !== loadSeq.current;
+    setLoading(true);
     setError("");
     const to = monthEnd(month);
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
+    // Every referred order and every payment, all months and every page, so "owed now" and carried balances are complete.
+    const visits = (sel: string) =>
+      allPages<Order>((after) => {
+        let q = db.from("lab_visits").select(sel).not("doctor_id", "is", null).neq("status", "cancelled").order("id").limit(1000);
+        if (after) q = q.gt("id", after);
+        return q;
+      });
     const [d, withFee, p] = await Promise.all([
       db.from("lab_doctors").select("id, name, qualification, clinic, referral_pct, is_active").order("name"),
-      db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").lte("visit_date", to).order("visit_date").limit(5000),
-      db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").lte("paid_on", to).order("paid_on", { ascending: false }).limit(5000),
+      visits(`${cols}, referral_fee_inr`),
+      allPages<Payout>((after) => {
+        let q = db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").order("id").limit(1000);
+        if (after) q = q.gt("id", after);
+        return q;
+      }),
     ]);
+    if (stale()) return;
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
-    const o: { data: unknown; error: { message?: string; code?: string } | null } = withFee.error
-      ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").lte("visit_date", to).order("visit_date").limit(5000)
-      : withFee;
-    setSetupNeeded(Boolean(withFee.error || p.error));
-    if (d.error || o.error) {
-      setError(explain(d.error ?? o.error, "Couldn't load doctor payouts."));
+    const o = missingFeeColumn(withFee.error) ? await visits(cols) : withFee;
+    if (stale()) return;
+    setSetupNeeded(missingFeeColumn(withFee.error) || missingPayoutsTable(p.error));
+    // Any other failure would show wrong balances, so nothing is shown or exported: the month never becomes ready.
+    const fail = (e: Res["error"]) => {
+      setError(explain(e, "Couldn't load doctor payouts."));
       setOrders([]);
-      return;
-    }
-    const list = (o.data ?? []) as unknown as Order[];
-    // Each test's own Referral %, and what the patient has paid on each bill.
-    const invoiceIds = list.map((x) => invOf(x)?.id).filter(Boolean) as string[];
-    const [t, bal, own] = await Promise.all([
-      db.from("lab_tests").select("id, name, referral_pct"),
-      invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
-      loadDoctorTestRates(),
-    ]);
+      setPayouts([]);
+      setPaidByInvoice(null);
+      setLoading(false);
+    };
+    const failed = d.error ?? o.error ?? (p.error && !missingPayoutsTable(p.error) ? p.error : null);
+    if (failed) return fail(failed);
+    const list = [...(o.data ?? [])].sort((a, b) => a.visit_date.localeCompare(b.visit_date) || a.lab_no.localeCompare(b.lab_no));
+    // Each test's own Referral %, and what the patient has paid on each bill this month.
+    const invoiceIds = list.filter((x) => x.visit_date >= `${month}-01` && x.visit_date <= to).map((x) => invOf(x)?.id).filter(Boolean) as string[];
+    // Bill balances for every order this month, 200 bills a request (keeps each request's address short).
+    const balances = async () => {
+      const rows: Array<{ invoice_id: string; paid_inr: number }> = [];
+      for (let i = 0; i < invoiceIds.length; i += 200) {
+        const r = await db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(i, i + 200));
+        if (r.error) return { data: null, error: r.error };
+        rows.push(...((r.data ?? []) as typeof rows));
+      }
+      return { data: rows, error: null };
+    };
+    const [t, bal, own] = await Promise.all([db.from("lab_tests").select("id, name, referral_pct"), balances(), loadDoctorTestRates()]);
+    if (stale()) return;
+    if (t.error || bal.error) return fail(t.error ?? bal.error);
     setOwnCuts(own.rates);
+    setRatesError(own.status === "error");
     const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
-    setPaidByInvoice(Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])));
+    setPaidByInvoice({ month, paid: Object.fromEntries((bal.data ?? []).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
+    setLoading(false);
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
-    setPayouts(p.error ? [] : ((p.data ?? []) as Payout[]));
+    setPayouts(p.error ? [] : [...(p.data ?? [])].sort((a, b) => b.paid_on.localeCompare(a.paid_on)));
   }, [month]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
 
-  // /admin/lab/referrals/?doctor=<id> (from Referring doctors) opens that doctor's details.
+  // A payment saved after the month was changed refreshes the month now shown, not the one it started in.
+  const latestLoad = useRef(load);
+  useEffect(() => {
+    latestLoad.current = load;
+  }, [load]);
+
+  // /admin/lab/referrals/?doctor=<id> opens that doctor's details.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("doctor");
     if (id) void Promise.resolve().then(() => setOpen(id));
@@ -135,35 +197,57 @@ export default function DoctorStatementsPage() {
   );
 
   const from = `${month}-01`;
+  const to = monthEnd(month);
+  // Viewing the current month: its balance due is what's owed now.
+  const isNow = month === todayIST().slice(0, 7);
   const rows = useMemo(() => {
     if (!orders) return [];
     return doctors
       .map((d) => {
-        const mine = orders.filter((o) => o.doctor_id === d.id);
+        const all = orders.filter((o) => o.doctor_id === d.id);
+        const allPaid = payouts.filter((p) => p.doctor_id === d.id);
+        // Owed now: every cut so far less every payment so far, whatever month is shown.
+        const owedNow = all.reduce((n, o) => n + feeOf(o).fee, 0) - allPaid.reduce((n, p) => n + Number(p.amount_inr), 0);
+        const mine = all.filter((o) => o.visit_date <= to);
         const inMonth = mine.filter((o) => o.visit_date >= from);
         const before = mine.filter((o) => o.visit_date < from);
-        const paidAll = payouts.filter((p) => p.doctor_id === d.id);
+        const paidAll = allPaid.filter((p) => p.paid_on <= to);
         const earned = inMonth.reduce((n, o) => n + feeOf(o).fee, 0);
         const earnedBefore = before.reduce((n, o) => n + feeOf(o).fee, 0);
         const paidMonth = paidAll.filter((p) => p.paid_on >= from).reduce((n, p) => n + Number(p.amount_inr), 0);
         const paidBefore = paidAll.filter((p) => p.paid_on < from).reduce((n, p) => n + Number(p.amount_inr), 0);
         const carried = earnedBefore - paidBefore;
         const billed = inMonth.reduce((n, o) => n + netOf(o), 0);
-        return { doctor: d, orders: inMonth, billed, earned, paidMonth, carried, due: carried + earned - paidMonth, payments: paidAll };
+        return { doctor: d, orders: inMonth, billed, earned, paidMonth, carried, due: carried + earned - paidMonth, payments: paidAll, owedNow };
       })
       .filter((r) => r.orders.length || r.carried || r.paidMonth || r.payments.some((p) => p.paid_on >= from))
       .sort((a, b) => b.due - a.due);
-  }, [orders, payouts, doctors, feeOf, from]);
+  }, [orders, payouts, doctors, feeOf, from, to]);
 
   const totals = rows.reduce((t, r) => ({ billed: t.billed + r.billed, earned: t.earned + r.earned, paid: t.paid + r.paidMonth, due: t.due + r.due }), { billed: 0, earned: 0, paid: 0, due: 0 });
+  // Owed to all doctors now (every month), counted over every doctor, not just those shown for this month.
+  const owedNow = useMemo(() => {
+    let owed = 0;
+    let ahead = 0;
+    for (const d of doctors) {
+      const n = (orders ?? []).filter((o) => o.doctor_id === d.id).reduce((sum, o) => sum + feeOf(o).fee, 0) - payouts.filter((p) => p.doctor_id === d.id).reduce((sum, p) => sum + Number(p.amount_inr), 0);
+      if (n > 0) owed += n;
+      else ahead -= n;
+    }
+    return { owed, ahead };
+  }, [doctors, orders, payouts, feeOf]);
   const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
-  const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
+  // The month on screen has finished loading, bill balances included.
+  const ready = orders != null && paidByInvoice?.month === month;
+  // Figures can be exported or acted on: loaded in full and not being reloaded.
+  const live = ready && !loading;
+  const paidOf = (o: Order) => (paidByInvoice?.month === month ? paidByInvoice.paid[invOf(o)?.id ?? ""] : undefined) ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
   const download = () => {
     const lines = [
-      ["Doctor", "Orders", "Billed (INR)", "Fee (INR)", "From earlier (INR)", "Paid (INR)", "Balance due (INR)"],
-      ...rows.map((r) => [r.doctor.name, r.orders.length, r.billed, r.earned, r.carried, r.paidMonth, r.due]),
+      ["Doctor", "Orders", "Billed (INR)", "Fee (INR)", "From earlier (INR)", "Paid (INR)", "Balance due (INR)", "Owed now, all months (INR)"],
+      ...rows.map((r) => [r.doctor.name, r.orders.length, r.billed, r.earned, r.carried, r.paidMonth, r.due, r.owedNow]),
       [],
       ["Doctor", "Lab no.", "Date", "Patient", "Tests", "TC (INR)", "CON (INR)", "ADV (INR)", "BAL (INR)", "PRO (INR)"],
       ...rows.flatMap((r) => r.orders.map((o) => [r.doctor.name, o.lab_no, o.visit_date, o.patient_name, testsOf(o).map((t) => t.test_name).join("; "), grossOf(o), conOf(o), paidOf(o), Math.max(0, netOf(o) - paidOf(o)), feeOf(o).fee])),
@@ -184,27 +268,12 @@ export default function DoctorStatementsPage() {
     setOrders((list) => (list ?? []).map((x) => (x.id === o.id ? { ...x, referral_fee_inr: v } : x)));
   };
 
-  /** The doctor's usual Referral %, set right here so cuts work out without any sums. */
-  const setDoctorPct = async (d: Doctor, value: string) => {
-    const v = value.trim() === "" ? null : Math.min(100, Math.max(0, Number(value) || 0));
-    if (v === (d.referral_pct != null ? Number(d.referral_pct) : null)) return;
-    const res = await db.from("lab_doctors").update({ referral_pct: v }).eq("id", d.id);
-    if (res.error) return toast({ tone: "danger", title: "Couldn't save the %", description: explain(res.error, "Please try again.") });
-    setDoctors((list) => list.map((x) => (x.id === d.id ? { ...x, referral_pct: v } : x)));
-    toast({ tone: "success", title: `${d.name}: ${v ?? "no"}% saved`, description: "Cuts on this page are worked out again." });
-  };
+  const openDoctor = (id: string | null) => setOpen(id);
 
-  const openDoctor = (id: string | null) => {
-    setOpen(id);
-    setCalc(null);
-  };
-
-  /** Cut for one order at a given usual %: a typed cut stays; otherwise per test (the doctor's own % for the test first, then the test's %). */
-  const feeAt = (o: Order, pct: number | null) => (o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(testsOf(o), testPct, pct, grossOf(o), netOf(o), ownCuts.get(o.doctor_id ?? "")));
-
-  const statementPdf = async (r: (typeof rows)[number], pct: number | null, letterhead: boolean) => {
+  const statementPdf = async (r: (typeof rows)[number], letterhead: boolean) => {
     const win = window.open("", "_blank");
     try {
+      const pct = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
       const mine = ownCuts.get(r.doctor.id);
       const own = [
         ...new Set(
@@ -220,7 +289,7 @@ export default function DoctorStatementsPage() {
       const bytes = await buildDoctorStatementPdf({
         doctor: r.doctor,
         month,
-        rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeAt(o, pct) })),
+        rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeOf(o).fee })),
         carried: r.carried,
         payments: r.payments.filter((p) => p.paid_on >= from).map((p) => ({ date: p.paid_on, mode: MODES.find((m) => m.value === p.mode)?.label ?? p.mode, reference: p.reference, amount: Number(p.amount_inr) })),
         basis,
@@ -251,17 +320,22 @@ export default function DoctorStatementsPage() {
           <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
         </div>
         <div className="flex gap-2 print:hidden">
-          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); }} className="w-44" />
-          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!rows.length}>
+          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); setPaying(null); }} className="w-44" />
+          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!live || ratesError || !rows.length}>
             CSV
           </Button>
-          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!rows.length}>
+          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!live || ratesError || !rows.length}>
             Print
           </Button>
         </div>
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {ratesError ? (
+        <Alert tone="danger" title="Doctors' test cuts didn't load">
+          Cuts on this page may be wrong, so payments, statement PDFs, CSV and Print are paused. Reload the page to try again.
+        </Alert>
+      ) : null}
       {setupNeeded ? (
         <Alert tone="warning" title="One database update needed">
           Fees below are worked out from each doctor&apos;s %, but payments can&apos;t be recorded and fees can&apos;t be changed per order until the referral-fee update is applied.
@@ -269,11 +343,16 @@ export default function DoctorStatementsPage() {
       ) : null}
       {noRate.length ? (
         <Alert tone="info">
-          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Type it in the box next to their name below, or in{" "}
-          <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
-            Referring doctors
-          </Link>
-          , or type the fee on each order below.
+          No referral % set for{" "}
+          {noRate.map((r, i) => (
+            <span key={r.doctor.id}>
+              {i ? ", " : ""}
+              <Link href={`/admin/lab/doctors/?doctor=${r.doctor.id}`} className="font-medium text-accent hover:underline">
+                {r.doctor.name}
+              </Link>
+            </span>
+          ))}
+          , so some cuts show as ₹0. Click a name to set their % in Referring doctors{canEdit ? ", or type the cut on each order below" : ""}.
         </Alert>
       ) : null}
 
@@ -282,20 +361,27 @@ export default function DoctorStatementsPage() {
           { label: `Billed for referred orders`, value: totals.billed },
           { label: `Doctors' fees for ${monthText.split(" ")[0]}`, value: totals.earned },
           { label: "Paid to doctors this month", value: totals.paid },
-          { label: "Balance due now", value: totals.due, strong: true },
+          isNow
+            ? { label: "Owed to doctors now", value: owedNow.owed, strong: true, note: owedNow.ahead ? `Not counting ${rupees(owedNow.ahead)} paid ahead` : "" }
+            : { label: `Balance due at end of ${monthText.split(" ")[0]}`, value: totals.due, strong: true, note: `${rupees(owedNow.owed)} owed to doctors now (all months)` },
         ].map((t) => (
           <Card key={t.label} className="py-4">
             <dt className="text-xs text-fg-subtle">{t.label}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular ${t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{rupees(t.value)}</dd>
+            <dd className={`mt-1 text-2xl font-semibold tabular ${"strong" in t && t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{ready ? rupees(t.value) : "…"}</dd>
+            {ready && "note" in t && t.note ? <dd className="mt-0.5 text-xs text-fg-subtle">{t.note}</dd> : null}
           </Card>
         ))}
       </dl>
 
       <Card padded={false} className="overflow-hidden">
-        {!orders ? (
-          <div className="p-6">
-            <Skeleton className="h-40 w-full" />
-          </div>
+        {!ready ? (
+          error ? (
+            <p className="px-5 py-6 text-sm text-fg-subtle">Nothing is shown until the statement loads in full. Reload the page to try again.</p>
+          ) : (
+            <div className="p-6">
+              <Skeleton className="h-40 w-full" />
+            </div>
+          )
         ) : rows.length === 0 ? (
           <EmptyState icon={<HandCoins />} title="No referred orders this month" description="When an order has a referring doctor, it appears here with the doctor's fee." />
         ) : (
@@ -319,25 +405,15 @@ export default function DoctorStatementsPage() {
                     <button type="button" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
-                    {canEdit ? (
-                      <label className="mt-1 flex items-center gap-1.5 text-xs text-fg-subtle print:hidden">
-                        Referral
-                        <input
-                          key={`${r.doctor.id}-${r.doctor.referral_pct ?? "none"}`}
-                          aria-label={`Referral % for ${r.doctor.name}`}
-                          inputMode="decimal"
-                          defaultValue={r.doctor.referral_pct != null ? String(Number(r.doctor.referral_pct)) : ""}
-                          placeholder="set"
-                          onBlur={(e) => void setDoctorPct(r.doctor, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          }}
-                          className={`h-7 w-14 rounded border px-1.5 text-right text-xs tabular outline-none focus:border-focus ${r.doctor.referral_pct == null ? "border-warning bg-warning-soft" : "border-line-input bg-surface"}`}
-                        />
-                        % <span className="text-fg-subtle">(tests with a different % use that)</span>
-                      </label>
+                    {r.doctor.referral_pct != null ? (
+                      <span className="block text-xs text-fg-subtle">{Number(r.doctor.referral_pct)}% unless a test has a different %</span>
                     ) : (
-                      <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless a test has a different %` : "Test % only"}</span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <Badge tone="warning">No usual %</Badge>
+                        <Link href={`/admin/lab/doctors/?doctor=${r.doctor.id}`} className="font-medium text-accent hover:underline print:hidden">
+                          Set it in Referring doctors
+                        </Link>
+                      </span>
                     )}
                   </TD>
                   <TD className="text-right tabular">{r.orders.length}</TD>
@@ -347,6 +423,7 @@ export default function DoctorStatementsPage() {
                   <TD className="text-right tabular">{r.paidMonth ? rupees(r.paidMonth) : "-"}</TD>
                   <TD className={`text-right tabular font-semibold ${r.due > 0 ? "text-danger" : r.due < 0 ? "text-success" : "text-fg"}`}>
                     {r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}
+                    {!isNow && r.owedNow !== r.due ? <span className="block text-xs font-normal text-fg-subtle">{r.owedNow < 0 ? `${rupees(-r.owedNow)} paid ahead now` : `${rupees(r.owedNow)} owed now`}</span> : null}
                   </TD>
                   <TD className="text-right print:hidden">
                     <div className="flex justify-end gap-2">
@@ -354,7 +431,7 @@ export default function DoctorStatementsPage() {
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
                       {canEdit ? (
-                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
+                        <Button size="sm" icon={<HandCoins />} disabled={!live || setupNeeded || ratesError} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
                           Record payment
                         </Button>
                       ) : null}
@@ -370,13 +447,8 @@ export default function DoctorStatementsPage() {
       {open
         ? (() => {
             const r = rows.find((x) => x.doctor.id === open);
-            if (!r) return null;
-            const saved = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
-            const typed = calc != null && calc.trim() !== "" ? Math.min(100, Math.max(0, Number(calc) || 0)) : null;
-            const pct = calc == null ? saved : typed;
-            const trying = canEdit && calc != null && pct !== saved;
-            const cutNow = r.orders.reduce((n, o) => n + feeAt(o, pct), 0);
-            const dueNow = r.carried + cutNow - r.paidMonth;
+            if (!r || !ready) return null;
+            const pct = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
             // What the cut is made of, without sums that could round differently from the total.
             const base = new Map<string, number>();
             let typedCount = 0;
@@ -400,93 +472,31 @@ export default function DoctorStatementsPage() {
             const parts = [...base.entries()].sort((a, b) => (a[0].startsWith(`${pct}%`) ? -1 : b[0].startsWith(`${pct}%`) ? 1 : b[1] - a[1]));
             return (
               <div className="grid gap-6">
-                {canEdit ? (
-                  <Card className="print:hidden">
-                    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <h2 className="flex items-center gap-2 font-semibold text-fg">
-                          <Calculator className="size-4 text-fg-subtle" aria-hidden="true" />
-                          Cut calculator · {r.doctor.name}
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-2 text-sm text-fg-muted">
-                            Cut
-                            <span className="relative">
-                              <input
-                                aria-label={`Cut % for ${r.doctor.name}`}
-                                inputMode="decimal"
-                                value={calc ?? (saved != null ? String(saved) : "")}
-                                placeholder="%"
-                                onChange={(e) => setCalc(e.target.value.replace(/[^\d.]/g, "").slice(0, 5))}
-                                className="h-11 w-24 rounded-md border border-line-input bg-surface pl-3 pr-7 text-right text-lg font-semibold tabular text-fg outline-none focus:border-focus focus:shadow-focus"
-                              />
-                              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
-                            </span>
-                          </label>
-                          {[10, 20, 30, 40, 50].map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              onClick={() => setCalc(String(p))}
-                              className={`h-9 rounded-md border px-3 text-sm font-medium tabular ${pct === p ? "border-accent bg-accent text-white" : "border-line-input bg-surface text-fg hover:border-fg-subtle"}`}
-                            >
-                              {p}%
-                            </button>
-                          ))}
-                        </div>
-                        <p className="text-xs text-fg-subtle">
-                          {parts.length ? parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ") : "No orders this month."}
-                          {typedCount ? ` · ${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)}) kept as is` : ""}
-                          {parts.length ? ". Amounts are after concession." : ""}
-                        </p>
-                      </div>
-                      <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-1 text-right">
-                        <dt className="text-xs text-fg-subtle">Cut for {monthText.split(" ")[0]}</dt>
-                        <dt className="text-xs text-fg-subtle">Balance due</dt>
-                        <dd className="text-2xl font-semibold tabular text-fg">{rupees(cutNow)}</dd>
-                        <dd className={`text-2xl font-semibold tabular ${dueNow > 0 ? "text-danger" : "text-fg"}`}>{dueNow < 0 ? `${rupees(-dueNow)} ahead` : rupees(dueNow)}</dd>
-                        {trying ? (
-                          <dd className="col-span-2 text-xs text-fg-subtle">
-                            Saved {saved != null ? `${saved}%` : "no %"} gives {rupees(r.earned)}
-                          </dd>
-                        ) : null}
-                      </dl>
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                      {trying ? (
-                        <>
-                          <Button size="sm" onClick={() => void setDoctorPct(r.doctor, pct != null ? String(pct) : "").then(() => setCalc(null))}>
-                            Save {pct != null ? `${pct}%` : "no %"} as {r.doctor.name}&apos;s usual cut
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setCalc(null)}>
-                            Back to {saved != null ? `${saved}%` : "saved"}
-                          </Button>
-                        </>
-                      ) : (
-                        <span className="text-xs text-fg-subtle">Type a % or tap one to see the cut. Saving it sets this doctor&apos;s usual cut for every order.</span>
-                      )}
-                      <span className="ml-auto flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, pct, true)}>
-                          Statement PDF
-                        </Button>
-                        <Button size="sm" variant="ghost" icon={<FileText />} onClick={() => void statementPdf(r, pct, false)}>
-                          Without letterhead
-                        </Button>
-                      </span>
-                    </div>
-                  </Card>
-                ) : null}
                 <Card padded={false} className="overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3">
-                    <div>
-                    <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
-                    <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
+                      <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                      {parts.length || typedCount ? (
+                        <p className="mt-1 text-xs text-fg-subtle print:hidden">
+                          Cut: {parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ")}
+                          {typedCount ? `${parts.length ? " · " : ""}${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)})` : ""}
+                          {parts.length ? ". Amounts are after concession" : ""}. The doctor&apos;s % and test cuts are set in{" "}
+                          <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
+                            Referring doctors
+                          </Link>
+                          .
+                        </p>
+                      ) : null}
                     </div>
-                    {!canEdit ? (
-                      <Button size="sm" variant="secondary" icon={<Printer />} onClick={() => void statementPdf(r, saved, true)}>
+                    <span className="flex flex-wrap gap-2 print:hidden">
+                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={!live || ratesError} onClick={() => void statementPdf(r, true)}>
                         Statement PDF
                       </Button>
-                    ) : null}
+                      <Button size="sm" variant="ghost" icon={<FileText />} disabled={!live || ratesError} onClick={() => void statementPdf(r, false)}>
+                        Without letterhead
+                      </Button>
+                    </span>
                   </div>
                   {r.orders.length ? (
                     <div className="overflow-x-auto">
@@ -506,7 +516,7 @@ export default function DoctorStatementsPage() {
                       </THead>
                       <TBody>
                         {r.orders.map((o) => {
-                          const f = { ...feeOf(o), fee: feeAt(o, pct) };
+                          const f = feeOf(o);
                           const bal = Math.max(0, netOf(o) - paidOf(o));
                           return (
                             <TR key={o.id}>
@@ -557,7 +567,7 @@ export default function DoctorStatementsPage() {
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + conOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + paidOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + Math.max(0, netOf(o) - paidOf(o)), 0))}</TD>
-                          <TD className="text-right tabular text-sm font-semibold">{rupees(cutNow)}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.earned)}</TD>
                         </TR>
                       </TBody>
                     </Table>
@@ -568,14 +578,14 @@ export default function DoctorStatementsPage() {
                 </Card>
 
                 <div className="grid items-start gap-4 md:grid-cols-2">
-                  {paying === r.doctor.id && canEdit ? (
+                  {paying === r.doctor.id && canEdit && !setupNeeded && !ratesError ? (
                     <PaymentForm
                       doctor={r.doctor}
                       due={r.due}
                       onCancel={() => setPaying(null)}
                       onSaved={async () => {
                         setPaying(null);
-                        await load();
+                        await latestLoad.current();
                       }}
                     />
                   ) : (
@@ -583,7 +593,7 @@ export default function DoctorStatementsPage() {
                       <p className="text-sm text-fg-muted">Balance due</p>
                       <p className={`text-2xl font-semibold tabular ${r.due > 0 ? "text-danger" : "text-fg"}`}>{r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}</p>
                       {canEdit ? (
-                        <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded} onClick={() => setPaying(r.doctor.id)}>
+                        <Button className="mt-3" block icon={<HandCoins />} disabled={!live || setupNeeded || ratesError} onClick={() => setPaying(r.doctor.id)}>
                           Record payment
                         </Button>
                       ) : null}
