@@ -8,9 +8,11 @@
  * the doctor, anything carried from earlier months and the balance due.
  * The cut is the amount saved on the order, or worked out per test (the
  * doctor's own % for that test, else the test's Referral %, else the
- * doctor's usual %). Those rates are set in Referring doctors, not here.
- * Staff can change the cut on a single order (when it was agreed
- * differently) and record payments; doctors can view.
+ * doctor's usual %). Those rates are set in Referring doctors, not here;
+ * this page is where all the money is: orders, cuts, payments, what's owed
+ * now (all months) and the statement PDF. Staff can change the cut on a
+ * single order (when it was agreed differently) and record payments;
+ * doctors can view.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -85,12 +87,13 @@ export default function DoctorStatementsPage() {
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
     const [d, withFee, p] = await Promise.all([
       db.from("lab_doctors").select("id, name, qualification, clinic, referral_pct, is_active").order("name"),
-      db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").lte("visit_date", to).order("visit_date").limit(5000),
-      db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").lte("paid_on", to).order("paid_on", { ascending: false }).limit(5000),
+      // Every order and payment, not just up to this month, so "owed now" covers all months.
+      db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000),
+      db.from("lab_doctor_payouts").select("id, doctor_id, amount_inr, paid_on, mode, reference, note").order("paid_on", { ascending: false }).limit(5000),
     ]);
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
     const o: { data: unknown; error: { message?: string; code?: string } | null } = withFee.error
-      ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").lte("visit_date", to).order("visit_date").limit(5000)
+      ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").order("visit_date").limit(5000)
       : withFee;
     setSetupNeeded(Boolean(withFee.error || p.error));
     if (d.error || o.error) {
@@ -99,8 +102,8 @@ export default function DoctorStatementsPage() {
       return;
     }
     const list = (o.data ?? []) as unknown as Order[];
-    // Each test's own Referral %, and what the patient has paid on each bill.
-    const invoiceIds = list.map((x) => invOf(x)?.id).filter(Boolean) as string[];
+    // Each test's own Referral %, and what the patient has paid on each bill this month.
+    const invoiceIds = list.filter((x) => x.visit_date >= `${month}-01` && x.visit_date <= to).map((x) => invOf(x)?.id).filter(Boolean) as string[];
     const [t, bal, own] = await Promise.all([
       db.from("lab_tests").select("id, name, referral_pct"),
       invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
@@ -137,35 +140,53 @@ export default function DoctorStatementsPage() {
   );
 
   const from = `${month}-01`;
+  const to = monthEnd(month);
+  // Viewing the current month: its balance due is what's owed now.
+  const isNow = month === todayIST().slice(0, 7);
   const rows = useMemo(() => {
     if (!orders) return [];
     return doctors
       .map((d) => {
-        const mine = orders.filter((o) => o.doctor_id === d.id);
+        const all = orders.filter((o) => o.doctor_id === d.id);
+        const allPaid = payouts.filter((p) => p.doctor_id === d.id);
+        // Owed now: every cut so far less every payment so far, whatever month is shown.
+        const owedNow = all.reduce((n, o) => n + feeOf(o).fee, 0) - allPaid.reduce((n, p) => n + Number(p.amount_inr), 0);
+        const mine = all.filter((o) => o.visit_date <= to);
         const inMonth = mine.filter((o) => o.visit_date >= from);
         const before = mine.filter((o) => o.visit_date < from);
-        const paidAll = payouts.filter((p) => p.doctor_id === d.id);
+        const paidAll = allPaid.filter((p) => p.paid_on <= to);
         const earned = inMonth.reduce((n, o) => n + feeOf(o).fee, 0);
         const earnedBefore = before.reduce((n, o) => n + feeOf(o).fee, 0);
         const paidMonth = paidAll.filter((p) => p.paid_on >= from).reduce((n, p) => n + Number(p.amount_inr), 0);
         const paidBefore = paidAll.filter((p) => p.paid_on < from).reduce((n, p) => n + Number(p.amount_inr), 0);
         const carried = earnedBefore - paidBefore;
         const billed = inMonth.reduce((n, o) => n + netOf(o), 0);
-        return { doctor: d, orders: inMonth, billed, earned, paidMonth, carried, due: carried + earned - paidMonth, payments: paidAll };
+        return { doctor: d, orders: inMonth, billed, earned, paidMonth, carried, due: carried + earned - paidMonth, payments: paidAll, owedNow };
       })
       .filter((r) => r.orders.length || r.carried || r.paidMonth || r.payments.some((p) => p.paid_on >= from))
       .sort((a, b) => b.due - a.due);
-  }, [orders, payouts, doctors, feeOf, from]);
+  }, [orders, payouts, doctors, feeOf, from, to]);
 
   const totals = rows.reduce((t, r) => ({ billed: t.billed + r.billed, earned: t.earned + r.earned, paid: t.paid + r.paidMonth, due: t.due + r.due }), { billed: 0, earned: 0, paid: 0, due: 0 });
+  // Owed to all doctors now (every month), counted over every doctor, not just those shown for this month.
+  const owedNow = useMemo(() => {
+    let owed = 0;
+    let ahead = 0;
+    for (const d of doctors) {
+      const n = (orders ?? []).filter((o) => o.doctor_id === d.id).reduce((sum, o) => sum + feeOf(o).fee, 0) - payouts.filter((p) => p.doctor_id === d.id).reduce((sum, p) => sum + Number(p.amount_inr), 0);
+      if (n > 0) owed += n;
+      else ahead -= n;
+    }
+    return { owed, ahead };
+  }, [doctors, orders, payouts, feeOf]);
   const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
   const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
   const download = () => {
     const lines = [
-      ["Doctor", "Orders", "Billed (INR)", "Fee (INR)", "From earlier (INR)", "Paid (INR)", "Balance due (INR)"],
-      ...rows.map((r) => [r.doctor.name, r.orders.length, r.billed, r.earned, r.carried, r.paidMonth, r.due]),
+      ["Doctor", "Orders", "Billed (INR)", "Fee (INR)", "From earlier (INR)", "Paid (INR)", "Balance due (INR)", "Owed now, all months (INR)"],
+      ...rows.map((r) => [r.doctor.name, r.orders.length, r.billed, r.earned, r.carried, r.paidMonth, r.due, r.owedNow]),
       [],
       ["Doctor", "Lab no.", "Date", "Patient", "Tests", "TC (INR)", "CON (INR)", "ADV (INR)", "BAL (INR)", "PRO (INR)"],
       ...rows.flatMap((r) => r.orders.map((o) => [r.doctor.name, o.lab_no, o.visit_date, o.patient_name, testsOf(o).map((t) => t.test_name).join("; "), grossOf(o), conOf(o), paidOf(o), Math.max(0, netOf(o) - paidOf(o)), feeOf(o).fee])),
@@ -261,11 +282,16 @@ export default function DoctorStatementsPage() {
       ) : null}
       {noRate.length ? (
         <Alert tone="info">
-          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Set it in{" "}
-          <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
-            Referring doctors
-          </Link>
-          {canEdit ? " (click the doctor), or type the cut on each order below." : "."}
+          No referral % set for{" "}
+          {noRate.map((r, i) => (
+            <span key={r.doctor.id}>
+              {i ? ", " : ""}
+              <Link href={`/admin/lab/doctors/?doctor=${r.doctor.id}`} className="font-medium text-accent hover:underline">
+                {r.doctor.name}
+              </Link>
+            </span>
+          ))}
+          , so some cuts show as ₹0. Click a name to set their % in Referring doctors{canEdit ? ", or type the cut on each order below" : ""}.
         </Alert>
       ) : null}
 
@@ -274,11 +300,14 @@ export default function DoctorStatementsPage() {
           { label: `Billed for referred orders`, value: totals.billed },
           { label: `Doctors' fees for ${monthText.split(" ")[0]}`, value: totals.earned },
           { label: "Paid to doctors this month", value: totals.paid },
-          { label: "Balance due now", value: totals.due, strong: true },
+          isNow
+            ? { label: "Owed to doctors now", value: owedNow.owed, strong: true, note: owedNow.ahead ? `Not counting ${rupees(owedNow.ahead)} paid ahead` : "" }
+            : { label: `Balance due at end of ${monthText.split(" ")[0]}`, value: totals.due, strong: true, note: `${rupees(owedNow.owed)} owed to doctors now (all months)` },
         ].map((t) => (
           <Card key={t.label} className="py-4">
             <dt className="text-xs text-fg-subtle">{t.label}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular ${t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{rupees(t.value)}</dd>
+            <dd className={`mt-1 text-2xl font-semibold tabular ${"strong" in t && t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{rupees(t.value)}</dd>
+            {"note" in t && t.note ? <dd className="mt-0.5 text-xs text-fg-subtle">{t.note}</dd> : null}
           </Card>
         ))}
       </dl>
@@ -311,7 +340,16 @@ export default function DoctorStatementsPage() {
                     <button type="button" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
-                    <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless a test has a different %` : "Test % only"}</span>
+                    {r.doctor.referral_pct != null ? (
+                      <span className="block text-xs text-fg-subtle">{Number(r.doctor.referral_pct)}% unless a test has a different %</span>
+                    ) : (
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <Badge tone="warning">No usual %</Badge>
+                        <Link href={`/admin/lab/doctors/?doctor=${r.doctor.id}`} className="font-medium text-accent hover:underline print:hidden">
+                          Set it in Referring doctors
+                        </Link>
+                      </span>
+                    )}
                   </TD>
                   <TD className="text-right tabular">{r.orders.length}</TD>
                   <TD className="text-right tabular">{rupees(r.billed)}</TD>
@@ -320,6 +358,7 @@ export default function DoctorStatementsPage() {
                   <TD className="text-right tabular">{r.paidMonth ? rupees(r.paidMonth) : "-"}</TD>
                   <TD className={`text-right tabular font-semibold ${r.due > 0 ? "text-danger" : r.due < 0 ? "text-success" : "text-fg"}`}>
                     {r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}
+                    {!isNow && r.owedNow !== r.due ? <span className="block text-xs font-normal text-fg-subtle">{r.owedNow < 0 ? `${rupees(-r.owedNow)} paid ahead now` : `${rupees(r.owedNow)} owed now`}</span> : null}
                   </TD>
                   <TD className="text-right print:hidden">
                     <div className="flex justify-end gap-2">
