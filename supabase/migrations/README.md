@@ -263,3 +263,15 @@ from the private `reports` bucket. Replaces `require_admin_to_delete()` and
 `lab_delete_visit()` with the same behaviour apart from the role check, and
 adds one storage delete policy. Verified results and payments still can't be
 deleted on their own. Managing staff users stays admin-only. No data changes.
+
+## 20261204140000_lab_parameter_suggestions.sql (smear suggestions)
+
+Adds `lab_parameter_suggestions`: values the results screen suggests as staff
+type the CBC smear rows (Abnormalities of leucocytes / erythrocytes,
+Platelets on smear), one list per parameter, unique ignoring case, ranked by
+`use_count`. Saving a result learns its value through
+`lab_learn_suggestions(jsonb)` (staff check inside). Staff can read and add;
+patients and visitors can't see or change anything; nobody can edit or delete
+through the API. Seeds "Normal" for the three smear parameters. Additive, safe
+to run twice. Until it's applied, the screen still offers "Normal" and saves
+results as before.

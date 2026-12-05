@@ -3,7 +3,7 @@
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
-import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
+import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, SuggestInput, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
   bigChange,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/lab/api";
 import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
+import { hasSuggestions, learnSuggestions, loadSuggestions } from "@/lib/lab/suggestions";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { titleYears, withTitle } from "@/lib/lab/titles";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
@@ -123,6 +124,8 @@ function VisitInner() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previous, setPrevious] = useState<Record<string, PreviousResult>>({});
   const [calls, setCalls] = useState<CriticalCall[]>([]);
+  // Typed-in suggestions for free-text rows such as the smear findings, by parameter id.
+  const [suggestions, setSuggestions] = useState<Record<string, string[]>>({});
   // Spec rule 3: show the saved state on screen.
   const [saveState, setSaveState] = useState<{ kind: "idle" | "saving" | "saved" | "failed"; at?: string; msg?: string }>({ kind: "idle" });
   const [callFor, setCallFor] = useState<Row | null>(null);
@@ -142,6 +145,7 @@ function VisitInner() {
       setError("");
       void loadPrevious(b.visit, [...new Set(b.results.map((r) => r.parameter_id))]).then(setPrevious);
       void loadCriticalCalls(b.visit.id).then(setCalls);
+      void loadSuggestions(Object.values(b.parameters).filter(hasSuggestions).map((p) => p.id)).then(setSuggestions);
       if (b.visit.centre_id) {
         const { data } = await staffSupabase.from("lab_centres").select("name").eq("id", b.visit.centre_id).maybeSingle();
         setCentreName((data as { name: string } | null)?.name ?? null);
@@ -256,6 +260,8 @@ function VisitInner() {
         };
       }),
     );
+    // Saved smear findings become suggestions for everyone (never blocks the save).
+    await learnSuggestions(changed.filter((x) => hasSuggestions(x.p) && x.raw.trim()).map((x) => ({ parameter_id: x.p.id, value: x.raw })));
     if (v && v.status !== "published" && v.status !== "cancelled") await updateVisit(v.id, { status: "in_progress" });
     return changed.length;
   };
@@ -598,6 +604,7 @@ function VisitInner() {
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
                       raw={raw}
+                      suggestions={suggestions}
                       setRaw={(rid, val) => {
                         setRaw((m) => ({ ...m, [rid]: val }));
                         if (bundle.parameters[bundle.results.find((r) => r.id === rid)?.parameter_id ?? ""]?.formula) setManual((m) => new Set(m).add(rid));
@@ -673,6 +680,7 @@ function SectionRows({
   title,
   rows,
   raw,
+  suggestions,
   setRaw,
   resetToFormula,
   differential,
@@ -683,6 +691,7 @@ function SectionRows({
   title: string;
   rows: Row[];
   raw: Record<string, string>;
+  suggestions: Record<string, string[]>;
   setRaw: (id: string, v: string) => void;
   resetToFormula: (id: string) => void;
   differential: { total: number; complete: boolean; ok: boolean; missing: number } | null;
@@ -735,6 +744,16 @@ function SectionRows({
                   ))}
                   {raw[x.r.id] && !p.options.includes(raw[x.r.id]) ? <option>{raw[x.r.id]}</option> : null}
                 </Select>
+              ) : hasSuggestions(p) ? (
+                <SuggestInput
+                  {...common}
+                  ref={(el: HTMLInputElement | null) => register(x.r.id, el)}
+                  value={raw[x.r.id] ?? ""}
+                  placeholder={p.default_value ?? ""}
+                  suggestions={suggestions[p.id] ?? []}
+                  onValueChange={(val) => setRaw(x.r.id, val)}
+                  className="h-9"
+                />
               ) : p.result_type === "memo" ? (
                 <Textarea {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} rows={3} value={raw[x.r.id] ?? ""} onChange={(e) => setRaw(x.r.id, e.target.value)} />
               ) : (
