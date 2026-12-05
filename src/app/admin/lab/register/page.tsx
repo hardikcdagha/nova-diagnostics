@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
-import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
+import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type DoctorTestRates, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import { rupees } from "@/lib/lab/logic";
@@ -102,7 +102,8 @@ export default function LabRegisterPage() {
   // Doctor's referral fee: worked out from their rate unless an admin types an amount.
   const [feeTyped, setFeeTyped] = useState<string | null>(null);
   // Each doctor's own cut on particular tests (Referring doctors), fetched again when the doctor is picked.
-  const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
+  // No entry yet = still loading; status "error" = couldn't load, so no fee is worked out from a guess.
+  const [ownCuts, setOwnCuts] = useState<Map<string, { cuts: DoctorTestPct; status: DoctorTestRates["status"] }>>(new Map());
   const router = useRouter();
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -414,20 +415,26 @@ export default function LabRegisterPage() {
   useEffect(() => {
     if (!doctorId) return;
     let live = true;
-    void loadDoctorTestRates(doctorId).then(({ rates, ready }) => {
-      if (live && ready) setOwnCuts((m) => new Map(m).set(doctorId, rates.get(doctorId) ?? new Map()));
+    void loadDoctorTestRates(doctorId).then(({ rates, status }) => {
+      if (live) setOwnCuts((m) => new Map(m).set(doctorId, { cuts: rates.get(doctorId) ?? new Map(), status }));
     });
     return () => {
       live = false;
     };
   }, [doctorId]);
   const feeRate = doctorMatch?.referral_pct != null ? Number(doctorMatch.referral_pct) : null;
-  const own = doctorId ? ownCuts.get(doctorId) : undefined;
+  const ownState = doctorId ? ownCuts.get(doctorId) : undefined;
+  // "loading" until this doctor's own cuts are known; "error" when they couldn't be loaded.
+  const cutsState = !doctorId ? "ok" : !ownState ? "loading" : ownState.status === "error" ? "error" : "ok";
+  const own = ownState?.cuts;
   // Per test: the doctor's own % for it, else the test's own Referral %, else the doctor's usual %, reduced in proportion to any discount.
   const testPct = new Map((master?.tests ?? []).map((t) => [t.id, t.referral_pct != null ? Number(t.referral_pct) : null]));
   const feeLines = picked.map((x) => ({ test_id: x.test.id, price_inr: x.price }));
-  const feeMissing = missingRate(feeLines, testPct, feeRate, own);
-  const feeAuto = doctorMatch && picked.length && !(feeMissing && feeLines.every((l) => cutPctFor(l.test_id, testPct, null, own) == null)) ? referralFee(feeLines, testPct, feeRate, subtotal, total, own) : null;
+  const autoFeeWith = (cuts: DoctorTestPct | undefined) =>
+    doctorMatch && picked.length && !(missingRate(feeLines, testPct, feeRate, cuts) && feeLines.every((l) => cutPctFor(l.test_id, testPct, null, cuts) == null))
+      ? referralFee(feeLines, testPct, feeRate, subtotal, total, cuts)
+      : null;
+  const feeAuto = cutsState === "ok" ? autoFeeWith(own) : null;
   const ownUsed = picked.some((x) => own?.has(x.test.id));
   const feeBasis = picked.map((x) => `${x.test.code} ${cutPctFor(x.test.id, testPct, feeRate, own) ?? 0}%`).join(", ");
   const fee = !doctorMatch ? null : feeTyped !== null ? (feeTyped.trim() === "" ? null : Math.max(0, Number(feeTyped) || 0)) : feeAuto;
@@ -501,9 +508,17 @@ export default function LabRegisterPage() {
       payment: paying > 0 ? { amount_inr: paying, mode, reference: reference.trim() || null } : null,
     };
     try {
+      // A worked-out fee is saved only from this doctor's cuts as they are now (read again here, so a
+      // slow load or a rate changed a moment ago can't save a wrong fee). If they can't be read, no fee
+      // is saved and Doctor statements works it out from the rates later.
+      let feeToSave = fee;
+      if (doctorMatch && feeTyped === null) {
+        const fresh = await loadDoctorTestRates(doctorMatch.id);
+        feeToSave = fresh.status === "error" ? null : autoFeeWith(fresh.rates.get(doctorMatch.id));
+      }
       const res = await registerVisit(input);
       // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
-      if (fee != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: fee }).eq("id", res.visit_id);
+      if (feeToSave != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: feeToSave }).eq("id", res.visit_id);
       if (enterResults) {
         toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
         router.push(`/admin/lab/visit/?id=${res.visit_id}`);
@@ -1186,6 +1201,10 @@ export default function LabRegisterPage() {
                     ) : (
                       `Worked out per test (each test's % or ${feeRate != null ? `${feeRate}%` : "the doctor's %"}). Not on the patient's bill.`
                     )
+                  ) : cutsState === "loading" ? (
+                    <>Checking {doctorMatch.name}&apos;s rates…</>
+                  ) : cutsState === "error" ? (
+                    <>Couldn&apos;t load {doctorMatch.name}&apos;s test cuts. Type the fee, or leave it blank and Doctor statements works it out later.</>
                   ) : (
                     <>No rate set for {doctorMatch.name}. Type an amount, or set their % in Referring doctors.</>
                   )}
