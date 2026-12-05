@@ -59,7 +59,8 @@ export function displayValue(r: PatientResult) {
   if (isNumeric(r)) {
     return Number(r.value_num).toLocaleString("en-IN", { minimumFractionDigits: r.decimals, maximumFractionDigits: r.decimals });
   }
-  return r.value_text ?? "";
+  // A number saved before a parameter became a picklist (urine pH) still shows.
+  return r.value_text ?? (r.value_num != null ? String(Number(r.value_num)) : "");
 }
 
 /** Same person, same parameter, oldest first. People are told apart by name on the visit. */

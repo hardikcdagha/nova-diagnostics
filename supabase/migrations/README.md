@@ -263,3 +263,14 @@ from the private `reports` bucket. Replaces `require_admin_to_delete()` and
 `lab_delete_visit()` with the same behaviour apart from the role check, and
 adds one storage delete policy. Verified results and payments still can't be
 deleted on their own. Managing staff users stays admin-only. No data changes.
+
+## 20261204120000_urine_ph_options.sql (urine pH as Acidic / Alkaline)
+
+Urine routine's Reaction (pH) (`U_PH`) becomes a picklist with two options,
+Acidic and Alkaline, like Colour, Appearance and Protein, and its reference
+range is blanked: the range row stays but has no low, high, critical limits,
+display text or normal values, so the Reference column is empty and neither
+option is flagged. Updates only, keyed on `code = 'U_PH'`; nothing is deleted
+and no result is changed. Results already saved as "Acidic" keep showing;
+results saved before this keep the reference text they were saved with. Safe
+to run more than once.
