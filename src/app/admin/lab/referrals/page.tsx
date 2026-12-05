@@ -126,30 +126,38 @@ export default function DoctorStatementsPage() {
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
     const o = withFee.error && notApplied(withFee.error) ? await visits(cols) : withFee;
     if (stale()) return;
-    setSetupNeeded(Boolean(withFee.error || p.error));
-    // Any other failure (orders or payments) would show wrong balances, so nothing is shown or exported.
-    const failed = d.error ?? o.error ?? (p.error && !notApplied(p.error) ? p.error : null);
-    if (failed) {
-      setError(explain(failed, "Couldn't load doctor payouts."));
+    setSetupNeeded(notApplied(withFee.error) || notApplied(p.error));
+    // Any other failure would show wrong balances, so nothing is shown or exported: the month never becomes ready.
+    const fail = (e: Res["error"]) => {
+      setError(explain(e, "Couldn't load doctor payouts."));
       setOrders([]);
-      setPaidByInvoice({ month, paid: {} });
-      return;
-    }
+      setPayouts([]);
+      setPaidByInvoice(null);
+    };
+    const failed = d.error ?? o.error ?? (p.error && !notApplied(p.error) ? p.error : null);
+    if (failed) return fail(failed);
     const list = [...(o.data ?? [])].sort((a, b) => a.visit_date.localeCompare(b.visit_date) || a.lab_no.localeCompare(b.lab_no));
     // Each test's own Referral %, and what the patient has paid on each bill this month.
     const invoiceIds = list.filter((x) => x.visit_date >= `${month}-01` && x.visit_date <= to).map((x) => invOf(x)?.id).filter(Boolean) as string[];
-    const [t, bal, own] = await Promise.all([
-      db.from("lab_tests").select("id, name, referral_pct"),
-      invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
-      loadDoctorTestRates(),
-    ]);
+    // Bill balances for every order this month, 200 bills a request (keeps each request's address short).
+    const balances = async () => {
+      const rows: Array<{ invoice_id: string; paid_inr: number }> = [];
+      for (let i = 0; i < invoiceIds.length; i += 200) {
+        const r = await db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(i, i + 200));
+        if (r.error) return { data: null, error: r.error };
+        rows.push(...((r.data ?? []) as typeof rows));
+      }
+      return { data: rows, error: null };
+    };
+    const [t, bal, own] = await Promise.all([db.from("lab_tests").select("id, name, referral_pct"), balances(), loadDoctorTestRates()]);
     if (stale()) return;
+    if (t.error || bal.error) return fail(t.error ?? bal.error);
     setOwnCuts(own.rates);
     setRatesError(own.status === "error");
     const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
-    setPaidByInvoice({ month, paid: Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
+    setPaidByInvoice({ month, paid: Object.fromEntries((bal.data ?? []).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
     setPayouts(p.error ? [] : [...(p.data ?? [])].sort((a, b) => b.paid_on.localeCompare(a.paid_on)));
@@ -349,17 +357,21 @@ export default function DoctorStatementsPage() {
         ].map((t) => (
           <Card key={t.label} className="py-4">
             <dt className="text-xs text-fg-subtle">{t.label}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular ${"strong" in t && t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{rupees(t.value)}</dd>
-            {"note" in t && t.note ? <dd className="mt-0.5 text-xs text-fg-subtle">{t.note}</dd> : null}
+            <dd className={`mt-1 text-2xl font-semibold tabular ${"strong" in t && t.strong && t.value > 0 ? "text-danger" : "text-fg"}`}>{ready ? rupees(t.value) : "…"}</dd>
+            {ready && "note" in t && t.note ? <dd className="mt-0.5 text-xs text-fg-subtle">{t.note}</dd> : null}
           </Card>
         ))}
       </dl>
 
       <Card padded={false} className="overflow-hidden">
         {!ready ? (
-          <div className="p-6">
-            <Skeleton className="h-40 w-full" />
-          </div>
+          error ? (
+            <p className="px-5 py-6 text-sm text-fg-subtle">Nothing is shown until the statement loads in full. Reload the page to try again.</p>
+          ) : (
+            <div className="p-6">
+              <Skeleton className="h-40 w-full" />
+            </div>
+          )
         ) : rows.length === 0 ? (
           <EmptyState icon={<HandCoins />} title="No referred orders this month" description="When an order has a referring doctor, it appears here with the doctor's fee." />
         ) : (
