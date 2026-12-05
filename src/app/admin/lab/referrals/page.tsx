@@ -62,8 +62,9 @@ const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 type Res = { data: unknown; error: { message?: string; code?: string } | null };
-/** The referral-fee update isn't applied: the fee column or the payouts table doesn't exist yet. Any other error is a failed load. */
-const notApplied = (e: Res["error"]) => Boolean(e && (["42703", "42P01", "PGRST204", "PGRST205"].includes(e.code ?? "") || /does not exist|Could not find the (table|column)/i.test(e.message ?? "")));
+/** The referral-fee update isn't applied: lab_visits.referral_fee_inr or lab_doctor_payouts doesn't exist yet. Any other error is a failed load. */
+const missingFeeColumn = (e: Res["error"]) => Boolean(e && /referral_fee_inr/.test(e.message ?? "") && (["42703", "PGRST204"].includes(e.code ?? "") || /does not exist|Could not find the/i.test(e.message ?? "")));
+const missingPayoutsTable = (e: Res["error"]) => Boolean(e && /lab_doctor_payouts/.test(e.message ?? "") && (["42P01", "PGRST205"].includes(e.code ?? "") || /does not exist|Could not find the table/i.test(e.message ?? "")));
 /** Every row, not just the first 1,000 (the API's cap per request): each page starts after the last id read. */
 async function allPages<T extends { id: string }>(page: (after: string | null) => PromiseLike<Res>): Promise<{ data: T[] | null; error: Res["error"] }> {
   const out: T[] = [];
@@ -98,11 +99,14 @@ export default function DoctorStatementsPage() {
   const [paidByInvoice, setPaidByInvoice] = useState<{ month: string; paid: Record<string, number> } | null>(null);
   // Only the latest load may set state: switching months quickly can't leave an earlier month's answer on screen.
   const loadSeq = useRef(0);
+  // A load is running (also a reload of the same month): CSV, Print, PDFs and payments wait for it.
+  const [loading, setLoading] = useState(true);
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     const stale = () => seq !== loadSeq.current;
+    setLoading(true);
     setError("");
     const to = monthEnd(month);
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
@@ -124,17 +128,18 @@ export default function DoctorStatementsPage() {
     ]);
     if (stale()) return;
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
-    const o = withFee.error && notApplied(withFee.error) ? await visits(cols) : withFee;
+    const o = missingFeeColumn(withFee.error) ? await visits(cols) : withFee;
     if (stale()) return;
-    setSetupNeeded(notApplied(withFee.error) || notApplied(p.error));
+    setSetupNeeded(missingFeeColumn(withFee.error) || missingPayoutsTable(p.error));
     // Any other failure would show wrong balances, so nothing is shown or exported: the month never becomes ready.
     const fail = (e: Res["error"]) => {
       setError(explain(e, "Couldn't load doctor payouts."));
       setOrders([]);
       setPayouts([]);
       setPaidByInvoice(null);
+      setLoading(false);
     };
-    const failed = d.error ?? o.error ?? (p.error && !notApplied(p.error) ? p.error : null);
+    const failed = d.error ?? o.error ?? (p.error && !missingPayoutsTable(p.error) ? p.error : null);
     if (failed) return fail(failed);
     const list = [...(o.data ?? [])].sort((a, b) => a.visit_date.localeCompare(b.visit_date) || a.lab_no.localeCompare(b.lab_no));
     // Each test's own Referral %, and what the patient has paid on each bill this month.
@@ -158,6 +163,7 @@ export default function DoctorStatementsPage() {
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
     setPaidByInvoice({ month, paid: Object.fromEntries((bal.data ?? []).map((x) => [x.invoice_id, Number(x.paid_inr)])) });
+    setLoading(false);
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
     setPayouts(p.error ? [] : [...(p.data ?? [])].sort((a, b) => b.paid_on.localeCompare(a.paid_on)));
@@ -231,6 +237,8 @@ export default function DoctorStatementsPage() {
   const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
   // The month on screen has finished loading, bill balances included.
   const ready = orders != null && paidByInvoice?.month === month;
+  // Figures can be exported or acted on: loaded in full and not being reloaded.
+  const live = ready && !loading;
   const paidOf = (o: Order) => (paidByInvoice?.month === month ? paidByInvoice.paid[invOf(o)?.id ?? ""] : undefined) ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -311,10 +319,10 @@ export default function DoctorStatementsPage() {
         </div>
         <div className="flex gap-2 print:hidden">
           <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); setPaying(null); }} className="w-44" />
-          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!ready || ratesError || !rows.length}>
+          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!live || ratesError || !rows.length}>
             CSV
           </Button>
-          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!ready || ratesError || !rows.length}>
+          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!live || ratesError || !rows.length}>
             Print
           </Button>
         </div>
@@ -421,7 +429,7 @@ export default function DoctorStatementsPage() {
                         {open === r.doctor.id ? "Hide" : "Details"}
                       </Button>
                       {canEdit ? (
-                        <Button size="sm" icon={<HandCoins />} disabled={setupNeeded || ratesError} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
+                        <Button size="sm" icon={<HandCoins />} disabled={!live || setupNeeded || ratesError} onClick={() => { openDoctor(r.doctor.id); setPaying(r.doctor.id); }}>
                           Record payment
                         </Button>
                       ) : null}
@@ -480,10 +488,10 @@ export default function DoctorStatementsPage() {
                       ) : null}
                     </div>
                     <span className="flex flex-wrap gap-2 print:hidden">
-                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, true)}>
+                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={!live || ratesError} onClick={() => void statementPdf(r, true)}>
                         Statement PDF
                       </Button>
-                      <Button size="sm" variant="ghost" icon={<FileText />} disabled={ratesError} onClick={() => void statementPdf(r, false)}>
+                      <Button size="sm" variant="ghost" icon={<FileText />} disabled={!live || ratesError} onClick={() => void statementPdf(r, false)}>
                         Without letterhead
                       </Button>
                     </span>
@@ -583,7 +591,7 @@ export default function DoctorStatementsPage() {
                       <p className="text-sm text-fg-muted">Balance due</p>
                       <p className={`text-2xl font-semibold tabular ${r.due > 0 ? "text-danger" : "text-fg"}`}>{r.due < 0 ? `${rupees(-r.due)} paid ahead` : rupees(r.due)}</p>
                       {canEdit ? (
-                        <Button className="mt-3" block icon={<HandCoins />} disabled={setupNeeded || ratesError} onClick={() => setPaying(r.doctor.id)}>
+                        <Button className="mt-3" block icon={<HandCoins />} disabled={!live || setupNeeded || ratesError} onClick={() => setPaying(r.doctor.id)}>
                           Record payment
                         </Button>
                       ) : null}
