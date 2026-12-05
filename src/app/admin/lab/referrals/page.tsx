@@ -8,13 +8,14 @@
  * the doctor, anything carried from earlier months and the balance due.
  * The cut is the amount saved on the order, or worked out per test (the
  * doctor's own % for that test, else the test's Referral %, else the
- * doctor's usual %). Admins change cuts and record
- * payments; doctors can view.
+ * doctor's usual %). Those rates are set in Referring doctors, not here.
+ * Staff can change the cut on a single order (when it was agreed
+ * differently) and record payments; doctors can view.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Calculator, Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
+import { Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { explain, loadDoctorTestRates } from "@/lib/lab/api";
@@ -59,7 +60,7 @@ const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 export default function DoctorStatementsPage() {
-  // Every role sets cuts and records payments to doctors.
+  // Every role changes per-order cuts and records payments to doctors.
   const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [month, setMonth] = useState(todayIST().slice(0, 7));
@@ -77,8 +78,6 @@ export default function DoctorStatementsPage() {
   const [ratesError, setRatesError] = useState(false);
   const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
-  // Cut calculator: the % typed for the doctor whose details are open (null = their usual %).
-  const [calc, setCalc] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -187,27 +186,12 @@ export default function DoctorStatementsPage() {
     setOrders((list) => (list ?? []).map((x) => (x.id === o.id ? { ...x, referral_fee_inr: v } : x)));
   };
 
-  /** The doctor's usual Referral %, set right here so cuts work out without any sums. */
-  const setDoctorPct = async (d: Doctor, value: string) => {
-    const v = value.trim() === "" ? null : Math.min(100, Math.max(0, Number(value) || 0));
-    if (v === (d.referral_pct != null ? Number(d.referral_pct) : null)) return;
-    const res = await db.from("lab_doctors").update({ referral_pct: v }).eq("id", d.id);
-    if (res.error) return toast({ tone: "danger", title: "Couldn't save the %", description: explain(res.error, "Please try again.") });
-    setDoctors((list) => list.map((x) => (x.id === d.id ? { ...x, referral_pct: v } : x)));
-    toast({ tone: "success", title: `${d.name}: ${v ?? "no"}% saved`, description: "Cuts on this page are worked out again." });
-  };
+  const openDoctor = (id: string | null) => setOpen(id);
 
-  const openDoctor = (id: string | null) => {
-    setOpen(id);
-    setCalc(null);
-  };
-
-  /** Cut for one order at a given usual %: a typed cut stays; otherwise per test (the doctor's own % for the test first, then the test's %). */
-  const feeAt = (o: Order, pct: number | null) => (o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(testsOf(o), testPct, pct, grossOf(o), netOf(o), ownCuts.get(o.doctor_id ?? "")));
-
-  const statementPdf = async (r: (typeof rows)[number], pct: number | null, letterhead: boolean) => {
+  const statementPdf = async (r: (typeof rows)[number], letterhead: boolean) => {
     const win = window.open("", "_blank");
     try {
+      const pct = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
       const mine = ownCuts.get(r.doctor.id);
       const own = [
         ...new Set(
@@ -223,7 +207,7 @@ export default function DoctorStatementsPage() {
       const bytes = await buildDoctorStatementPdf({
         doctor: r.doctor,
         month,
-        rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeAt(o, pct) })),
+        rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeOf(o).fee })),
         carried: r.carried,
         payments: r.payments.filter((p) => p.paid_on >= from).map((p) => ({ date: p.paid_on, mode: MODES.find((m) => m.value === p.mode)?.label ?? p.mode, reference: p.reference, amount: Number(p.amount_inr) })),
         basis,
@@ -277,11 +261,11 @@ export default function DoctorStatementsPage() {
       ) : null}
       {noRate.length ? (
         <Alert tone="info">
-          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Type it in the box next to their name below, or in{" "}
+          No referral % set for {noRate.map((r) => r.doctor.name).join(", ")}, so some cuts show as ₹0. Set it in{" "}
           <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
             Referring doctors
           </Link>
-          , or type the fee on each order below.
+          {canEdit ? " (click the doctor), or type the cut on each order below." : "."}
         </Alert>
       ) : null}
 
@@ -327,26 +311,7 @@ export default function DoctorStatementsPage() {
                     <button type="button" onClick={() => openDoctor(open === r.doctor.id ? null : r.doctor.id)} className="text-left font-medium text-fg hover:text-accent">
                       {r.doctor.name}
                     </button>
-                    {canEdit ? (
-                      <label className="mt-1 flex items-center gap-1.5 text-xs text-fg-subtle print:hidden">
-                        Referral
-                        <input
-                          key={`${r.doctor.id}-${r.doctor.referral_pct ?? "none"}`}
-                          aria-label={`Referral % for ${r.doctor.name}`}
-                          inputMode="decimal"
-                          defaultValue={r.doctor.referral_pct != null ? String(Number(r.doctor.referral_pct)) : ""}
-                          placeholder="set"
-                          onBlur={(e) => void setDoctorPct(r.doctor, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          }}
-                          className={`h-7 w-14 rounded border px-1.5 text-right text-xs tabular outline-none focus:border-focus ${r.doctor.referral_pct == null ? "border-warning bg-warning-soft" : "border-line-input bg-surface"}`}
-                        />
-                        % <span className="text-fg-subtle">(tests with a different % use that)</span>
-                      </label>
-                    ) : (
-                      <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless a test has a different %` : "Test % only"}</span>
-                    )}
+                    <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless a test has a different %` : "Test % only"}</span>
                   </TD>
                   <TD className="text-right tabular">{r.orders.length}</TD>
                   <TD className="text-right tabular">{rupees(r.billed)}</TD>
@@ -379,12 +344,7 @@ export default function DoctorStatementsPage() {
         ? (() => {
             const r = rows.find((x) => x.doctor.id === open);
             if (!r) return null;
-            const saved = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
-            const typed = calc != null && calc.trim() !== "" ? Math.min(100, Math.max(0, Number(calc) || 0)) : null;
-            const pct = calc == null ? saved : typed;
-            const trying = canEdit && calc != null && pct !== saved;
-            const cutNow = r.orders.reduce((n, o) => n + feeAt(o, pct), 0);
-            const dueNow = r.carried + cutNow - r.paidMonth;
+            const pct = r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null;
             // What the cut is made of, without sums that could round differently from the total.
             const base = new Map<string, number>();
             let typedCount = 0;
@@ -408,93 +368,31 @@ export default function DoctorStatementsPage() {
             const parts = [...base.entries()].sort((a, b) => (a[0].startsWith(`${pct}%`) ? -1 : b[0].startsWith(`${pct}%`) ? 1 : b[1] - a[1]));
             return (
               <div className="grid gap-6">
-                {canEdit ? (
-                  <Card className="print:hidden">
-                    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <h2 className="flex items-center gap-2 font-semibold text-fg">
-                          <Calculator className="size-4 text-fg-subtle" aria-hidden="true" />
-                          Cut calculator · {r.doctor.name}
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-2 text-sm text-fg-muted">
-                            Cut
-                            <span className="relative">
-                              <input
-                                aria-label={`Cut % for ${r.doctor.name}`}
-                                inputMode="decimal"
-                                value={calc ?? (saved != null ? String(saved) : "")}
-                                placeholder="%"
-                                onChange={(e) => setCalc(e.target.value.replace(/[^\d.]/g, "").slice(0, 5))}
-                                className="h-11 w-24 rounded-md border border-line-input bg-surface pl-3 pr-7 text-right text-lg font-semibold tabular text-fg outline-none focus:border-focus focus:shadow-focus"
-                              />
-                              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
-                            </span>
-                          </label>
-                          {[10, 20, 30, 40, 50].map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              onClick={() => setCalc(String(p))}
-                              className={`h-9 rounded-md border px-3 text-sm font-medium tabular ${pct === p ? "border-accent bg-accent text-white" : "border-line-input bg-surface text-fg hover:border-fg-subtle"}`}
-                            >
-                              {p}%
-                            </button>
-                          ))}
-                        </div>
-                        <p className="text-xs text-fg-subtle">
-                          {parts.length ? parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ") : "No orders this month."}
-                          {typedCount ? ` · ${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)}) kept as is` : ""}
-                          {parts.length ? ". Amounts are after concession." : ""}
-                        </p>
-                      </div>
-                      <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-1 text-right">
-                        <dt className="text-xs text-fg-subtle">Cut for {monthText.split(" ")[0]}</dt>
-                        <dt className="text-xs text-fg-subtle">Balance due</dt>
-                        <dd className="text-2xl font-semibold tabular text-fg">{rupees(cutNow)}</dd>
-                        <dd className={`text-2xl font-semibold tabular ${dueNow > 0 ? "text-danger" : "text-fg"}`}>{dueNow < 0 ? `${rupees(-dueNow)} ahead` : rupees(dueNow)}</dd>
-                        {trying ? (
-                          <dd className="col-span-2 text-xs text-fg-subtle">
-                            Saved {saved != null ? `${saved}%` : "no %"} gives {rupees(r.earned)}
-                          </dd>
-                        ) : null}
-                      </dl>
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                      {trying ? (
-                        <>
-                          <Button size="sm" onClick={() => void setDoctorPct(r.doctor, pct != null ? String(pct) : "").then(() => setCalc(null))}>
-                            Save {pct != null ? `${pct}%` : "no %"} as {r.doctor.name}&apos;s usual cut
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setCalc(null)}>
-                            Back to {saved != null ? `${saved}%` : "saved"}
-                          </Button>
-                        </>
-                      ) : (
-                        <span className="text-xs text-fg-subtle">Type a % or tap one to see the cut. Saving it sets this doctor&apos;s usual cut for every order.</span>
-                      )}
-                      <span className="ml-auto flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, pct, true)}>
-                          Statement PDF
-                        </Button>
-                        <Button size="sm" variant="ghost" icon={<FileText />} disabled={ratesError} onClick={() => void statementPdf(r, pct, false)}>
-                          Without letterhead
-                        </Button>
-                      </span>
-                    </div>
-                  </Card>
-                ) : null}
                 <Card padded={false} className="overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3">
-                    <div>
-                    <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
-                    <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
+                      <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
+                      {parts.length || typedCount ? (
+                        <p className="mt-1 text-xs text-fg-subtle print:hidden">
+                          Cut: {parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ")}
+                          {typedCount ? `${parts.length ? " · " : ""}${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)})` : ""}
+                          {parts.length ? ". Amounts are after concession" : ""}. The doctor&apos;s % and test cuts are set in{" "}
+                          <Link href="/admin/lab/doctors" className="font-medium text-accent hover:underline">
+                            Referring doctors
+                          </Link>
+                          .
+                        </p>
+                      ) : null}
                     </div>
-                    {!canEdit ? (
-                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, saved, true)}>
+                    <span className="flex flex-wrap gap-2 print:hidden">
+                      <Button size="sm" variant="secondary" icon={<Printer />} disabled={ratesError} onClick={() => void statementPdf(r, true)}>
                         Statement PDF
                       </Button>
-                    ) : null}
+                      <Button size="sm" variant="ghost" icon={<FileText />} disabled={ratesError} onClick={() => void statementPdf(r, false)}>
+                        Without letterhead
+                      </Button>
+                    </span>
                   </div>
                   {r.orders.length ? (
                     <div className="overflow-x-auto">
@@ -514,7 +412,7 @@ export default function DoctorStatementsPage() {
                       </THead>
                       <TBody>
                         {r.orders.map((o) => {
-                          const f = { ...feeOf(o), fee: feeAt(o, pct) };
+                          const f = feeOf(o);
                           const bal = Math.max(0, netOf(o) - paidOf(o));
                           return (
                             <TR key={o.id}>
@@ -565,7 +463,7 @@ export default function DoctorStatementsPage() {
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + conOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + paidOf(o), 0))}</TD>
                           <TD className="text-right tabular text-sm font-semibold">{rupees(r.orders.reduce((n, o) => n + Math.max(0, netOf(o) - paidOf(o)), 0))}</TD>
-                          <TD className="text-right tabular text-sm font-semibold">{rupees(cutNow)}</TD>
+                          <TD className="text-right tabular text-sm font-semibold">{rupees(r.earned)}</TD>
                         </TR>
                       </TBody>
                     </Table>
