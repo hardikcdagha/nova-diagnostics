@@ -263,3 +263,14 @@ from the private `reports` bucket. Replaces `require_admin_to_delete()` and
 `lab_delete_visit()` with the same behaviour apart from the role check, and
 adds one storage delete policy. Verified results and payments still can't be
 deleted on their own. Managing staff users stays admin-only. No data changes.
+
+## 20261205120000_doctor_test_rates.sql (a doctor's own cut on particular tests)
+
+Adds `lab_doctor_test_rates`: one row per doctor and test with that doctor's
+cut % (unique per doctor and test). Set in Referring doctors (click a doctor,
+"Different cut for these tests"). The cut on a test is the doctor's % for
+that test, else the test's own Referral %, else the doctor's usual %. The
+patient's price is unchanged. Same access as `lab_doctors`: every active
+staff member reads and edits; public and patients can't. Additive, no data
+changes. Until it is applied, the app works exactly as before and the new
+list in the doctor drawer says it needs this update.

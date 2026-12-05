@@ -6,8 +6,9 @@
  * lab no., date, patient, tests, total charges (TC), concession (CON), amount
  * paid (ADV), balance (BAL) and the doctor's cut (PRO). Then payments made to
  * the doctor, anything carried from earlier months and the balance due.
- * The cut is the amount saved on the order, or worked out per test (each
- * test's Referral % or the doctor's %). Admins change cuts and record
+ * The cut is the amount saved on the order, or worked out per test (the
+ * doctor's own % for that test, else the test's Referral %, else the
+ * doctor's usual %). Admins change cuts and record
  * payments; doctors can view.
  */
 
@@ -16,9 +17,9 @@ import Link from "next/link";
 import { Calculator, Download, FileText, HandCoins, Printer, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { explain } from "@/lib/lab/api";
+import { explain, loadDoctorTestRates } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
-import { missingRate, referralFee } from "@/lib/lab/referral";
+import { missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import { buildDoctorStatementPdf } from "@/lib/lab/doctorStatementPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
@@ -70,6 +71,8 @@ export default function DoctorStatementsPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
+  // Each doctor's own cut on particular tests (set in Referring doctors): doctor id → (test id → %).
+  const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
   const [paidByInvoice, setPaidByInvoice] = useState<Record<string, number>>({});
   const [testNames, setTestNames] = useState<Map<string, string>>(new Map());
   // Cut calculator: the % typed for the doctor whose details are open (null = their usual %).
@@ -97,10 +100,12 @@ export default function DoctorStatementsPage() {
     const list = (o.data ?? []) as unknown as Order[];
     // Each test's own Referral %, and what the patient has paid on each bill.
     const invoiceIds = list.map((x) => invOf(x)?.id).filter(Boolean) as string[];
-    const [t, bal] = await Promise.all([
+    const [t, bal, own] = await Promise.all([
       db.from("lab_tests").select("id, name, referral_pct"),
       invoiceIds.length ? db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(0, 1000)) : Promise.resolve({ data: [] as Array<{ invoice_id: string; paid_inr: number }> }),
+      loadDoctorTestRates(),
     ]);
+    setOwnCuts(own.rates);
     const testRows = (t.data ?? []) as Array<{ id: string; name: string; referral_pct: number | null }>;
     setTestPct(new Map(testRows.map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     setTestNames(new Map(testRows.map((x) => [x.id, x.name])));
@@ -124,9 +129,9 @@ export default function DoctorStatementsPage() {
     (o: Order) => {
       if (o.referral_fee_inr != null) return { fee: Number(o.referral_fee_inr), auto: false };
       const pct = doctors.find((d) => d.id === o.doctor_id)?.referral_pct;
-      return { fee: referralFee(testsOf(o), testPct, pct != null ? Number(pct) : null, grossOf(o), netOf(o)), auto: true };
+      return { fee: referralFee(testsOf(o), testPct, pct != null ? Number(pct) : null, grossOf(o), netOf(o), ownCuts.get(o.doctor_id ?? "")), auto: true };
     },
-    [doctors, testPct],
+    [doctors, testPct, ownCuts],
   );
 
   const from = `${month}-01`;
@@ -151,7 +156,7 @@ export default function DoctorStatementsPage() {
   }, [orders, payouts, doctors, feeOf, from]);
 
   const totals = rows.reduce((t, r) => ({ billed: t.billed + r.billed, earned: t.earned + r.earned, paid: t.paid + r.paidMonth, due: t.due + r.due }), { billed: 0, earned: 0, paid: 0, due: 0 });
-  const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null)));
+  const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
   const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
   const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -194,13 +199,23 @@ export default function DoctorStatementsPage() {
     setCalc(null);
   };
 
-  /** Cut for one order at a given doctor %: a typed cut stays; otherwise per test (test % first). */
-  const feeAt = (o: Order, pct: number | null) => (o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(testsOf(o), testPct, pct, grossOf(o), netOf(o)));
+  /** Cut for one order at a given usual %: a typed cut stays; otherwise per test (the doctor's own % for the test first, then the test's %). */
+  const feeAt = (o: Order, pct: number | null) => (o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(testsOf(o), testPct, pct, grossOf(o), netOf(o), ownCuts.get(o.doctor_id ?? "")));
 
   const statementPdf = async (r: (typeof rows)[number], pct: number | null, letterhead: boolean) => {
     const win = window.open("", "_blank");
     try {
-      const own = [...new Set(r.orders.flatMap((o) => testsOf(o).filter((t) => testPct.get(t.test_id) != null).map((t) => `${testNames.get(t.test_id) ?? t.test_name} at ${testPct.get(t.test_id)}%`)))];
+      const mine = ownCuts.get(r.doctor.id);
+      const own = [
+        ...new Set(
+          r.orders.flatMap((o) =>
+            testsOf(o)
+              .map((t) => ({ t, pct: mine?.get(t.test_id) ?? testPct.get(t.test_id) }))
+              .filter((x) => x.pct != null)
+              .map((x) => `${testNames.get(x.t.test_id) ?? x.t.test_name} at ${x.pct}%`),
+          ),
+        ),
+      ];
       const basis = `Cut: ${pct != null ? `${pct}% of each test` : "only tests with their own %"} after concession${own.length ? `; ${own.join(", ")}` : ""}${r.orders.some((o) => o.referral_fee_inr != null) ? "; some cuts agreed per order" : ""}.`;
       const bytes = await buildDoctorStatementPdf({
         doctor: r.doctor,
@@ -319,10 +334,10 @@ export default function DoctorStatementsPage() {
                           }}
                           className={`h-7 w-14 rounded border px-1.5 text-right text-xs tabular outline-none focus:border-focus ${r.doctor.referral_pct == null ? "border-warning bg-warning-soft" : "border-line-input bg-surface"}`}
                         />
-                        % <span className="text-fg-subtle">(tests with their own % use that)</span>
+                        % <span className="text-fg-subtle">(tests with a different % use that)</span>
                       </label>
                     ) : (
-                      <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless the test has its own %` : "Test % only"}</span>
+                      <span className="block text-xs text-fg-subtle">{r.doctor.referral_pct != null ? `${Number(r.doctor.referral_pct)}% unless a test has a different %` : "Test % only"}</span>
                     )}
                   </TD>
                   <TD className="text-right tabular">{r.orders.length}</TD>
@@ -373,9 +388,12 @@ export default function DoctorStatementsPage() {
                 continue;
               }
               const factor = grossOf(o) > 0 ? Math.min(1, Math.max(0, netOf(o) / grossOf(o))) : 1;
+              const mine = ownCuts.get(r.doctor.id);
               for (const t of testsOf(o)) {
+                const forDoctor = mine?.get(t.test_id);
                 const own = testPct.get(t.test_id);
-                const key = own != null ? `${testNames.get(t.test_id) ?? t.test_name} at its own ${own}%` : pct != null ? `${pct}%` : "No % (not counted)";
+                const name = testNames.get(t.test_id) ?? t.test_name;
+                const key = forDoctor != null ? `${name} at ${forDoctor}% for this doctor` : own != null ? `${name} at its own ${own}%` : pct != null ? `${pct}%` : "No % (not counted)";
                 base.set(key, (base.get(key) ?? 0) + Number(t.price_inr) * factor);
               }
             }
