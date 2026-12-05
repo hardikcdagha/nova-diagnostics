@@ -12,9 +12,9 @@ import Link from "next/link";
 import { ChevronRight, Plus, Search, Stethoscope } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { DoctorDrawer } from "@/components/lab/DoctorDrawer";
-import { explain } from "@/lib/lab/api";
+import { explain, loadDoctorTestRates } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
-import { referralFee } from "@/lib/lab/referral";
+import { referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import type { LabDoctor } from "@/lib/lab/types";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
@@ -37,17 +37,19 @@ export default function ReferringDoctorsPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [paid, setPaid] = useState<Record<string, number>>({});
   const [testPct, setTestPct] = useState<Map<string, number | null>>(new Map());
+  const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<LabDoctor | "new" | null>(null);
 
   const load = useCallback(async () => {
     const cols = "doctor_id, visit_date, lab_visit_tests(test_id, price_inr, status), lab_invoices(subtotal_inr, total_inr)";
-    const [d, withFee, t, p] = await Promise.all([
+    const [d, withFee, t, p, own] = await Promise.all([
       db.from("lab_doctors").select("*").order("name"),
       db.from("lab_visits").select(`${cols}, referral_fee_inr`).not("doctor_id", "is", null).neq("status", "cancelled").limit(5000),
       db.from("lab_tests").select("id, referral_pct"),
       db.from("lab_doctor_payouts").select("doctor_id, amount_inr").limit(5000),
+      loadDoctorTestRates(),
     ]);
     const o = withFee.error ? await db.from("lab_visits").select(cols).not("doctor_id", "is", null).neq("status", "cancelled").limit(5000) : withFee;
     if (d.error || o.error) {
@@ -57,6 +59,7 @@ export default function ReferringDoctorsPage() {
     }
     setError("");
     setDoctors((d.data ?? []) as LabDoctor[]);
+    setOwnCuts(own.rates);
     setOrders((o.data ?? []) as unknown as Order[]);
     setTestPct(new Map(((t.data ?? []) as Array<{ id: string; referral_pct: number | null }>).map((x) => [x.id, x.referral_pct != null ? Number(x.referral_pct) : null])));
     const sums: Record<string, number> = {};
@@ -82,7 +85,7 @@ export default function ReferringDoctorsPage() {
         const inv = invOf(o);
         const net = Number(inv?.total_inr ?? 0);
         const tests = o.lab_visit_tests.filter((x) => x.status !== "cancelled");
-        const fee = o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(tests, testPct, pct, Number(inv?.subtotal_inr ?? net), net);
+        const fee = o.referral_fee_inr != null ? Number(o.referral_fee_inr) : referralFee(tests, testPct, pct, Number(inv?.subtotal_inr ?? net), net, ownCuts.get(d.id));
         earned += fee;
         if (!s.last || o.visit_date > s.last) s.last = o.visit_date;
         if (o.visit_date >= monthStart) {
@@ -95,7 +98,7 @@ export default function ReferringDoctorsPage() {
       out.set(d.id, s);
     }
     return out;
-  }, [doctors, orders, paid, testPct, monthStart]);
+  }, [doctors, orders, paid, testPct, ownCuts, monthStart]);
 
   const s = q.trim().toLowerCase();
   const list = (doctors ?? [])
@@ -204,7 +207,10 @@ export default function ReferringDoctorsPage() {
                       </span>
                     </TD>
                     <TD className="text-sm text-fg-muted">{d.mobile ?? ""}</TD>
-                    <TD className="text-right tabular">{d.referral_pct != null ? `${Number(d.referral_pct)}%` : <Badge tone="warning">Not set</Badge>}</TD>
+                    <TD className="text-right tabular">
+                      {d.referral_pct != null ? `${Number(d.referral_pct)}%` : <Badge tone="warning">Not set</Badge>}
+                      {ownCuts.get(d.id)?.size ? <span className="block text-xs font-normal text-fg-subtle">+ {ownCuts.get(d.id)?.size} test{ownCuts.get(d.id)?.size === 1 ? "" : "s"} different</span> : null}
+                    </TD>
                     <TD className="text-right tabular">{st.orders || <span className="text-fg-subtle">0</span>}</TD>
                     <TD className="text-right tabular">{st.business ? rupees(st.business) : <span className="text-fg-subtle">-</span>}</TD>
                     <TD className="text-right tabular">{st.cut ? rupees(st.cut) : <span className="text-fg-subtle">-</span>}</TD>

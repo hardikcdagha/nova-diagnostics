@@ -1,14 +1,26 @@
 "use client";
 
-/** Add or edit a referring doctor (Referring doctors page). */
-import { useState } from "react";
-import { Trash2 } from "lucide-react";
-import { Button, Checkbox, Drawer, Field, Input, useFeedback } from "@/components/ds";
+/**
+ * Add or edit a referring doctor (Referring doctors page): details, their
+ * usual cut, and a different cut for particular tests (e.g. 30% on CBC).
+ * The patient's price never changes; only the doctor's cut does.
+ */
+import { useEffect, useState } from "react";
+import { Trash2, X } from "lucide-react";
+import { Button, Checkbox, Drawer, Field, Input, Select, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { saveDoctor } from "@/lib/lab/api";
+import { loadDoctorTestRates, saveDoctor, saveDoctorTestRates } from "@/lib/lab/api";
+import { rupees } from "@/lib/lab/logic";
 import { doctorName } from "@/lib/lab/people";
+import type { DoctorTestPct } from "@/lib/lab/referral";
 import type { LabDoctor } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
+
+type TestRow = { id: string; name: string; price_inr: number; referral_pct: number | null; is_active: boolean };
+/** A test on the doctor's own list, with the % as typed. */
+type OwnCut = { test_id: string; pct: string };
+
+const pctText = (n: number) => String(Number(n));
 
 export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast, confirm } = useFeedback();
@@ -25,11 +37,47 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
   });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
+
+  // Different cut for particular tests. ready is false until the doctor-test-rates update is applied.
+  const [tests, setTests] = useState<TestRow[] | null>(null);
+  const [ready, setReady] = useState(true);
+  const [savedCuts, setSavedCuts] = useState<DoctorTestPct>(new Map());
+  const [cuts, setCuts] = useState<OwnCut[]>([]);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      // A new doctor has no cuts yet; the all-zero id just checks the table is there.
+      const [t, r] = await Promise.all([
+        staffSupabase.from("lab_tests").select("id, name, price_inr, referral_pct, is_active").order("name"),
+        loadDoctorTestRates(init?.id ?? "00000000-0000-0000-0000-000000000000"),
+      ]);
+      if (!live) return;
+      const list = ((t.data ?? []) as TestRow[]).map((x) => ({ ...x, price_inr: Number(x.price_inr), referral_pct: x.referral_pct != null ? Number(x.referral_pct) : null }));
+      const mine = (init && r.rates.get(init.id)) || new Map<string, number>();
+      setTests(list);
+      setReady(r.ready);
+      setSavedCuts(mine);
+      const name = (id: string) => list.find((x) => x.id === id)?.name ?? "";
+      setCuts([...mine.entries()].map(([test_id, v]) => ({ test_id, pct: pctText(v) })).sort((a, b) => name(a.test_id).localeCompare(name(b.test_id))));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [init]);
+  const testOf = (id: string) => tests?.find((t) => t.id === id);
+  const usual = f.referral_pct.trim() === "" ? null : Number(f.referral_pct);
+  /** What a test pays this doctor when it's not on their own list. */
+  const otherwise = (t: TestRow) => (t.referral_pct != null ? { pct: t.referral_pct } : usual != null ? { pct: usual } : null);
+  const addable = (tests ?? []).filter((t) => t.is_active && !cuts.some((c) => c.test_id === t.id));
+
   const save = async () => {
     if (!f.name.trim()) return toast({ tone: "warning", title: "Enter the doctor's name" });
+    if (f.referral_pct && !(Number(f.referral_pct) >= 0 && Number(f.referral_pct) <= 100)) return toast({ tone: "warning", title: "The usual % must be between 0 and 100" });
+    const bad = cuts.find((c) => c.pct.trim() === "" || !(Number(c.pct) >= 0 && Number(c.pct) <= 100));
+    if (bad) return toast({ tone: "warning", title: `Type a % from 0 to 100 for ${testOf(bad.test_id)?.name ?? "each test"}`, description: "Or remove that test from the list." });
     setBusy(true);
     try {
-      await saveDoctor({
+      const saved = await saveDoctor({
         ...(init ? { id: init.id } : {}),
         name: doctorName(f.name),
         qualification: f.qualification.trim() || null,
@@ -39,6 +87,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         referral_pct: f.referral_pct ? Number(f.referral_pct) : null,
         is_active: f.is_active,
       });
+      if (ready) await saveDoctorTestRates(saved.id, savedCuts, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
       await onSaved();
       toast({ tone: "success", title: "Doctor saved" });
       onClose();
@@ -91,10 +140,91 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Field id="dr-mobile" label="Mobile" optional>
             <Input id="dr-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
           </Field>
-          <Field id="dr-pct" label="Referral fee %" optional hint="Used for tests that have no % of their own. Cuts are worked out on every order.">
+          <Field id="dr-pct" label="Referral fee %" optional hint="Used for every test unless the test has its own % or it's listed below. Cuts are worked out on every order.">
             <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} />
           </Field>
         </div>
+        <section aria-labelledby="dr-cuts" className="flex flex-col gap-2 rounded-md border border-line p-3">
+          <div>
+            <h3 id="dr-cuts" className="text-sm font-medium text-fg">
+              Different cut for these tests <span className="font-normal text-fg-subtle">(optional)</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-fg-subtle">
+              Only add tests where this doctor&apos;s cut is not the usual %. The patient still pays the normal price.
+            </p>
+          </div>
+          {!tests ? (
+            <p className="text-sm text-fg-subtle">Loading tests…</p>
+          ) : !ready ? (
+            <p className="text-sm text-fg-subtle">This needs one database update first. Until then the usual % (or the test&apos;s own %) is used for every test.</p>
+          ) : (
+            <>
+              {cuts.length ? (
+                <ul className="flex flex-col divide-y divide-line">
+                  {cuts.map((c) => {
+                    const t = testOf(c.test_id);
+                    const pct = c.pct.trim() === "" ? null : Number(c.pct);
+                    return (
+                      <li key={c.test_id} className="flex items-center gap-2 py-1.5">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-fg">{t?.name ?? "Removed test"}</span>
+                          <span className="block text-xs text-fg-subtle tabular">
+                            {t ? `${rupees(t.price_inr)} test` : ""}
+                            {t && pct != null && pct >= 0 && pct <= 100 ? ` · cut ${rupees(Math.round((t.price_inr * pct) / 100))}` : ""}
+                          </span>
+                        </span>
+                        <span className="relative w-20 shrink-0">
+                          <Input
+                            aria-label={`Cut % on ${t?.name ?? "this test"}`}
+                            inputMode="decimal"
+                            value={c.pct}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/[^\d.]/g, "").slice(0, 5);
+                              setCuts((list) => list.map((x) => (x.test_id === c.test_id ? { ...x, pct: v } : x)));
+                            }}
+                            className="h-9 min-h-9 pr-6 text-right tabular"
+                          />
+                          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${t?.name ?? "this test"} from the list`}
+                          onClick={() => setCuts((list) => list.filter((x) => x.test_id !== c.test_id))}
+                          className="grid size-8 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg"
+                        >
+                          <X className="size-4" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              <Select
+                aria-label="Add a test with a different cut"
+                value=""
+                onChange={(e) => {
+                  const t = testOf(e.target.value);
+                  if (!t) return;
+                  const o = otherwise(t);
+                  setCuts((list) => [...list, { test_id: t.id, pct: o ? pctText(o.pct) : "" }]);
+                }}
+              >
+                <option value="">+ Add a test…</option>
+                {addable.map((t) => {
+                  const o = otherwise(t);
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({rupees(t.price_inr)}{o ? `, now ${pctText(o.pct)}%` : ""})
+                    </option>
+                  );
+                })}
+              </Select>
+              <p className="text-xs text-fg-subtle">
+                Tests not listed use the test&apos;s own % if it has one, otherwise {usual != null ? `${pctText(usual)}%` : "the usual %"}. New orders use these; past orders keep their saved cut.
+              </p>
+            </>
+          )}
+        </section>
         <Field id="dr-email" label="Email" optional>
           <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
         </Field>

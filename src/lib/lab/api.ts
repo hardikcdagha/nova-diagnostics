@@ -3,6 +3,7 @@
  * signed-in staff session; row security in the database allows staff only.
  */
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
+import type { DoctorTestPct } from "./referral";
 import type {
   LabCentre,
   LabDoctor,
@@ -130,6 +131,36 @@ export async function saveTest(
 
 export async function saveDoctor(d: Partial<LabDoctor> & { name: string }) {
   return (must(await db.from("lab_doctors").upsert(d, { onConflict: "id" }).select("*").single(), "Couldn't save the doctor.") as LabDoctor);
+}
+
+/**
+ * Doctors' own cuts on particular tests: doctor id → (test id → %).
+ * Before the doctor-test-rates migration is applied the table is missing:
+ * the map is then empty (cuts work out exactly as before) and ready is false.
+ */
+export async function loadDoctorTestRates(doctorId?: string): Promise<{ rates: Map<string, DoctorTestPct>; ready: boolean }> {
+  let q = db.from("lab_doctor_test_rates").select("doctor_id, test_id, cut_pct").limit(20000);
+  if (doctorId) q = q.eq("doctor_id", doctorId);
+  const { data, error } = await q;
+  const rates = new Map<string, DoctorTestPct>();
+  if (error) {
+    console.error("[lab]", error.message);
+    return { rates, ready: false };
+  }
+  for (const r of (data ?? []) as Array<{ doctor_id: string; test_id: string; cut_pct: number }>) {
+    const m = rates.get(r.doctor_id) ?? new Map<string, number>();
+    m.set(r.test_id, Number(r.cut_pct));
+    rates.set(r.doctor_id, m);
+  }
+  return { rates, ready: true };
+}
+
+/** Make one doctor's own cuts exactly `next` (test id → %): adds, changes and removes rows as needed. Orders already made keep their saved cut. */
+export async function saveDoctorTestRates(doctorId: string, before: DoctorTestPct, next: DoctorTestPct) {
+  const upserts = [...next.entries()].filter(([t, v]) => before.get(t) !== v).map(([test_id, cut_pct]) => ({ doctor_id: doctorId, test_id, cut_pct }));
+  const removed = [...before.keys()].filter((t) => !next.has(t));
+  if (upserts.length) must(await db.from("lab_doctor_test_rates").upsert(upserts, { onConflict: "doctor_id,test_id" }), "Couldn't save the test cuts.");
+  if (removed.length) must(await db.from("lab_doctor_test_rates").delete().eq("doctor_id", doctorId).in("test_id", removed), "Couldn't save the test cuts.");
 }
 
 export async function savePriceList(p: Partial<LabPriceList> & { name: string }) {

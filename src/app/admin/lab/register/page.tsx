@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
-import { loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
+import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
-import { missingRate, referralFee } from "@/lib/lab/referral";
+import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import { rupees } from "@/lib/lab/logic";
 import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -101,6 +101,8 @@ export default function LabRegisterPage() {
   const { canEdit } = useStaff();
   // Doctor's referral fee: worked out from their rate unless an admin types an amount.
   const [feeTyped, setFeeTyped] = useState<string | null>(null);
+  // Each doctor's own cut on particular tests (Referring doctors), fetched again when the doctor is picked.
+  const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
   const router = useRouter();
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -406,12 +408,28 @@ export default function LabRegisterPage() {
   };
 
   const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
+  const doctorId = doctorMatch?.id ?? null;
+  // The patient's prices never change with the doctor; only the doctor's fee does. Fetch the
+  // picked doctor's own test cuts afresh, so a rate set a moment ago in Referring doctors counts.
+  useEffect(() => {
+    if (!doctorId) return;
+    let live = true;
+    void loadDoctorTestRates(doctorId).then(({ rates, ready }) => {
+      if (live && ready) setOwnCuts((m) => new Map(m).set(doctorId, rates.get(doctorId) ?? new Map()));
+    });
+    return () => {
+      live = false;
+    };
+  }, [doctorId]);
   const feeRate = doctorMatch?.referral_pct != null ? Number(doctorMatch.referral_pct) : null;
-  // Per test: each test's own Referral % or else the doctor's, reduced in proportion to any discount.
+  const own = doctorId ? ownCuts.get(doctorId) : undefined;
+  // Per test: the doctor's own % for it, else the test's own Referral %, else the doctor's usual %, reduced in proportion to any discount.
   const testPct = new Map((master?.tests ?? []).map((t) => [t.id, t.referral_pct != null ? Number(t.referral_pct) : null]));
   const feeLines = picked.map((x) => ({ test_id: x.test.id, price_inr: x.price }));
-  const feeMissing = missingRate(feeLines, testPct, feeRate);
-  const feeAuto = doctorMatch && picked.length && !(feeMissing && feeLines.every((l) => testPct.get(l.test_id) == null)) ? referralFee(feeLines, testPct, feeRate, subtotal, total) : null;
+  const feeMissing = missingRate(feeLines, testPct, feeRate, own);
+  const feeAuto = doctorMatch && picked.length && !(feeMissing && feeLines.every((l) => cutPctFor(l.test_id, testPct, null, own) == null)) ? referralFee(feeLines, testPct, feeRate, subtotal, total, own) : null;
+  const ownUsed = picked.some((x) => own?.has(x.test.id));
+  const feeBasis = picked.map((x) => `${x.test.code} ${cutPctFor(x.test.id, testPct, feeRate, own) ?? 0}%`).join(", ");
   const fee = !doctorMatch ? null : feeTyped !== null ? (feeTyped.trim() === "" ? null : Math.max(0, Number(feeTyped) || 0)) : feeAuto;
 
   const addDoctor = async (name: string) => {
@@ -1163,7 +1181,11 @@ export default function LabRegisterPage() {
                       ) : null}
                     </>
                   ) : feeAuto != null ? (
-                    `Worked out per test (each test's % or ${feeRate != null ? `${feeRate}%` : "the doctor's %"}). Not on the patient's bill.`
+                    ownUsed ? (
+                      `Worked out per test with ${doctorMatch.name}'s rates: ${feeBasis}${disc > 0 ? ", less the discount" : ""}. Not on the patient's bill.`
+                    ) : (
+                      `Worked out per test (each test's % or ${feeRate != null ? `${feeRate}%` : "the doctor's %"}). Not on the patient's bill.`
+                    )
                   ) : (
                     <>No rate set for {doctorMatch.name}. Type an amount, or set their % in Referring doctors.</>
                   )}
