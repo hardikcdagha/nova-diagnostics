@@ -195,7 +195,7 @@ export default function UploadReportPage() {
     const mobile = normalizeIndianMobile(form.patientMobile);
     const name = displayName(form.patientName);
     const email = normalizeEmail(form.patientEmail);
-    const staffNumber = isStaffNumber(mobile);
+    const staffNumber = isStaffNumber(mobile, name);
 
     // 1. Lab number used as the patient's mobile.
     if (staffNumber) {
@@ -346,7 +346,8 @@ export default function UploadReportPage() {
   /* ---------- Success ---------- */
 
   if (result) {
-    const wa = isStaffNumber(result.mobile) ? null : whatsappLink(result.mobile, result.message);
+    const resultStaff = isStaffNumber(result.mobile, result.name);
+    const wa = resultStaff ? null : whatsappLink(result.mobile, result.message);
     return (
       <div className="mx-auto flex max-w-2xl flex-col gap-6">
         <Card className="text-center">
@@ -369,7 +370,7 @@ export default function UploadReportPage() {
               </Button>
             ) : (
               <Button disabled icon={<MessageCircle />}>
-                {isStaffNumber(result.mobile) ? "Lab number, not sent" : "No valid mobile"}
+                {resultStaff ? "Lab number, not sent" : "No valid mobile"}
               </Button>
             )}
             <Button variant="secondary" icon={<Copy />} onClick={() => void copyMessage()}>
@@ -394,7 +395,7 @@ export default function UploadReportPage() {
 
   /* ---------- Form ---------- */
 
-  const mobileIsStaff = isStaffNumber(form.patientMobile);
+  const mobileIsStaff = isStaffNumber(form.patientMobile, form.patientName);
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -460,7 +461,7 @@ export default function UploadReportPage() {
                         <span className="block text-xs text-fg-subtle">
                           {p.mobile}
                           {p.email ? ` · ${p.email}` : ""}
-                          {isStaffNumber(p.mobile) ? " · lab number" : ""}
+                          {isStaffNumber(p.mobile, p.full_name) ? " · lab number" : ""}
                         </span>
                       </span>
                     </button>

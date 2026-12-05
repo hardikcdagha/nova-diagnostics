@@ -378,7 +378,7 @@ function AdminReportsContent() {
 
   /* ---------- Render ---------- */
 
-  const staffNo = selected ? isStaffNumber(selected.patient_mobile) : false;
+  const staffNo = selected ? isStaffNumber(selected.patient_mobile, selected.patient_name) : false;
   const wa = selected && activeToken && !staffNo ? whatsappLink(selected.patient_mobile, buildMessage(selected, activeToken)) : null;
 
   return (
@@ -463,7 +463,7 @@ function AdminReportsContent() {
                 <TBody>
                   {pageRows.map((r) => {
                     const dup = duplicates.has(r.id);
-                    const staffNo = isStaffNumber(r.patient_mobile);
+                    const staffNo = isStaffNumber(r.patient_mobile, r.patient_name);
                     const labNo = labNoOf(r.file_path);
                     const order = labNo ? orderByLabNo[labNo] : undefined;
                     return (
@@ -591,7 +591,7 @@ function AdminReportsContent() {
       >
         {selected ? (
           <div className="flex flex-col gap-6">
-            {isStaffNumber(selected.patient_mobile) ? (
+            {staffNo ? (
               <Alert tone="warning" title="Lab number used as the patient's mobile">
                 WhatsApp messages for this report would go to Nova, not the patient. Send it by email or ask the patient for their own number.
               </Alert>
