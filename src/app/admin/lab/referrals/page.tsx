@@ -121,7 +121,7 @@ export default function DoctorStatementsPage() {
     void Promise.resolve().then(load);
   }, [load]);
 
-  // /admin/lab/referrals/?doctor=<id> (from Referring doctors) opens that doctor's details.
+  // /admin/lab/referrals/?doctor=<id> opens that doctor's details.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("doctor");
     if (id) void Promise.resolve().then(() => setOpen(id));

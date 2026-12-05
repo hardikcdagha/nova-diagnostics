@@ -8,8 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { ChevronRight, Plus, Search, Stethoscope } from "lucide-react";
+import { Plus, Search, Stethoscope } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { DoctorDrawer } from "@/components/lab/DoctorDrawer";
 import { explain, loadDoctorTestRates } from "@/lib/lab/api";
@@ -195,9 +194,6 @@ export default function ReferringDoctorsPage() {
                 <TH className="text-right">Business</TH>
                 <TH className="text-right">Their cut</TH>
                 <TH className="text-right">Owed now</TH>
-                <TH className="text-right">
-                  <span className="sr-only">Statement</span>
-                </TH>
               </tr>
             </THead>
             <TBody>
@@ -222,16 +218,6 @@ export default function ReferringDoctorsPage() {
                     <TD className="text-right tabular">{st.business ? rupees(st.business) : <span className="text-fg-subtle">-</span>}</TD>
                     <TD className="text-right tabular">{st.cut ? rupees(st.cut) : <span className="text-fg-subtle">-</span>}</TD>
                     <TD className={`text-right font-medium tabular ${st.owed > 0 ? "text-danger" : "text-fg-subtle"}`}>{st.owed > 0 ? rupees(st.owed) : "Nil"}</TD>
-                    <TD className="text-right">
-                      <Link
-                        href={`/admin/lab/referrals/?doctor=${d.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-0.5 whitespace-nowrap text-sm font-medium text-accent hover:underline"
-                      >
-                        Statement
-                        <ChevronRight className="size-4" aria-hidden="true" />
-                      </Link>
-                    </TD>
                   </TR>
                 );
               })}
