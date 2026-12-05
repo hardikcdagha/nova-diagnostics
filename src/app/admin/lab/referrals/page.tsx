@@ -62,6 +62,8 @@ const conOf = (o: Order) => Number(invOf(o)?.discount_inr ?? 0);
 const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !== "cancelled");
 
 type Res = { data: unknown; error: { message?: string; code?: string } | null };
+/** The referral-fee update isn't applied: the fee column or the payouts table doesn't exist yet. Any other error is a failed load. */
+const notApplied = (e: Res["error"]) => Boolean(e && (["42703", "42P01", "PGRST204", "PGRST205"].includes(e.code ?? "") || /does not exist|Could not find the (table|column)/i.test(e.message ?? "")));
 /** Every row, not just the first 1,000 (the API's cap per request): each page starts after the last id read. */
 async function allPages<T extends { id: string }>(page: (after: string | null) => PromiseLike<Res>): Promise<{ data: T[] | null; error: Res["error"] }> {
   const out: T[] = [];
@@ -122,11 +124,13 @@ export default function DoctorStatementsPage() {
     ]);
     if (stale()) return;
     // Before the referral-fee migration: fees come from each doctor's % and payments can't be kept yet.
-    const o = withFee.error ? await visits(cols) : withFee;
+    const o = withFee.error && notApplied(withFee.error) ? await visits(cols) : withFee;
     if (stale()) return;
     setSetupNeeded(Boolean(withFee.error || p.error));
-    if (d.error || o.error) {
-      setError(explain(d.error ?? o.error, "Couldn't load doctor payouts."));
+    // Any other failure (orders or payments) would show wrong balances, so nothing is shown or exported.
+    const failed = d.error ?? o.error ?? (p.error && !notApplied(p.error) ? p.error : null);
+    if (failed) {
+      setError(explain(failed, "Couldn't load doctor payouts."));
       setOrders([]);
       setPaidByInvoice({ month, paid: {} });
       return;
