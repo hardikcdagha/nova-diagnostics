@@ -15,7 +15,6 @@ import { FastingPlanner, PrescriptionDecoder } from "@/components/home/Prescript
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { MapBlock } from "@/components/ui/MapBlock";
 import { HeroSection } from "@/components/sections/HeroSection";
-import { LabJourney } from "@/components/home/LabJourney";
 import { CTASection } from "@/components/ui/CTASection";
 import { siteConfig } from "@/config/site";
 import { getWhatsappUrl, safeJsonLd } from "@/lib/utils";
@@ -111,8 +110,6 @@ export default function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
-
-      <LabJourney />
 
       <HeroSection />
 
