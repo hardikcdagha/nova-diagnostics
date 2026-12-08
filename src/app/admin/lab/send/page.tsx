@@ -97,7 +97,7 @@ function SendInner() {
     return (
       <div className="flex flex-col gap-4">
         <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Reports
+          Reports and Orders
         </Button>
         <Alert tone="danger">{error}</Alert>
       </div>
@@ -270,7 +270,7 @@ function SendInner() {
           ) : null}
           {report.status === "revoked" ? (
             <Alert tone="warning" title="The patient link is revoked">
-              Issue a new link under Reports to send it again. You can still download and print it here.
+              Issue a new link under Reports and Orders to send it again. You can still download and print it here.
             </Alert>
           ) : null}
 
@@ -362,7 +362,7 @@ function SendInner() {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <p className="flex items-center gap-2 text-sm text-fg-subtle">
               <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
-              Also under Reports, where you can re-send or revoke the link.
+              Also under Reports and Orders, where you can re-send or revoke the link.
             </p>
             <Button href="/admin/reports/">Done</Button>
           </div>
