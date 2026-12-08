@@ -46,7 +46,12 @@ const TEST_ALIASES: Record<string, string[]> = {
   ua: ["URIC", "URINE"],
   stool: ["STOOL"],
 };
-type Picked = { test: LabTest; price: number };
+/**
+ * A test on this order. `price` is what this order charges for it: the Test catalogue price
+ * unless staff changed it on the bill (`typed` holds what they typed). The change is saved on
+ * the order's own line only; the catalogue and other orders keep their price.
+ */
+type Picked = { test: LabTest; price: number; typed?: string };
 type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
 type Match = { source: "patient" | "visit"; id: string | null; name: string; age_years?: number | null; sex?: string | null; email?: string | null; address?: string | null };
@@ -337,6 +342,14 @@ export default function LabRegisterPage() {
     setErrors((e) => ({ ...e, tests: "" }));
   };
 
+  // A price changed on the bill, for this order only. Clearing the box leaves it blank until a price is typed.
+  const setLinePrice = (id: string, text: string) => {
+    const clean = text.replace(/[^\d.]/g, "");
+    setPicked((list) => list.map((x) => (x.test.id === id ? { ...x, typed: clean, price: Number(clean) || 0 } : x)));
+    setErrors((er) => ({ ...er, [`price-${id}`]: "" }));
+  };
+  const resetLinePrice = (id: string) => setPicked((list) => list.map((x) => (x.test.id === id ? { test: x.test, price: priceFor(x.test) } : x)));
+
   const subtotal = picked.reduce((s, x) => s + x.price, 0);
   const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
   const total = subtotal - disc;
@@ -456,6 +469,7 @@ export default function LabRegisterPage() {
     if (p.mobile && !isValidIndianMobile(p.mobile)) found.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
     if (!picked.length) found.tests = "Tick at least one test.";
+    for (const x of picked) if (x.typed !== undefined && (x.typed.trim() === "" || Number.isNaN(Number(x.typed)))) found[`price-${x.test.id}`] = `Enter the price for ${x.test.name}, or 0.`;
     if (paying > total) found.pay = "Payment is more than the bill.";
     setErrors(found);
     const first = Object.keys(found)[0];
@@ -1113,19 +1127,49 @@ export default function LabRegisterPage() {
         <aside className="flex flex-col gap-4 xl:sticky xl:top-6 xl:self-start">
           <Card>
             <h2 className="font-semibold text-fg">Bill</h2>
+            {picked.length ? <p className="mt-1 text-xs text-fg-subtle">Change a price here for this order only. The Test catalogue stays the same.</p> : null}
             {picked.length ? (
               <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line text-sm">
-                {picked.map((x) => (
-                  <li key={x.test.id} className="flex items-center justify-between gap-2 py-2">
-                    <span className="min-w-0 truncate text-fg">{x.test.name}</span>
-                    <span className="flex shrink-0 items-center gap-1">
-                      <span className="tabular">{rupees(x.price)}</span>
-                      <button type="button" aria-label={`Remove ${x.test.name}`} onClick={() => toggle(x.test)} className="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
-                        <X className="size-3.5" />
-                      </button>
-                    </span>
-                  </li>
-                ))}
+                {picked.map((x) => {
+                  const list = priceFor(x.test);
+                  const changed = x.typed !== undefined && x.price !== list;
+                  const err = errors[`price-${x.test.id}`];
+                  return (
+                    <li key={x.test.id} className="flex items-center justify-between gap-2 py-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-fg">{x.test.name}</span>
+                        {changed ? (
+                          <span className="block text-xs text-fg-subtle">
+                            Usually {rupees(list)} ·{" "}
+                            <button type="button" onClick={() => resetLinePrice(x.test.id)} className="font-medium text-fg-muted underline underline-offset-2 hover:text-fg">
+                              Use {rupees(list)}
+                            </button>
+                          </span>
+                        ) : null}
+                        {err ? <span className="block text-xs font-medium text-danger">{err}</span> : null}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span className="relative w-24">
+                          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">₹</span>
+                          <input
+                            id={`rg-price-${x.test.id}`}
+                            inputMode="decimal"
+                            value={x.typed ?? String(x.price)}
+                            onChange={(e) => setLinePrice(x.test.id, e.target.value)}
+                            onFocus={(e) => e.target.select()}
+                            aria-label={`Price of ${x.test.name} on this order`}
+                            aria-invalid={err ? true : undefined}
+                            title="Change the price for this order only"
+                            className={`h-8 w-full rounded-md border bg-surface pl-6 pr-2 text-right text-sm tabular text-fg outline-none focus:border-focus focus:shadow-focus ${err ? "border-danger" : changed ? "border-accent" : "border-line-input"}`}
+                          />
+                        </span>
+                        <button type="button" aria-label={`Remove ${x.test.name}`} onClick={() => toggle(x.test)} className="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
+                          <X className="size-3.5" />
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="mt-4 rounded-md border border-dashed border-line-strong px-3 py-4 text-center text-sm text-fg-subtle">No tests selected yet</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
@@ -55,6 +55,53 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const PAGE_SIZE = 25;
 
 type Range = "all" | "today" | "7" | "30";
+type Show = "all" | "unfinished" | "complete";
+
+/**
+ * An order made in Nova Lab whose report isn't released yet (not published, not cancelled).
+ * It sits in this list beside the released reports so staff can come back and finish it.
+ */
+type OpenOrder = {
+  id: string;
+  lab_no: string;
+  visit_date: string;
+  patient_name: string;
+  mobile: string | null;
+  email: string | null;
+  priority: "routine" | "urgent";
+  created_at: string;
+  lab_visit_tests: Array<{ test_name: string; status: string }>;
+  lab_results: Array<{ status: string }>;
+};
+const OPEN_ORDER_COLUMNS = "id, lab_no, visit_date, patient_name, mobile, email, priority, created_at, lab_visit_tests(test_name, status), lab_results(status)";
+
+/** One line of the list: a released report, or an order still being worked on. */
+type Row = { kind: "report"; id: string; at: string; r: Report } | { kind: "order"; id: string; at: string; o: OpenOrder };
+
+type Progress = "pending" | "in_progress" | "verify" | "publish" | "complete";
+const PROGRESS: Record<Progress, { label: string; tone: "warning" | "info" | "accent" | "success" }> = {
+  pending: { label: "Pending", tone: "warning" },
+  in_progress: { label: "In progress", tone: "warning" },
+  verify: { label: "To verify", tone: "info" },
+  publish: { label: "Ready to publish", tone: "accent" },
+  complete: { label: "Complete", tone: "success" },
+};
+
+/** How far an unfinished order has got: no results yet, some entered, all entered but not verified, or ready to publish. */
+function progressOf(o: OpenOrder): Progress {
+  const rs = o.lab_results;
+  const entered = rs.filter((r) => r.status !== "pending").length;
+  if (rs.length === 0 || entered === 0) return "pending";
+  if (entered < rs.length) return "in_progress";
+  if (rs.some((r) => r.status !== "verified")) return "verify";
+  return "publish";
+}
+const orderTests = (o: OpenOrder) =>
+  o.lab_visit_tests
+    .filter((t) => t.status !== "cancelled")
+    .map((t) => t.test_name)
+    .join(", ");
+const resultsDone = (o: OpenOrder) => `${o.lab_results.filter((r) => r.status !== "pending").length}/${o.lab_results.length}`;
 
 // Issues a new share link. Replaces the old token (old links stop working)
 // and sets the report back to "ready", which restores access if it was revoked.
@@ -112,11 +159,15 @@ function AdminReportsContent() {
 
   const [reports, setReports] = useState<Report[]>([]);
   const [orderByLabNo, setOrderByLabNo] = useState<Record<string, { id: string; amount: number | null; balance: number | null }>>({});
+  const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
+  const [openBills, setOpenBills] = useState<Record<string, { amount: number; balance: number }>>({});
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [range, setRange] = useState<Range>("all");
+  const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(0);
 
   // Per-report state. The plaintext token is fetched only for the open report.
@@ -157,6 +208,35 @@ function AdminReportsContent() {
       }
       setOrderByLabNo(map);
     }
+    // Orders whose report isn't released yet, so they can be finished later.
+    try {
+      const open: OpenOrder[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: chunk, error: openError } = await supabase
+          .from("lab_visits")
+          .select(OPEN_ORDER_COLUMNS)
+          .not("status", "in", "(published,cancelled)")
+          .order("created_at", { ascending: false })
+          .range(from, from + 999);
+        if (openError) throw openError;
+        open.push(...((chunk ?? []) as unknown as OpenOrder[]));
+        if (!chunk || chunk.length < 1000) break;
+      }
+      const bills: Record<string, { amount: number; balance: number }> = {};
+      for (let i = 0; i < open.length; i += 200) {
+        const { data: b, error: billError } = await supabase
+          .from("lab_invoice_balances")
+          .select("visit_id, total_inr, balance_inr")
+          .in("visit_id", open.slice(i, i + 200).map((o) => o.id));
+        if (billError) throw billError;
+        for (const x of (b ?? []) as Array<{ visit_id: string; total_inr: number; balance_inr: number }>) bills[x.visit_id] = { amount: Number(x.total_inr), balance: Math.max(0, Number(x.balance_inr)) };
+      }
+      setOpenOrders(open);
+      setOpenBills(bills);
+      setOrdersError(null);
+    } catch {
+      setOrdersError("Couldn't load the unfinished orders. Released reports are shown. Refresh to try again.");
+    }
     setLoading(false);
   }, []);
 
@@ -194,22 +274,43 @@ function AdminReportsContent() {
     return new Set(reports.filter((r) => (seen.get(keyOf(r)) ?? 0) > 1).map((r) => r.id));
   }, [reports]);
 
-  const filtered = useMemo(() => {
+  // Released reports and unfinished orders together, newest first.
+  const rows = useMemo<Row[]>(
+    () =>
+      [
+        ...reports.map((r): Row => ({ kind: "report", id: r.id, at: r.created_at, r })),
+        ...openOrders.map((o): Row => ({ kind: "order", id: `order:${o.id}`, at: o.created_at, o })),
+      ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)),
+    [reports, openOrders],
+  );
+
+  const inRange = useMemo(() => {
     const q = query.trim().toLowerCase();
     const since = range === "today" ? `${todayIST()}T00:00:00+05:30` : range === "7" ? daysAgoIso(7) : range === "30" ? daysAgoIso(30) : null;
     const sinceMs = since ? new Date(since).getTime() : null;
-    return reports.filter((r) => {
-      if (sinceMs && new Date(r.created_at).getTime() < sinceMs) return false;
+    return rows.filter((row) => {
+      if (sinceMs && new Date(row.at).getTime() < sinceMs) return false;
       if (!q) return true;
-      return `${labNoOf(r.file_path) ?? ""} ${r.patient_name} ${r.report_number} ${r.test_name} ${r.patient_mobile} ${r.patient_email ?? ""}`.toLowerCase().includes(q);
+      const text =
+        row.kind === "report"
+          ? `${labNoOf(row.r.file_path) ?? ""} ${row.r.patient_name} ${row.r.report_number} ${row.r.test_name} ${row.r.patient_mobile} ${row.r.patient_email ?? ""}`
+          : `${row.o.lab_no} ${row.o.patient_name} ${orderTests(row.o)} ${row.o.mobile ?? ""} ${row.o.email ?? ""}`;
+      return text.toLowerCase().includes(q);
     });
-  }, [reports, query, range]);
+  }, [rows, query, range]);
+  const unfinishedCount = inRange.filter((row) => row.kind === "order").length;
+  const filtered = show === "all" ? inRange : inRange.filter((row) => (show === "unfinished" ? row.kind === "order" : row.kind === "report"));
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const pageRows = filtered.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
 
-  // A Nova Lab report opens its order (results and bill); an uploaded EzyReports PDF opens its panel.
+  // An unfinished order opens for result entry. A Nova Lab report opens its order (results and
+  // bill); an uploaded EzyReports PDF opens its panel.
+  const openRow = (row: Row) => {
+    if (row.kind === "order") router.push(`/admin/lab/visit/?id=${row.o.id}`);
+    else openReport(row.id);
+  };
   const openReport = (id: string) => {
     const r = reports.find((x) => x.id === id);
     const visitId = r ? orderByLabNo[labNoOf(r.file_path) ?? ""]?.id : undefined;
@@ -398,6 +499,7 @@ function AdminReportsContent() {
       />
 
       {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
+      {ordersError ? <Alert tone="warning">{ordersError}</Alert> : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="relative lg:w-96">
@@ -409,13 +511,13 @@ function AdminReportsContent() {
               setQuery(e.target.value);
               setPage(0);
             }}
-            aria-label="Search reports"
+            aria-label="Search reports and orders"
             placeholder="Lab no., name, mobile, report no. or test"
             className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
           />
         </div>
         <Segmented<Range>
-          label="Uploaded"
+          label="Date"
           value={range}
           onChange={(v) => {
             setRange(v);
@@ -428,10 +530,23 @@ function AdminReportsContent() {
             { value: "30", label: "30 days" },
           ]}
         />
+        <Segmented<Show>
+          label="Status"
+          value={show}
+          onChange={(v) => {
+            setShow(v);
+            setPage(0);
+          }}
+          options={[
+            { value: "all", label: "All" },
+            { value: "unfinished", label: "Unfinished", count: unfinishedCount },
+            { value: "complete", label: "Complete" },
+          ]}
+        />
       </div>
 
       <Card padded={false} className="overflow-hidden">
-        {loading && reports.length === 0 ? (
+        {loading && rows.length === 0 ? (
           <div className="flex flex-col gap-3 p-6">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-10 w-full" />
@@ -440,9 +555,19 @@ function AdminReportsContent() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<FileText />}
-            title={loadError ? "Reports couldn't be loaded" : query || range !== "all" ? "No reports match" : "No reports yet"}
-            description={query || range !== "all" ? "Try clearing the search or filters." : undefined}
-            action={!query && range === "all" && !loadError ? <Button href="/admin/reports/upload">Upload a report</Button> : undefined}
+            title={
+              loadError
+                ? "Reports couldn't be loaded"
+                : query || range !== "all"
+                  ? "Nothing matches"
+                  : show === "unfinished"
+                    ? "No unfinished orders"
+                    : show === "complete"
+                      ? "No reports yet"
+                      : "No reports or orders yet"
+            }
+            description={query || range !== "all" ? "Try clearing the search or filters." : show === "unfinished" ? "Every order's report has been released." : undefined}
+            action={!query && range === "all" && !loadError && show !== "unfinished" ? <Button href="/admin/reports/upload">Upload a report</Button> : undefined}
           />
         ) : (
           <>
@@ -453,34 +578,69 @@ function AdminReportsContent() {
                     <TH>Lab no.</TH>
                     <TH>Patient</TH>
                     <TH>Tests</TH>
+                    <TH>Status</TH>
                     <TH>Report no.</TH>
-                    <TH>Report date</TH>
-                    <TH>Time</TH>
+                    <TH>Date</TH>
                     <TH className="text-right">Amount</TH>
                     <TH className="text-right">Balance</TH>
                   </tr>
                 </THead>
                 <TBody>
-                  {pageRows.map((r) => {
+                  {pageRows.map((row) => {
+                    const keyOpen = (e: KeyboardEvent<HTMLTableRowElement>) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openRow(row);
+                      }
+                    };
+                    if (row.kind === "order") {
+                      const o = row.o;
+                      const stage = progressOf(o);
+                      const bill = openBills[o.id];
+                      const staffNo = isStaffNumber(o.mobile ?? "", o.patient_name);
+                      return (
+                        <TR key={row.id} interactive tabIndex={0} onClick={() => openRow(row)} onKeyDown={keyOpen} aria-label={`Open order ${o.lab_no} to enter results`}>
+                          <TD className="whitespace-nowrap font-mono text-sm font-semibold text-fg">
+                            {o.lab_no}
+                            {o.priority === "urgent" ? (
+                              <Badge tone="danger" className="ml-2">
+                                Urgent
+                              </Badge>
+                            ) : null}
+                          </TD>
+                          <TD className="max-w-[14rem]">
+                            <p className="truncate font-medium">{displayName(o.patient_name)}</p>
+                            <p className={cn("tabular text-xs", staffNo ? "font-medium text-warning" : "text-fg-subtle")}>
+                              {o.mobile ?? ""}
+                              {staffNo ? " · lab number" : ""}
+                            </p>
+                          </TD>
+                          <TD className="max-w-[16rem]">
+                            <p className="truncate text-fg-muted">{orderTests(o)}</p>
+                          </TD>
+                          <TD className="whitespace-nowrap">
+                            <Badge tone={PROGRESS[stage].tone} dot>
+                              {PROGRESS[stage].label}
+                            </Badge>
+                            {o.lab_results.length ? <p className="mt-0.5 text-xs text-fg-subtle">{resultsDone(o)} results</p> : null}
+                          </TD>
+                          <TD className="whitespace-nowrap text-xs text-fg-subtle">Not released</TD>
+                          <TD className="whitespace-nowrap text-fg-muted">
+                            {formatDateOnly(o.visit_date)}
+                            <p className="text-xs text-fg-subtle">{timeIST(o.created_at)}</p>
+                          </TD>
+                          <TD className="tabular whitespace-nowrap text-right text-fg-muted">{bill ? rupees(bill.amount) : "-"}</TD>
+                          <TD className={cn("tabular whitespace-nowrap text-right", bill?.balance ? "font-semibold text-danger" : "text-fg-subtle")}>{bill ? rupees(bill.balance) : "-"}</TD>
+                        </TR>
+                      );
+                    }
+                    const r = row.r;
                     const dup = duplicates.has(r.id);
                     const staffNo = isStaffNumber(r.patient_mobile, r.patient_name);
                     const labNo = labNoOf(r.file_path);
                     const order = labNo ? orderByLabNo[labNo] : undefined;
                     return (
-                      <TR
-                        key={r.id}
-                        interactive
-                        selected={r.id === selectedId}
-                        tabIndex={0}
-                        onClick={() => openReport(r.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            openReport(r.id);
-                          }
-                        }}
-                        aria-label={`Open report ${r.report_number}`}
-                      >
+                      <TR key={row.id} interactive selected={r.id === selectedId} tabIndex={0} onClick={() => openRow(row)} onKeyDown={keyOpen} aria-label={`Open report ${r.report_number}`}>
                         <TD className="whitespace-nowrap font-mono text-sm font-semibold text-fg">{labNo ?? <span className="font-sans text-xs font-normal text-fg-subtle">Uploaded</span>}</TD>
                         <TD className="max-w-[14rem]">
                           <p className="truncate font-medium">{displayName(r.patient_name)}</p>
@@ -494,11 +654,18 @@ function AdminReportsContent() {
                           {dup ? <p className="text-xs font-medium text-warning">Possible duplicate</p> : null}
                         </TD>
                         <TD className="whitespace-nowrap">
+                          <Badge tone={PROGRESS.complete.tone} dot>
+                            {PROGRESS.complete.label}
+                          </Badge>
+                        </TD>
+                        <TD className="whitespace-nowrap">
                           <span className="font-mono text-xs text-fg-muted">{r.report_number}</span>
                           {r.status === "revoked" ? <p className="text-xs font-medium text-danger">Link revoked</p> : null}
                         </TD>
-                        <TD className="whitespace-nowrap text-fg-muted">{formatDateOnly(r.report_date)}</TD>
-                        <TD className="whitespace-nowrap text-fg-muted">{timeIST(r.created_at)}</TD>
+                        <TD className="whitespace-nowrap text-fg-muted">
+                          {formatDateOnly(r.report_date)}
+                          <p className="text-xs text-fg-subtle">{timeIST(r.created_at)}</p>
+                        </TD>
                         <TD className="tabular whitespace-nowrap text-right text-fg-muted">{order?.amount != null ? rupees(order.amount) : "-"}</TD>
                         <TD className={cn("tabular whitespace-nowrap text-right", order?.balance ? "font-semibold text-danger" : "text-fg-subtle")}>
                           {order?.balance != null ? rupees(order.balance) : "-"}
@@ -511,22 +678,55 @@ function AdminReportsContent() {
             </div>
 
             <ul className="divide-y divide-line md:hidden">
-              {pageRows.map((r) => {
+              {pageRows.map((row) => {
+                if (row.kind === "order") {
+                  const o = row.o;
+                  const stage = progressOf(o);
+                  const bill = openBills[o.id];
+                  return (
+                    <li key={row.id}>
+                      <button type="button" onClick={() => openRow(row)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
+                        <span className="flex items-center justify-between gap-3">
+                          <span className="truncate font-medium text-fg">{displayName(o.patient_name)}</span>
+                          <span className="font-mono text-xs font-semibold text-fg">{o.lab_no}</span>
+                        </span>
+                        <span className="truncate text-sm text-fg-muted">{orderTests(o)}</span>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
+                          <Badge tone={PROGRESS[stage].tone} dot>
+                            {PROGRESS[stage].label}
+                          </Badge>
+                          <span>
+                            {o.lab_results.length ? `${resultsDone(o)} results · ` : ""}
+                            {formatDateOnly(o.visit_date)} {timeIST(o.created_at)}
+                            {bill ? ` · ${rupees(bill.amount)}` : ""}
+                            {bill?.balance ? ` · due ${rupees(bill.balance)}` : ""}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                }
+                const r = row.r;
                 const labNo = labNoOf(r.file_path);
                 const order = labNo ? orderByLabNo[labNo] : undefined;
                 return (
-                  <li key={r.id}>
-                    <button type="button" onClick={() => openReport(r.id)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
+                  <li key={row.id}>
+                    <button type="button" onClick={() => openRow(row)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
                       <span className="flex items-center justify-between gap-3">
                         <span className="truncate font-medium text-fg">{displayName(r.patient_name)}</span>
                         <span className="font-mono text-xs font-semibold text-fg">{labNo ?? "Uploaded"}</span>
                       </span>
                       <span className="truncate text-sm text-fg-muted">{r.test_name}</span>
-                      <span className="text-xs text-fg-subtle">
-                        {r.report_number} · {formatDateOnly(r.report_date)} {timeIST(r.created_at)}
-                        {order?.amount != null ? ` · ${rupees(order.amount)}` : ""}
-                        {order?.balance ? ` · due ${rupees(order.balance)}` : ""}
-                        {duplicates.has(r.id) ? " · possible duplicate" : ""}
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
+                        <Badge tone={PROGRESS.complete.tone} dot>
+                          {PROGRESS.complete.label}
+                        </Badge>
+                        <span>
+                          {r.report_number} · {formatDateOnly(r.report_date)} {timeIST(r.created_at)}
+                          {order?.amount != null ? ` · ${rupees(order.amount)}` : ""}
+                          {order?.balance ? ` · due ${rupees(order.balance)}` : ""}
+                          {duplicates.has(r.id) ? " · possible duplicate" : ""}
+                        </span>
                       </span>
                     </button>
                   </li>
