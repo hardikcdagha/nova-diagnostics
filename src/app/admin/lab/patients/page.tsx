@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Segmented, Skeleton, useFeedback } from "@/components/ds";
 import { explain } from "@/lib/lab/api";
+import { findByLabNo, isFullLabNo, matchesLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST, whatsappLink } from "@/lib/staff";
@@ -113,25 +114,31 @@ export default function PatientsPage() {
     // A slower earlier search must not overwrite the latest one.
     let stale = false;
     void (async () => {
-      let req = db
-        .from("lab_visits")
-        .select("id, lab_no, visit_date, created_at, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, date_of_birth, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)")
-        .order("created_at", { ascending: false })
-        .limit(query ? 300 : 60);
+      const columns =
+        "id, lab_no, visit_date, created_at, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, date_of_birth, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)";
       const s = query.replace(/[,()"\\%*:]/g, " ").trim();
-      if (s) req = req.or(`patient_name.ilike.%${s}%,mobile.ilike.%${s.replace(/\D/g, "") || s}%,lab_no.ilike.%${s}%`);
+      let req = db.from("lab_visits").select(columns).order("created_at", { ascending: false }).limit(s ? 300 : 60);
+      // One to three digits can only be a lab number; more could also be part of a mobile.
+      const numberOnly = /^\d{1,3}$/.test(s);
+      const digits = s.replace(/\D/g, "");
+      if (s) req = req.or(numberOnly ? `lab_no.eq.${s}` : `patient_name.ilike.%${s}%,mobile.ilike.%${digits.length >= 4 ? digits : s}%,lab_no.ilike.%${s}%`);
       // Reports uploaded before Nova Lab and patient records come in alongside the orders.
-      const [res, other] = await Promise.all([req, loadOtherSources(s, s ? { reports: 300, records: 100 } : { reports: 120, records: 60 })]);
+      const [res, other, byNumber] = await Promise.all([
+        req,
+        numberOnly ? { reports: [], records: [] } : loadOtherSources(s, s ? { reports: 300, records: 100 } : { reports: 120, records: 60 }),
+        findByLabNo<Visit>(s, columns),
+      ]);
       if (stale) return;
       if (res.error) {
         setError(explain(res.error, "Couldn't search patients."));
         setVisits([]);
         return;
       }
-      const rows = (res.data ?? []) as unknown as Visit[];
+      const known = new Set(byNumber.map((r) => r.id));
+      const rows = [...byNumber, ...((res.data ?? []) as unknown as Visit[]).filter((r) => !known.has(r.id))].sort((a, b) => b.created_at.localeCompare(a.created_at));
       // A scanned lab number goes straight to that visit.
-      if (/^\d{6}-\d{3,}$/.test(s)) {
-        const hit = rows.find((r) => r.lab_no === s);
+      if (isFullLabNo(s)) {
+        const hit = rows.find((r) => r.lab_no === s.toUpperCase());
         if (hit) {
           router.push(`/admin/lab/visit/?id=${hit.id}`);
           return;
@@ -207,10 +214,13 @@ export default function PatientsPage() {
         p.sex = p.record.gender ?? p.reports.find((r) => r.patient_sex)?.patient_sex ?? "";
       }
     }
-    return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
-  }, [visits, reports, records]);
+    // Whoever has the lab number typed comes first, then the most recent.
+    const wanted = (p: Person) => Number(p.visits.some((v) => matchesLabNo(v.lab_no, query)));
+    return [...m.values()].sort((a, b) => wanted(b) - wanted(a) || b.last.localeCompare(a.last));
+  }, [visits, reports, records, query]);
 
-  const person = people.find((p) => p.key === selected) ?? (people.length === 1 ? people[0] : null);
+  const byLabNo = people.filter((p) => p.visits.some((v) => matchesLabNo(v.lab_no, query)));
+  const person = people.find((p) => p.key === selected) ?? (byLabNo.length === 1 ? byLabNo[0] : people.length === 1 ? people[0] : null);
   // Any staff member. Nova Lab orders hold bills and payments, so a patient with orders can't be deleted.
   const deletePerson = async (p: Person) => {
     if (p.visits.length) {
@@ -281,10 +291,11 @@ export default function PatientsPage() {
             setSelected(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && /^\d{6}-\d{3,}$/.test(q.trim())) {
-              const hit = visits?.find((v) => v.lab_no === q.trim());
-              if (hit) router.push(`/admin/lab/visit/?id=${hit.id}`);
-            }
+            if (e.key !== "Enter" || !mayBeLabNo(q)) return;
+            const typed = q.trim();
+            void findByLabNo<{ id: string }>(typed, "id", 2).then((hits) => {
+              if (hits.length === 1) router.push(`/admin/lab/visit/?id=${hits[0].id}`);
+            });
           }}
           aria-label="Search patients"
           placeholder="Search by name, mobile or lab number"
@@ -312,10 +323,12 @@ export default function PatientsPage() {
             <ul className="max-h-[32rem] divide-y divide-line overflow-auto">
               {people.map((p) => {
                 const active = person?.key === p.key;
+                const found = p.visits.find((v) => matchesLabNo(v.lab_no, query));
                 return (
                   <li key={p.key}>
                     <button type="button" onClick={() => setSelected(p.key)} className={`flex w-full flex-col items-start px-4 py-3 text-left transition-colors ${active ? "bg-teal-50" : "hover:bg-surface-muted"}`}>
                       <span className="font-medium text-fg">{p.name}</span>
+                      {found ? <span className="font-mono text-xs font-semibold text-fg">{found.lab_no}</span> : null}
                       <span className="text-xs text-fg-subtle">{[p.age, p.sex, p.mobile].filter(Boolean).join(" · ") || "No details yet"}</span>
                       <span className="text-xs text-fg-subtle">
                         {countText(p.visits.length, p.reports.length)}

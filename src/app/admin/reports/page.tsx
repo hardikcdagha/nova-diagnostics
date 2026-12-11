@@ -47,6 +47,7 @@ import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLa
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
+import { labNoInPath, matchesLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { rupees } from "@/lib/lab/logic";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 
@@ -124,7 +125,7 @@ async function generateNewToken(reportId: string) {
 }
 
 /** The lab number of a report made in Nova Lab (stored as <report no>/<lab no>.pdf), or null for an upload. */
-const labNoOf = (filePath: string | null | undefined) => filePath?.match(/\/(\d{6}-\d{3,})\.pdf$/)?.[1] ?? null;
+const labNoOf = labNoInPath;
 
 const timeIST = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true });
 
@@ -288,15 +289,18 @@ function AdminReportsContent() {
     const q = query.trim().toLowerCase();
     const since = range === "today" ? `${todayIST()}T00:00:00+05:30` : range === "7" ? daysAgoIso(7) : range === "30" ? daysAgoIso(30) : null;
     const sinceMs = since ? new Date(since).getTime() : null;
-    return rows.filter((row) => {
+    const isWanted = (row: Row) => matchesLabNo(row.kind === "report" ? labNoOf(row.r.file_path) : row.o.lab_no, q);
+    const found = rows.filter((row) => {
       if (sinceMs && new Date(row.at).getTime() < sinceMs) return false;
-      if (!q) return true;
+      if (!q || isWanted(row)) return true;
       const text =
         row.kind === "report"
           ? `${labNoOf(row.r.file_path) ?? ""} ${row.r.patient_name} ${row.r.report_number} ${row.r.test_name} ${row.r.patient_mobile} ${row.r.patient_email ?? ""}`
           : `${row.o.lab_no} ${row.o.patient_name} ${orderTests(row.o)} ${row.o.mobile ?? ""} ${row.o.email ?? ""}`;
       return text.toLowerCase().includes(q);
     });
+    // Typing a lab number, or just its digits, puts that order first.
+    return mayBeLabNo(q) ? [...found.filter(isWanted), ...found.filter((row) => !isWanted(row))] : found;
   }, [rows, query, range]);
   const unfinishedCount = inRange.filter((row) => row.kind === "order").length;
   const filtered = show === "all" ? inRange : inRange.filter((row) => (show === "unfinished" ? row.kind === "order" : row.kind === "report"));

@@ -11,6 +11,7 @@ import { CheckCircle2, RotateCcw, ScanLine, TestTube2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { explain } from "@/lib/lab/api";
+import { matchesLabNo } from "@/lib/lab/labNo";
 import { formatAge } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
@@ -100,7 +101,7 @@ export default function CollectionPage() {
   const onScan = () => {
     const code = scan.trim();
     if (!code || !rows) return;
-    const hit = rows.find((r) => r.lab_no === code);
+    const hit = rows.find((r) => r.lab_no === code) ?? rows.find((r) => matchesLabNo(r.lab_no, code));
     if (!hit) {
       toast({ tone: "warning", title: `${code} isn't in this list`, description: view === "waiting" ? "It may already be collected. Check the Collected tab." : "Check the Waiting tab." });
       return;
