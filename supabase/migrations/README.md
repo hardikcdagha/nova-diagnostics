@@ -274,3 +274,14 @@ patient's price is unchanged. Same access as `lab_doctors`: every active
 staff member reads and edits; public and patients can't. Additive, no data
 changes. Until it is applied, the app works exactly as before and the new
 list in the doctor drawer says it needs this update.
+
+## 20261211120000_lab_number_format.sql (lab numbers like NV-00001)
+
+New orders get a prefix and one running number that never restarts:
+`NV-00001`, or the referrer's own prefix (`lab_doctors.lab_prefix`, set in
+Referring doctors) counted separately, e.g. `SH-00001`. Adds that column (2 to
+5 capital letters, unique, never NV) and `lab_next_lab_no(doctor_id)`, and
+points `lab_register_visit()` at it. Orders already made keep their number;
+bill numbers don't change. Apply only after the site version that reads the
+new numbers is live. Until it is applied, numbers stay as they were and the
+prefix box says it needs this update.

@@ -78,11 +78,14 @@ export function stripTitle(name: string) {
 /**
  * A referring doctor's name as saved: "Dr" in front and each word capitalised.
  * "heena dagha", "dr. heena dagha" and "DR HEENA DAGHA" all become "Dr Heena Dagha".
+ * A place ("shree hospital") gets no "Dr" unless it was typed with one.
  */
 export function doctorName(raw: string) {
   const rest = raw.trim().replace(/^(dr|doctor)\b\.?\s*/i, "").trim();
+  if (rest && rest === raw.trim() && PLACE.test(rest)) return properName(rest);
   return rest ? `Dr ${properName(rest)}` : "";
 }
+const PLACE = /\b(hospitals?|clinics?|polyclinic|nursing home|health ?care|medical cent(?:re|er)|labs?|laborator(?:y|ies)|pathology|diagnostics?)\b/i;
 
 /** Whole years from a YYYY-MM-DD birthdate to today (India time). */
 export function yearsFromDob(dob: string) {

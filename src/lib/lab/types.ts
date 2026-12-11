@@ -61,6 +61,8 @@ export type LabDoctor = {
   mobile: string | null;
   email: string | null;
   referral_pct: number | null;
+  /** Starts this referrer's lab numbers (SH gives SH-00001); null uses NV. Missing until its migration is applied. */
+  lab_prefix?: string | null;
   is_active: boolean;
 };
 

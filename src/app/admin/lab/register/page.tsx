@@ -127,6 +127,8 @@ export default function LabRegisterPage() {
   const [source, setSource] = useState<"lab" | "home" | "outside">("lab");
   const [homeId, setHomeId] = useState<string | null>(null);
   const [priority, setPriority] = useState<"routine" | "urgent">("routine");
+  // An earlier date for the order and its report; null is today, so a form left open overnight never keeps yesterday's date.
+  const [orderDate, setOrderDate] = useState<string | null>(null);
   const [collected, setCollected] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [q, setQ] = useState("");
@@ -470,6 +472,7 @@ export default function LabRegisterPage() {
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
     if (!picked.length) found.tests = "Tick at least one test.";
     for (const x of picked) if (x.typed !== undefined && (x.typed.trim() === "" || Number.isNaN(Number(x.typed)))) found[`price-${x.test.id}`] = `Enter the price for ${x.test.name}, or 0.`;
+    if (orderDate && orderDate > todayIST()) found.date = "Choose today or an earlier date.";
     if (paying > total) found.pay = "Payment is more than the bill.";
     setErrors(found);
     const first = Object.keys(found)[0];
@@ -516,6 +519,11 @@ export default function LabRegisterPage() {
     };
     try {
       const res = await registerVisit(input);
+      const backdate = orderDate && orderDate < todayIST() ? orderDate : null;
+      if (backdate) {
+        const { error } = await staffSupabase.from("lab_visits").update({ visit_date: backdate }).eq("id", res.visit_id);
+        if (error) toast({ tone: "warning", title: "The order was saved with today's date", description: "The date you chose couldn't be saved. Delete this order and make it again." });
+      }
       // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
       if (fee != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: fee }).eq("id", res.visit_id);
       if (enterResults) {
@@ -573,6 +581,7 @@ export default function LabRegisterPage() {
     setHomeId(null);
     setSource("lab");
     setPriority("routine");
+    setOrderDate(null);
     setCollected(true);
     setErrors({});
   };
@@ -965,7 +974,30 @@ export default function LabRegisterPage() {
                   </button>
                 </div>
               ) : null}
-              <Field id="rg-address" label="Address" optional className="sm:col-span-2">
+              <Field
+                id="rg-date"
+                label="Date"
+                error={err("date")}
+                hint={
+                  orderDate && orderDate < todayIST()
+                    ? "The sample date on the report. The report also shows the day it was released."
+                    : "Printed on the report. Choose an earlier date if the sample was taken then."
+                }
+              >
+                <Input
+                  id="rg-date"
+                  type="date"
+                  value={orderDate ?? todayIST()}
+                  max={todayIST()}
+                  onChange={(e) => {
+                    setOrderDate(e.target.value && e.target.value !== todayIST() ? e.target.value : null);
+                    setErrors((er) => ({ ...er, date: "" }));
+                  }}
+                  aria-invalid={errors.date ? true : undefined}
+                  aria-describedby={describedBy("rg-date", { hint: !errors.date, error: errors.date })}
+                />
+              </Field>
+              <Field id="rg-address" label="Address" optional>
                 <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
               </Field>
             </div>

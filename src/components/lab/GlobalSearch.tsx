@@ -3,13 +3,14 @@
 /**
  * Top-bar search with live suggestions: patients by name or mobile, and
  * orders by lab number. Choosing a patient opens their record; a lab number
- * (typed or scanned) opens that order; Enter with nothing chosen searches
+ * (typed or scanned, or just its digits) opens that order; Enter with nothing chosen searches
  * the Patients screen.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, ClipboardList, Search, UserRound } from "lucide-react";
+import { findByLabNo, isFullLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 
@@ -31,6 +32,7 @@ type Item =
   | { kind: "order"; id: string; lab_no: string; name: string; date: string; status: string }
   | { kind: "all"; q: string };
 
+const COLUMNS = "id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status";
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const STATUS: Record<string, string> = { registered: "To collect", collected: "Collected", in_progress: "Results pending", ready: "Ready", published: "Released", cancelled: "Cancelled" };
 
@@ -51,7 +53,7 @@ export function GlobalSearch() {
 
   useEffect(() => {
     const s = term.replace(/[,()"\\%*:]/g, " ").trim();
-    if (s.length < 2) {
+    if (s.length < 2 && !mayBeLabNo(s)) {
       void Promise.resolve().then(() => {
         setItems([]);
         setLoading(false);
@@ -62,19 +64,21 @@ export function GlobalSearch() {
     void Promise.resolve().then(() => setLoading(true));
     const t = window.setTimeout(async () => {
       const digits = s.replace(/\D/g, "");
-      const isLabNo = /^\d{6}-?\d*$/.test(s);
-      const filter = isLabNo ? `lab_no.ilike.${s}%` : digits.length >= 4 && digits.length >= s.replace(/\s/g, "").length - 2 ? `mobile.ilike.%${digits}%,lab_no.ilike.%${digits}%` : `patient_name.ilike.%${s}%`;
+      // One to three digits, or a whole lab number, can only be an order; more digits could also be part of a mobile.
+      const orderOnly = /^\d{1,3}$/.test(s) || /^\d{6}-\d*$/.test(s) || isFullLabNo(s);
+      const filter = digits.length >= 4 && digits.length >= s.replace(/\s/g, "").length - 2 ? `mobile.ilike.%${digits}%` : `patient_name.ilike.%${s}%`;
       // Orders, plus patients from reports uploaded before Nova Lab and patient records.
-      const [res, other] = await Promise.all([
-        db.from("lab_visits").select("id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status").or(filter).order("created_at", { ascending: false }).limit(150),
-        isLabNo ? Promise.resolve({ reports: [], records: [] }) : loadOtherSources(s, { reports: 100, records: 30 }),
+      const [byNumber, res, other] = await Promise.all([
+        findByLabNo<Row>(s, COLUMNS, 5),
+        orderOnly ? { data: [] } : db.from("lab_visits").select(COLUMNS).or(filter).order("created_at", { ascending: false }).limit(150),
+        orderOnly ? { reports: [], records: [] } : loadOtherSources(s, { reports: 100, records: 30 }),
       ]);
       if (stale) return;
       setLoading(false);
       const rows = (res.data ?? []) as Row[];
       const people = mergeQuick(rows, other.reports, other.records).map((p) => ({ kind: "patient" as const, key: p.key, name: p.name, detail: p.detail, visits: p.visits, reports: p.reports, last: p.last }));
-      const orders: Item[] = isLabNo ? rows.slice(0, 5).map((r) => ({ kind: "order", id: r.id, lab_no: r.lab_no, name: r.patient_name, date: r.visit_date, status: r.status })) : [];
-      setItems([...orders, ...(isLabNo ? [] : people.slice(0, 6)), { kind: "all", q: s }]);
+      const orders: Item[] = byNumber.map((r) => ({ kind: "order", id: r.id, lab_no: r.lab_no, name: r.patient_name, date: r.visit_date, status: r.status }));
+      setItems([...orders, ...people.slice(0, 6), { kind: "all", q: s }]);
       setActive(-1);
     }, 200);
     return () => {
@@ -110,13 +114,16 @@ export function GlobalSearch() {
 
   const submit = () => {
     if (active >= 0 && items[active]) return go(items[active]);
-    // A scanned label goes straight to its order.
-    const exact = items.find((i) => i.kind === "order" && i.lab_no === term);
-    if (exact) return go(exact);
-    if (term) go({ kind: "all", q: term });
+    if (!term) return;
+    if (!mayBeLabNo(term)) return go({ kind: "all", q: term });
+    // A scanned label, or a typed lab number that only one order has, goes straight to that order.
+    void findByLabNo<Row>(term, COLUMNS, 2).then((hits) => {
+      if (hits.length === 1) go({ kind: "order", id: hits[0].id, lab_no: hits[0].lab_no, name: hits[0].patient_name, date: hits[0].visit_date, status: hits[0].status });
+      else go({ kind: "all", q: term });
+    });
   };
 
-  const show = open && term.length >= 2;
+  const show = open && (term.length >= 2 || mayBeLabNo(term));
 
   return (
     <div ref={wrap} role="search" className="relative min-w-0 max-w-xl flex-1">
@@ -197,9 +204,9 @@ export function GlobalSearch() {
                       <ClipboardList className="size-4" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block font-mono font-semibold text-fg">{it.lab_no}</span>
+                      <span className="block truncate font-medium text-fg">{it.name}</span>
                       <span className="block truncate text-xs text-fg-subtle">
-                        {it.name} · {shortDate(it.date)}
+                        <span className="font-mono font-semibold">{it.lab_no}</span> · {shortDate(it.date)}
                       </span>
                     </span>
                     <span className="shrink-0 text-xs text-fg-subtle">{STATUS[it.status] ?? it.status}</span>
