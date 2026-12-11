@@ -285,3 +285,12 @@ points `lab_register_visit()` at it. Orders already made keep their number;
 bill numbers don't change. Apply only after the site version that reads the
 new numbers is live. Until it is applied, numbers stay as they were and the
 prefix box says it needs this update.
+
+## 20261211180000_lab_number_edit.sql (staff can correct a lab number)
+
+Clicking the lab number on an order lets staff change its digits.
+`lab_change_lab_no(order, new number)` enforces the rules: same letters and
+number of digits, at most 10 away, never a number already in use, and not once
+the report is released. Changes are kept in `lab_no_changes` (staff read only).
+`lab_next_lab_no()` now steps over numbers in use. Needs 20261211120000. Until
+it is applied, trying to change a number says it needs this update.
