@@ -9,10 +9,9 @@ import { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { Button, Checkbox, Drawer, Field, Input, Select, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { loadDoctorTestRates, saveDoctor, saveDoctorTestRates } from "@/lib/lab/api";
+import { loadDoctorTestRates, saveDoctor, saveDoctorTestRates, type DoctorTestRates } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { doctorName } from "@/lib/lab/people";
-import type { DoctorTestPct } from "@/lib/lab/referral";
 import type { LabDoctor } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 
@@ -55,11 +54,12 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     };
   }, []);
 
-  // Different cut for particular tests. ready is false until the doctor-test-rates update is applied.
+  // Different cut for particular tests. status is "missing" until the doctor-test-rates update is applied.
   const [tests, setTests] = useState<TestRow[] | null>(null);
-  const [ready, setReady] = useState(true);
-  const [savedCuts, setSavedCuts] = useState<DoctorTestPct>(new Map());
+  const [status, setStatus] = useState<DoctorTestRates["status"]>("ok");
   const [cuts, setCuts] = useState<OwnCut[]>([]);
+  // A new doctor saved on an earlier try whose test cuts then failed: a retry updates that row instead of adding a second doctor.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -72,8 +72,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
       const list = ((t.data ?? []) as TestRow[]).map((x) => ({ ...x, price_inr: Number(x.price_inr), referral_pct: x.referral_pct != null ? Number(x.referral_pct) : null }));
       const mine = (init && r.rates.get(init.id)) || new Map<string, number>();
       setTests(list);
-      setReady(r.ready);
-      setSavedCuts(mine);
+      setStatus(r.status);
       const name = (id: string) => list.find((x) => x.id === id)?.name ?? "";
       setCuts([...mine.entries()].map(([test_id, v]) => ({ test_id, pct: pctText(v) })).sort((a, b) => name(a.test_id).localeCompare(name(b.test_id))));
     })();
@@ -88,6 +87,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
   const addable = (tests ?? []).filter((t) => t.is_active && !cuts.some((c) => c.test_id === t.id));
 
   const save = async () => {
+    // Until the doctor's cuts have loaded, the list is empty, and saving it would remove them all.
+    if (!tests) return toast({ tone: "warning", title: "Still loading this doctor's test cuts", description: "Try again in a moment." });
     if (!f.name.trim()) return toast({ tone: "warning", title: "Enter the doctor's name" });
     if (f.referral_pct && !(Number(f.referral_pct) >= 0 && Number(f.referral_pct) <= 100)) return toast({ tone: "warning", title: "The usual % must be between 0 and 100" });
     const bad = cuts.find((c) => c.pct.trim() === "" || !(Number(c.pct) >= 0 && Number(c.pct) <= 100));
@@ -97,13 +98,14 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
       if (prefix.length < 2) return toast({ tone: "warning", title: "Use 2 to 5 letters for the lab number", description: "For example SH for Shree Hospital." });
       if (prefix === "NV") return toast({ tone: "warning", title: "NV is Nova's own prefix", description: "Leave the box blank to use NV, or choose other letters." });
       const { data: taken } = await staffSupabase.from("lab_doctors").select("id, name").eq("lab_prefix", prefix);
-      const other = ((taken ?? []) as Array<{ id: string; name: string }>).find((d) => d.id !== init?.id);
+      const other = ((taken ?? []) as Array<{ id: string; name: string }>).find((d) => d.id !== (init?.id ?? createdId));
       if (other) return toast({ tone: "warning", title: `${prefix} is already used by ${other.name}`, description: "Choose different letters." });
     }
     setBusy(true);
     try {
+      const id = init?.id ?? createdId;
       const saved = await saveDoctor({
-        ...(init ? { id: init.id } : {}),
+        ...(id ? { id } : {}),
         name: doctorName(f.name),
         qualification: f.qualification.trim() || null,
         clinic: f.clinic.trim() || null,
@@ -113,7 +115,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         referral_pct: f.referral_pct ? Number(f.referral_pct) : null,
         is_active: f.is_active,
       });
-      if (ready) await saveDoctorTestRates(saved.id, savedCuts, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
+      if (!init) setCreatedId(saved.id);
+      if (status === "ok") await saveDoctorTestRates(saved.id, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
       await onSaved();
       toast({ tone: "success", title: "Doctor saved" });
       onClose();
@@ -147,7 +150,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} onClick={() => void save()}>
+          <Button loading={busy} disabled={!tests} onClick={() => void save()}>
             Save
           </Button>
         </div>
@@ -205,8 +208,10 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           </div>
           {!tests ? (
             <p className="text-sm text-fg-subtle">Loading tests…</p>
-          ) : !ready ? (
+          ) : status === "missing" ? (
             <p className="text-sm text-fg-subtle">This needs one database update first. Until then the usual % (or the test&apos;s own %) is used for every test.</p>
+          ) : status === "error" ? (
+            <p className="text-sm text-danger">Couldn&apos;t load this doctor&apos;s test cuts, so they can&apos;t be changed right now. Close and open the doctor again. Saving keeps their cuts as they are.</p>
           ) : (
             <>
               {cuts.length ? (

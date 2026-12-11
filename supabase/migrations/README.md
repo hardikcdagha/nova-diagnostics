@@ -275,6 +275,15 @@ staff member reads and edits; public and patients can't. Additive, no data
 changes. Until it is applied, the app works exactly as before and the new
 list in the doctor drawer says it needs this update.
 
+## 20261206000000_doctor_test_rates_save.sql (save a doctor's test cuts in one step)
+
+Adds `lab_set_doctor_test_rates(doctor, rates)`, which saves a doctor's whole
+list of test cuts in one step: adds, changes and removes rows all or nothing,
+so a failed save leaves the cuts as they were. Runs as the caller, so the
+"staff only" rule on `lab_doctor_test_rates` still applies. One function, no
+table or data changes. Apply after `20261205120000_doctor_test_rates.sql`.
+Until it is applied, the doctor drawer saves the list row by row as before.
+
 ## 20261211120000_lab_number_format.sql (lab numbers like NV-00001)
 
 New orders get a prefix and one running number that never restarts:
