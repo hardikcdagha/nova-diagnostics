@@ -29,6 +29,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     name: init?.name ?? "",
     qualification: init?.qualification ?? "",
     clinic: init?.clinic ?? "",
+    lab_prefix: init?.lab_prefix ?? "",
     mobile: init?.mobile ?? "",
     email: init?.email ?? "",
     referral_pct: init?.referral_pct?.toString() ?? "",
@@ -36,6 +37,22 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
   });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
+
+  // The lab number prefix can be set once its database update is applied.
+  const [prefixReady, setPrefixReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void staffSupabase
+      .from("lab_doctors")
+      .select("lab_prefix")
+      .limit(1)
+      .then(({ error }) => {
+        if (live) setPrefixReady(!error);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Different cut for particular tests. status is "missing" until the doctor-test-rates update is applied.
   const [tests, setTests] = useState<TestRow[] | null>(null);
@@ -76,6 +93,14 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     if (f.referral_pct && !(Number(f.referral_pct) >= 0 && Number(f.referral_pct) <= 100)) return toast({ tone: "warning", title: "The usual % must be between 0 and 100" });
     const bad = cuts.find((c) => c.pct.trim() === "" || !(Number(c.pct) >= 0 && Number(c.pct) <= 100));
     if (bad) return toast({ tone: "warning", title: `Type a % from 0 to 100 for ${testOf(bad.test_id)?.name ?? "each test"}`, description: "Or remove that test from the list." });
+    const prefix = f.lab_prefix.trim();
+    if (prefixReady && prefix) {
+      if (prefix.length < 2) return toast({ tone: "warning", title: "Use 2 to 5 letters for the lab number", description: "For example SH for Shree Hospital." });
+      if (prefix === "NV") return toast({ tone: "warning", title: "NV is Nova's own prefix", description: "Leave the box blank to use NV, or choose other letters." });
+      const { data: taken } = await staffSupabase.from("lab_doctors").select("id, name").eq("lab_prefix", prefix);
+      const other = ((taken ?? []) as Array<{ id: string; name: string }>).find((d) => d.id !== (init?.id ?? createdId));
+      if (other) return toast({ tone: "warning", title: `${prefix} is already used by ${other.name}`, description: "Choose different letters." });
+    }
     setBusy(true);
     try {
       const id = init?.id ?? createdId;
@@ -84,6 +109,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         name: doctorName(f.name),
         qualification: f.qualification.trim() || null,
         clinic: f.clinic.trim() || null,
+        ...(prefixReady ? { lab_prefix: prefix || null } : {}),
         mobile: f.mobile.trim() || null,
         email: f.email.trim() || null,
         referral_pct: f.referral_pct ? Number(f.referral_pct) : null,
@@ -138,6 +164,30 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         </Field>
         <Field id="dr-clinic" label="Clinic or hospital" optional>
           <Input id="dr-clinic" value={f.clinic} onChange={(e) => set("clinic", e.target.value)} />
+        </Field>
+        <Field
+          id="dr-prefix"
+          label="Lab numbers start with"
+          optional
+          hint={
+            prefixReady === false
+              ? "This needs one database update first."
+              : init?.lab_prefix && f.lab_prefix === init.lab_prefix
+                ? `Orders from this referrer are numbered ${f.lab_prefix}-00001, ${f.lab_prefix}-00002 and so on, counted separately.`
+                : f.lab_prefix.length >= 2
+                  ? `New orders from this referrer are numbered ${f.lab_prefix}-00001, ${f.lab_prefix}-00002 and so on. Earlier orders keep their number.`
+                  : "Leave blank to use NV. Type SH, for example, to number this referrer's orders SH-00001, SH-00002."
+          }
+        >
+          <Input
+            id="dr-prefix"
+            value={f.lab_prefix}
+            disabled={!prefixReady}
+            autoComplete="off"
+            placeholder="NV"
+            onChange={(e) => set("lab_prefix", e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5))}
+            className="font-mono"
+          />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field id="dr-mobile" label="Mobile" optional>

@@ -88,7 +88,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
     roles: ALL,
     items: [
       { href: "/admin/lab/register", label: "New order", icon: UserPlus },
-      { href: "/admin/reports", label: "Reports", icon: ListChecks },
+      { href: "/admin/reports", label: "Reports and Orders", icon: ListChecks },
       { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
       { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
       { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
@@ -140,7 +140,7 @@ const PUBLIC_PATHS = new Set(["/admin/login", "/admin/accept-invite"]);
 function isActiveLink(href: string, pathname: string | null) {
   if (!pathname) return false;
   const path = pathname.replace(/\/$/, "");
-  // Reports opens on Released reports and also covers the day-by-day orders list, an open order and its Send page.
+  // Reports and Orders opens on its list and also covers the day-by-day orders list, an open order and its Send page.
   if (href === "/admin/reports") return path === href || path === "/admin/lab" || path.startsWith("/admin/lab/visit") || path.startsWith("/admin/lab/send");
   return path === href || path.startsWith(`${href}/`);
 }

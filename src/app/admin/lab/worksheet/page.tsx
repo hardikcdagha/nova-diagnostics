@@ -85,7 +85,7 @@ export default function WorksheetPage() {
         .sort((a, b) => a.position - b.position),
     }))
     .filter((x) => x.items.length)
-    .sort((a, b) => Number(b.v.priority === "urgent") - Number(a.v.priority === "urgent") || a.v.lab_no.localeCompare(b.v.lab_no));
+    .sort((a, b) => Number(b.v.priority === "urgent") - Number(a.v.priority === "urgent") || a.v.lab_no.localeCompare(b.v.lab_no, undefined, { numeric: true }));
   const total = sheet.reduce((n, x) => n + x.items.length, 0);
 
   const print = () => {

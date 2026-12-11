@@ -218,9 +218,16 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
       ["Age / Sex", [ageText(v), sex].filter(Boolean).join(" / ") || "-"],
       ["Referred By", doctor || "Self"],
     ];
+    // An order dated earlier than it was made also says when the report was really released.
+    const dayIST = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const right: Array<[string, string]> = [
       ["Sample ID", v.lab_no],
-      ["Date", fmtDate(v.visit_date)],
+      ...(v.visit_date < dayIST(v.created_at)
+        ? ([
+            ["Sample Date", fmtDate(v.visit_date)],
+            ["Reported On", fmtDate(dayIST(v.published_at ?? new Date().toISOString()))],
+          ] as Array<[string, string]>)
+        : ([["Date", fmtDate(v.visit_date)]] as Array<[string, string]>)),
     ];
     const rowH = 16;
     const h = 14 + left.length * rowH;

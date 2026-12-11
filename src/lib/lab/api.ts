@@ -3,6 +3,7 @@
  * signed-in staff session; row security in the database allows staff only.
  */
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
+import { labNoFilters } from "./labNo";
 import type { DoctorTestPct } from "./referral";
 import type {
   LabCentre,
@@ -263,7 +264,8 @@ export async function loadWorklist(opts: { from: string; to: string; search?: st
     .limit(300);
   const s = opts.search?.replace(/[,()"\\%*:]/g, " ").trim();
   if (s) {
-    q = q.or(`lab_no.ilike.%${s}%,patient_name.ilike.%${s}%,mobile.ilike.%${s}%`);
+    // One to three digits can only be a lab number; more could also be part of a mobile.
+    q = q.or(/^\d{1,3}$/.test(s) ? labNoFilters(s).concat(`lab_no.eq.${s}`).join(",") : [...labNoFilters(s), `lab_no.ilike.%${s}%`, `patient_name.ilike.%${s}%`, `mobile.ilike.%${s}%`].join(","));
   } else {
     q = q.gte("visit_date", opts.from).lte("visit_date", opts.to);
   }

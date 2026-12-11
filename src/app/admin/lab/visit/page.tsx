@@ -311,7 +311,7 @@ function VisitInner() {
       description: [
         ...notes,
         again
-          ? "A new report and link are created with the changes. Revoke the old link under Reports if it should stop working."
+          ? "A new report and link are created with the changes. Revoke the old link under Reports and Orders if it should stop working."
           : bundle.visit.mobile
             ? `The results are signed in your name. The report gets a secure link for ${normalizeIndianMobile(bundle.visit.mobile)}.`
             : "The results are signed in your name. There's no mobile on this order, so print or download the report, or email it, on the next page.",
@@ -352,7 +352,7 @@ function VisitInner() {
       title: `Cancel ${bundle.visit.lab_no}?`,
       description:
         bundle.visit.status === "published"
-          ? "It drops out of the worklist, insights and reagent counts. The published report link still works: revoke it under Reports if needed. Payments stay in the ledger; refund them on the Bill tab."
+          ? "It drops out of the worklist, insights and reagent counts. The published report link still works: revoke it under Reports and Orders if needed. Payments stay in the ledger; refund them on the Bill tab."
           : "It drops out of the worklist, insights and reagent counts. Payments stay in the ledger; refund them on the Bill tab.",
       confirmLabel: "Cancel visit",
       cancelLabel: "Keep it",
@@ -403,7 +403,7 @@ function VisitInner() {
     return (
       <div className="flex flex-col gap-4">
         <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Reports
+          Reports and Orders
         </Button>
         <Alert tone="danger">{error}</Alert>
         {id ? (
@@ -455,7 +455,7 @@ function VisitInner() {
     <div className="flex flex-col gap-6 pb-24">
       <div className="flex flex-col gap-3">
         <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
-          Reports
+          Reports and Orders
         </Button>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">

@@ -6,9 +6,9 @@ import { FlaskConical, RefreshCw, Search, UserPlus } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Input, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { loadWorklist, type WorklistRow } from "@/lib/lab/api";
 import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
+import { findByLabNo, isFullLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { todayIST } from "@/lib/staff";
-import { staffSupabase } from "@/lib/supabase/staffClient";
 
 type Stage = "pending" | "verify" | "publish" | "published" | "cancelled";
 type Filter = "all" | Stage;
@@ -111,13 +111,12 @@ export default function LabWorklistPage() {
               // A barcode scanner types the lab number and presses Enter: open that visit.
               if (e.key !== "Enter") return;
               const code = search.trim();
-              if (!/^\d{6}-\d{3,}$/.test(code)) return;
+              if (!mayBeLabNo(code)) return;
               e.preventDefault();
               void (async () => {
-                const { data } = await staffSupabase.from("lab_visits").select("id").eq("lab_no", code).maybeSingle();
-                const hit = data as { id: string } | null;
-                if (hit) router.push(`/admin/lab/visit/?id=${hit.id}`);
-                else setError(`No visit with lab number ${code}.`);
+                const hits = await findByLabNo<{ id: string }>(code, "id", 2);
+                if (hits.length === 1) router.push(`/admin/lab/visit/?id=${hits[0].id}`);
+                else if (!hits.length && isFullLabNo(code)) setError(`No visit with lab number ${code}.`);
               })();
             }}
             autoFocus
