@@ -315,6 +315,22 @@ export async function updateVisit(id: string, patch: Partial<LabVisit>) {
   must(await db.from("lab_visits").update(patch).eq("id", id), "Couldn't update the visit.");
 }
 
+/** Changes an order's lab number. The database function holds the rules (format, reach, no repeats) and returns the saved number. */
+export async function changeLabNo(id: string, labNo: string): Promise<string> {
+  const res = await db.rpc("lab_change_lab_no", { p_visit: id, p_lab_no: labNo });
+  if (res.error) {
+    console.error("[lab] change lab number", res.error.message);
+    if (/Could not find the function|schema cache/i.test(res.error.message ?? "")) {
+      throw new LabError("Changing lab numbers needs one database update first (20261211180000).");
+    }
+    if (res.error.code === "42501") throw new LabError("You don't have access to change this. Sign in again.");
+    // The function's own messages (P0001, P0002) are written for staff.
+    if (res.error.code === "P0001" || res.error.code === "P0002") throw new LabError(res.error.message);
+    throw new LabError("The lab number couldn't be changed. Check your connection and try again.");
+  }
+  return res.data as string;
+}
+
 export async function addPayment(invoiceId: string, amount: number, mode: PaymentMode, reference: string | null) {
   must(await db.from("lab_payments").insert({ invoice_id: invoiceId, amount_inr: amount, mode, reference }), "Couldn't record the payment.");
 }
