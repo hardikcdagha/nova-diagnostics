@@ -49,9 +49,13 @@ export async function whatsappConnected(): Promise<boolean | null> {
   }
 }
 
-/** Sends the report to the patient: the PDF with a short message and the link. */
-export async function sendReportOnWhatsApp(reportId: string): Promise<{ pdf: boolean }> {
-  const { ok, json } = await call({ action: "report", report_id: reportId });
+/**
+ * Sends the report to the patient: the PDF with a short message and the link.
+ * `to` is a mobile typed on the Send page for an order with no mobile; the
+ * server uses it only when the report has none, and doesn't save it.
+ */
+export async function sendReportOnWhatsApp(reportId: string, to?: string): Promise<{ pdf: boolean }> {
+  const { ok, json } = await call({ action: "report", report_id: reportId, ...(to ? { to } : {}) });
   if (!ok || json.success !== true) {
     const code = typeof json.error === "string" ? json.error : "";
     throw new Error(MESSAGES[code] ?? "The WhatsApp message couldn't be sent. Try again, or use Open in WhatsApp.");
