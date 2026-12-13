@@ -41,7 +41,10 @@ const MUTED = rgb(0.42, 0.42, 0.42);
 const RULE_STRONG = rgb(0.17, 0.17, 0.17);
 const RULE = rgb(0.72, 0.72, 0.72);
 const RULE_LIGHT = rgb(0.86, 0.86, 0.86);
-const ABNORMAL = rgb(0.65, 0.1, 0.1);
+// Out-of-range results print in black: bold with an H or L beside them, no red (the lab's choice).
+const ABNORMAL = INK;
+// Shown with two digits, as the lab writes them: 3 prints as 03.
+const TWO_DIGITS = new Set(["EOS", "MONO"]);
 
 const LH = 12.5; // line height of result rows
 const HEADER_BOTTOM = H - 98; // the logo block ends here on every page
@@ -360,8 +363,9 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         }
 
         const name = p.print_name || p.name;
-        const display =
+        let display =
           r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? "");
+        if (TWO_DIGITS.has(p.code) && /^\d$/.test(display)) display = `0${display}`;
 
         if (p.result_type === "memo") {
           const lines = wrap(regular, display, 9, RIGHT - 4 - C.name.x);
