@@ -128,6 +128,7 @@ function VisitInner() {
   const [saveState, setSaveState] = useState<{ kind: "idle" | "saving" | "saved" | "failed"; at?: string; msg?: string }>({ kind: "idle" });
   const [callFor, setCallFor] = useState<Row | null>(null);
   const inputs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>>({});
+  const saveBar = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     if (!id) {
@@ -452,8 +453,24 @@ function VisitInner() {
     if (next) inputs.current[next]?.focus();
   };
 
+  // Tab or Enter to the next box: the browser only scrolls it just into the window, where the top bar or the
+  // Save bar at the bottom can still cover it. Bring it to the middle of the part of the page you can see.
+  const keepInView = (e: React.FocusEvent<HTMLDivElement>) => {
+    const el = e.target as HTMLElement;
+    if (!e.currentTarget.contains(el) || saveBar.current?.contains(el)) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== el) return;
+      const r = el.getBoundingClientRect();
+      const top = (document.querySelector(".staff-shell header")?.getBoundingClientRect().bottom ?? 0) + 12;
+      const bottom = (saveBar.current?.getBoundingClientRect().top ?? window.innerHeight) - 12;
+      if (r.top >= top && r.bottom <= bottom) return;
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollBy({ top: (r.top + r.bottom) / 2 - (top + bottom) / 2, behavior: calm ? "auto" : "smooth" });
+    });
+  };
+
   return (
-    <div className="flex flex-col gap-6 pb-24">
+    <div className="flex flex-col gap-6 pb-24" onFocusCapture={keepInView}>
       <div className="flex flex-col gap-3">
         <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
           Reports and Orders
@@ -627,7 +644,7 @@ function VisitInner() {
             </Card>
           ))}
 
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:left-64">
+          <div ref={saveBar} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:left-64">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
               <p className="text-sm text-fg-muted" aria-live="polite">
                 {saveState.kind === "saving" ? <b className="text-fg">Saving… · </b> : saveState.kind === "failed" ? (
