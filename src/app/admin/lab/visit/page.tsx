@@ -63,26 +63,38 @@ type Pair = { r: LabResult; p: LabParameter };
  * formulas; calculated values can feed other formulas (for example LDL into
  * the LDL/HDL ratio), so it runs a few passes. Values are rounded to the
  * printed decimals before they feed anything else, as on the report.
+ *
+ * One order can hold the same line twice, e.g. WBC and Eosinophils in both a
+ * CBC and an AEC. A formula uses the values typed in its own test first, then
+ * a value typed anywhere else on the order. An empty box never hides a value
+ * typed in another test.
  */
 function deriveValues(base: Pair[], text: Record<string, string>, autoFill: (id: string) => boolean, ctx: Record<string, number>) {
-  const byCode: Record<string, number | null> = { ...ctx };
+  const shared: Record<string, number | null> = { ...ctx };
+  const own: Record<string, Record<string, number | null>> = {};
+  const put = (testId: string, code: string, n: number | null) => {
+    (own[testId] ??= {})[code] = n;
+    if (n != null || !(code in shared)) shared[code] = n;
+  };
   const formulaRows = base.filter(({ r, p }) => p.formula && (p.result_type === "calculated" || (p.result_type === "numeric" && autoFill(r.id))));
   const ids = new Set(formulaRows.map((x) => x.r.id));
   for (const { r, p } of base) {
-    if (!ids.has(r.id) && p.result_type !== "calculated") byCode[p.code] = parseNumeric(text[r.id] ?? "");
+    if (!ids.has(r.id) && p.result_type !== "calculated") put(r.visit_test_id, p.code, parseNumeric(text[r.id] ?? ""));
   }
   const out: Record<string, number | null> = {};
   for (let pass = 0; pass < 4; pass++) {
     for (const { r, p } of formulaRows) {
+      const values = { ...shared };
+      for (const [code, v] of Object.entries(own[r.visit_test_id] ?? {})) if (v != null) values[code] = v;
       let n: number | null = null;
       try {
-        n = evaluateFormula(p.formula!, byCode);
+        n = evaluateFormula(p.formula!, values);
       } catch {
         n = null;
       }
       if (n != null) n = Number(n.toFixed(p.decimals));
       out[r.id] = n;
-      byCode[p.code] = n;
+      put(r.visit_test_id, p.code, n);
     }
   }
   return out;
@@ -470,7 +482,7 @@ function VisitInner() {
   };
 
   return (
-    <div className="flex flex-col gap-6 pb-24" onFocusCapture={keepInView}>
+    <div className="flex flex-col gap-6 pb-32" onFocusCapture={keepInView}>
       <div className="flex flex-col gap-3">
         <Button href="/admin/reports/" variant="ghost" size="sm" icon={<ArrowLeft />} className="self-start">
           Reports and Orders
@@ -645,8 +657,8 @@ function VisitInner() {
           ))}
 
           <div ref={saveBar} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:left-64">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-              <p className="text-sm text-fg-muted" aria-live="polite">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+              <p className="text-[0.9375rem] text-fg-muted" aria-live="polite">
                 {saveState.kind === "saving" ? <b className="text-fg">Saving… · </b> : saveState.kind === "failed" ? (
                   <b className="text-danger">
                     Not saved: {saveState.msg} Your values are kept.{" "}
@@ -660,12 +672,12 @@ function VisitInner() {
                 {pendingCount ? ` · ${pendingCount} blank (left off the report)` : ""}
                 {diffProblem ? <b className="text-danger"> · Differential {differentialMessage(diffProblem)}</b> : null}
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" size="sm" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
+              <div className="flex flex-wrap gap-3">
+                <Button variant="secondary" size="lg" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
                   Save
                 </Button>
                 {v.status === "published" && !dirtyCount && !toVerify.length ? null : (
-                  <Button size="sm" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
+                  <Button size="lg" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
                     {v.status === "published" ? "Publish corrected" : "Publish report"}
                   </Button>
                 )}
