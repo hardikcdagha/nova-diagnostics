@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+
 import { CheckCircle2, Copy, Eye, FileText, Layers, MessageCircle, UploadCloud, UserCheck, X } from "lucide-react";
 import { Alert, Button, Card, Field, Input, describedBy, useFeedback } from "@/components/ds";
 import { siteConfig } from "@/config/site";
@@ -10,6 +10,7 @@ import { displayName, isStaffNumber, last10, todayIST, whatsappLink } from "@/li
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Patient } from "@/lib/supabase/types";
 import { cn, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { openPage } from "@/lib/lab/openPage";
 
 const MAX_BYTES = 52_428_800; // 50 MB
 
@@ -62,7 +63,6 @@ const ids: Record<FieldKey, string> = {
 type Result = { reportId: string; reportNumber: string; name: string; mobile: string; email: string | null; token: string; message: string };
 
 export default function UploadReportPage() {
-  const router = useRouter();
   const { toast, confirm } = useFeedback();
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
@@ -384,7 +384,7 @@ export default function UploadReportPage() {
             Upload another report
           </Button>
           {result.reportId ? (
-            <Button onClick={() => router.push(`/admin/reports/?id=${result.reportId}`)} className="sm:flex-1">
+            <Button onClick={() => openPage(`/admin/reports/?id=${result.reportId}`)} className="sm:flex-1">
               {result.email ? "Open report to email it" : "Open report"}
             </Button>
           ) : null}

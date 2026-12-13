@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+
 import { FlaskConical, RefreshCw, Search, UserPlus } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Input, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { loadWorklist, type WorklistRow } from "@/lib/lab/api";
@@ -9,6 +9,7 @@ import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
 import { findByLabNo, isFullLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { todayIST } from "@/lib/staff";
+import { openPage } from "@/lib/lab/openPage";
 
 type Stage = "pending" | "verify" | "publish" | "published" | "cancelled";
 type Filter = "all" | Stage;
@@ -35,7 +36,6 @@ function timeIST(iso: string) {
 }
 
 export default function LabWorklistPage() {
-  const router = useRouter();
   const [date, setDate] = useState(todayIST());
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -115,7 +115,7 @@ export default function LabWorklistPage() {
               e.preventDefault();
               void (async () => {
                 const hits = await findByLabNo<{ id: string }>(code, "id", 2);
-                if (hits.length === 1) router.push(`/admin/lab/visit/?id=${hits[0].id}`);
+                if (hits.length === 1) openPage(`/admin/lab/visit/?id=${hits[0].id}`);
                 else if (!hits.length && isFullLabNo(code)) setError(`No visit with lab number ${code}.`);
               })();
             }}
@@ -179,7 +179,7 @@ export default function LabWorklistPage() {
                 const done = row.lab_results.filter((r) => r.status !== "pending").length;
                 const bal = balanceOf(row);
                 return (
-                  <TR key={row.id} interactive onClick={() => router.push(`/admin/lab/visit/?id=${row.id}`)}>
+                  <TR key={row.id} interactive onClick={() => openPage(`/admin/lab/visit/?id=${row.id}`)}>
                     <TD className="whitespace-nowrap font-mono text-sm">
                       <a href={`/admin/lab/visit/?id=${row.id}`} onClick={(e) => e.preventDefault()} className="font-semibold text-fg hover:text-accent">
                         {row.lab_no}

@@ -229,6 +229,24 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
     return () => window.clearTimeout(t);
   }, []);
 
+  // Every link to a staff page (the menu, "← Reports and Orders", links in lists) opens it as a fresh page
+  // load, like pressing refresh. Moving between pages in place sometimes kept the previous patient's order
+  // on screen. Ctrl/Cmd-click, middle-click and new-tab links still work as usual.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || !url.pathname.startsWith("/admin/")) return;
+      if (url.hash && url.pathname === window.location.pathname && url.search === window.location.search) return;
+      e.preventDefault();
+      window.location.assign(url.href);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
   // Open work per queue: everything not completed, cancelled or closed.
   useEffect(() => {
     if (!staffEmail || isPreviewRoute) return;

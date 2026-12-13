@@ -8,11 +8,12 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ArrowRight, ClipboardList, Search, UserRound } from "lucide-react";
 import { findByLabNo, isFullLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
+import { openPage } from "@/lib/lab/openPage";
 
 type Row = {
   id: string;
@@ -39,7 +40,6 @@ const STATUS: Record<string, string> = { registered: "To collect", collected: "C
 export const GLOBAL_SEARCH_ID = "staff-global-search";
 
 export function GlobalSearch() {
-  const router = useRouter();
   const pathname = usePathname();
   const listId = useId();
   const wrap = useRef<HTMLDivElement>(null);
@@ -98,7 +98,7 @@ export function GlobalSearch() {
 
   const toPatients = (query: string, person: string | null) => {
     const href = `/admin/lab/patients/?q=${encodeURIComponent(query)}${person ? `&p=${encodeURIComponent(person)}` : ""}`;
-    router.push(href);
+    openPage(href);
     // The Patients screen stays mounted when it is already open, so tell it directly.
     if (pathname?.startsWith("/admin/lab/patients")) window.dispatchEvent(new CustomEvent("nova:patient-search", { detail: { q: query, p: person } }));
   };
@@ -107,7 +107,7 @@ export function GlobalSearch() {
     setOpen(false);
     setQ("");
     (document.getElementById(GLOBAL_SEARCH_ID) as HTMLInputElement | null)?.blur();
-    if (it.kind === "order") router.push(`/admin/lab/visit/?id=${it.id}`);
+    if (it.kind === "order") openPage(`/admin/lab/visit/?id=${it.id}`);
     else if (it.kind === "patient") toPatients(it.name, it.key);
     else toPatients(it.q, null);
   };

@@ -17,6 +17,7 @@ import { DoctorDrawer } from "@/components/lab/DoctorDrawer";
 import { doctorPeriod, loadDoctorMoney, monthEnd, type DoctorMoney } from "@/lib/lab/doctorMoney";
 import { rupees } from "@/lib/lab/logic";
 import { todayIST } from "@/lib/staff";
+import { openPage } from "@/lib/lab/openPage";
 
 const viewHref = (id: string) => `/admin/lab/doctors/view/?id=${encodeURIComponent(id)}`;
 
@@ -164,7 +165,7 @@ export default function DoctorsPage() {
             </THead>
             <TBody>
               {list.map(({ doctor: d, month: m, different }) => (
-                <TR key={d.id} interactive onClick={() => router.push(viewHref(d.id))}>
+                <TR key={d.id} interactive onClick={() => openPage(viewHref(d.id))}>
                   <TD>
                     <span className="font-medium text-fg">{d.name}</span>
                     {!d.is_active ? <Badge className="ml-2">Inactive</Badge> : null}
@@ -194,7 +195,7 @@ export default function DoctorsPage() {
           value="new"
           onClose={() => setAdding(false)}
           onSaved={async (saved) => {
-            if (saved) router.push(viewHref(saved.id));
+            if (saved) openPage(viewHref(saved.id));
             else await load();
           }}
         />
