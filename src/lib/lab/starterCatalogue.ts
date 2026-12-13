@@ -66,7 +66,7 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "AEC", name: "Absolute eosinophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {EOS} / 100", ranges: [any(20, 500)] },
   { code: "ABC", name: "Absolute basophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {BASO} / 100", ranges: [any(0, 100)] },
   // Peripheral smear findings, typed in words (e.g. "Absent", "Mild hypochromia", "Adequate").
-  { code: "PS_WBC", name: "Abnormalities of leucocytes", type: "text", dept: H, sub: "Peripheral smear findings" },
+  { code: "PS_WBC", name: "Abnormalities of leucocytes", type: "option", options: ["Normal", "Leucocytosis", "Eosinophilia", "Leucopenia", "Neutrophilic leucocytosis"], dept: H, sub: "Peripheral smear findings" },
   { code: "PS_RBC", name: "Abnormalities of erythrocytes", type: "text", dept: H },
   { code: "PS_PLT", name: "Platelets on smear", type: "text", dept: H },
   { code: "PLT", name: "Platelet count", unit: "/cumm", dec: 0, dept: H, ranges: [any(150000, 450000, { critical_low: 50000, critical_high: 1000000 })] },

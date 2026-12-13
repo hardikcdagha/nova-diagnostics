@@ -294,3 +294,13 @@ number of digits, at most 10 away, never a number already in use, and not once
 the report is released. Changes are kept in `lab_no_changes` (staff read only).
 `lab_next_lab_no()` now steps over numbers in use. Needs 20261211120000. Until
 it is applied, trying to change a number says it needs this update.
+
+## 20261213120000_shared_mobile_and_wbc_options.sql (shared mobiles; leucocyte picklist)
+
+Family members can share a mobile: drops any unique rule on `patients.mobile` /
+`normalized_mobile` (kept as plain indexes for lookups). Before this, New order
+failed with "That code is already used" for a second person on the same number.
+Stops without changing anything if a database function upserts patients by
+mobile. Also turns CBC "Abnormalities of leucocytes" (`PS_WBC`) into a picklist:
+Normal, Leucocytosis, Eosinophilia, Leucopenia, Neutrophilic leucocytosis.
+Results already typed keep their wording. No rows are deleted.
