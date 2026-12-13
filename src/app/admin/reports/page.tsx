@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -50,6 +50,7 @@ import { cn } from "@/lib/utils";
 import { labNoInPath, matchesLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { rupees } from "@/lib/lab/logic";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
+import { openPage } from "@/lib/lab/openPage";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -163,7 +164,6 @@ function AdminReportsContent() {
   const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
   const [openBills, setOpenBills] = useState<Record<string, { amount: number; balance: number }>>({});
   const [ordersError, setOrdersError] = useState<string | null>(null);
-  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
@@ -312,13 +312,13 @@ function AdminReportsContent() {
   // An unfinished order opens for result entry. A Nova Lab report opens its order (results and
   // bill); an uploaded EzyReports PDF opens its panel.
   const openRow = (row: Row) => {
-    if (row.kind === "order") router.push(`/admin/lab/visit/?id=${row.o.id}`);
+    if (row.kind === "order") openPage(`/admin/lab/visit/?id=${row.o.id}`);
     else openReport(row.id);
   };
   const openReport = (id: string) => {
     const r = reports.find((x) => x.id === id);
     const visitId = r ? orderByLabNo[labNoOf(r.file_path) ?? ""]?.id : undefined;
-    if (visitId) router.push(`/admin/lab/visit/?id=${visitId}`);
+    if (visitId) openPage(`/admin/lab/visit/?id=${visitId}`);
     else setSelectedId(id);
   };
   const closeReport = useCallback(() => setSelectedId(null), []);

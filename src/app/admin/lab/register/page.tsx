@@ -17,6 +17,7 @@ import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
 import { countText, doctorName, loadOtherSources, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
+import { openPage } from "@/lib/lab/openPage";
 
 type Sex = "female" | "male" | "other";
 
@@ -610,7 +611,7 @@ function LabRegisterForm() {
       }
       if (enterResults) {
         toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
-        router.push(`/admin/lab/visit/?id=${res.visit_id}`);
+        openPage(`/admin/lab/visit/?id=${res.visit_id}`);
         return;
       }
       void openBill(res.visit_id, true, billWin);

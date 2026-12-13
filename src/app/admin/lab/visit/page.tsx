@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
@@ -31,6 +31,7 @@ import { LabNoEditor } from "@/components/lab/LabNoEditor";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { openPage } from "@/lib/lab/openPage";
 
 type Row = {
   r: LabResult;
@@ -118,7 +119,6 @@ function typedOver(b: VisitBundle) {
 
 function VisitInner() {
   const id = useSearchParams().get("id") ?? "";
-  const router = useRouter();
   const { toast, confirm } = useFeedback();
   const [bundle, setBundle] = useState<VisitBundle | null>(null);
   const [error, setError] = useState("");
@@ -345,7 +345,7 @@ function VisitInner() {
       const res = await publishReport(b, bytes, label.length > 120 ? `${label.slice(0, 117)}...` : label);
       toast({ tone: "success", title: again ? "Corrected report published" : "Report published", description: res.reportNumber });
       // Next: send it, download it or print it.
-      router.push(`/admin/lab/send/?id=${id}&new=1`);
+      openPage(`/admin/lab/send/?id=${id}&new=1`);
       return;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
@@ -400,7 +400,7 @@ function VisitInner() {
     try {
       await deleteVisit(vv.id);
       toast({ tone: "success", title: `${vv.lab_no} deleted` });
-      router.push("/admin/reports/");
+      openPage("/admin/reports/");
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't delete", description: e instanceof Error ? e.message : undefined });
     }
@@ -1242,10 +1242,16 @@ function CriticalCallDrawer({ row, visitId, doctor, onClose, onSaved }: { row: R
   );
 }
 
+/** A different order always starts from scratch, so nothing of the last patient's order can stay on screen. */
+function VisitForId() {
+  const id = useSearchParams().get("id") ?? "";
+  return <VisitInner key={id} />;
+}
+
 export default function LabVisitPage() {
   return (
     <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-      <VisitInner />
+      <VisitForId />
     </Suspense>
   );
 }

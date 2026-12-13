@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+
 import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Segmented, Skeleton, useFeedback } from "@/components/ds";
 import { explain } from "@/lib/lab/api";
@@ -18,6 +18,7 @@ import { todayIST, whatsappLink } from "@/lib/staff";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { openPage } from "@/lib/lab/openPage";
 
 type Visit = {
   id: string;
@@ -74,7 +75,6 @@ function stage(v: Visit): keyof typeof STAGE {
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export default function PatientsPage() {
-  const router = useRouter();
   const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [q, setQ] = useState("");
@@ -140,7 +140,7 @@ export default function PatientsPage() {
       if (isFullLabNo(s)) {
         const hit = rows.find((r) => r.lab_no === s.toUpperCase());
         if (hit) {
-          router.push(`/admin/lab/visit/?id=${hit.id}`);
+          openPage(`/admin/lab/visit/?id=${hit.id}`);
           return;
         }
       }
@@ -157,7 +157,7 @@ export default function PatientsPage() {
     return () => {
       stale = true;
     };
-  }, [query, router, reload]);
+  }, [query, reload]);
 
   const people = useMemo(() => {
     const m = new Map<string, Person>();
@@ -294,7 +294,7 @@ export default function PatientsPage() {
             if (e.key !== "Enter" || !mayBeLabNo(q)) return;
             const typed = q.trim();
             void findByLabNo<{ id: string }>(typed, "id", 2).then((hits) => {
-              if (hits.length === 1) router.push(`/admin/lab/visit/?id=${hits[0].id}`);
+              if (hits.length === 1) openPage(`/admin/lab/visit/?id=${hits[0].id}`);
             });
           }}
           aria-label="Search patients"
