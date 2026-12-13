@@ -13,7 +13,9 @@ export type ButtonVariant =
   /** White button for dark (ink) sections. */
   | "inverse"
   /** Outlined button for dark (ink) sections. */
-  | "inverse-outline";
+  | "inverse-outline"
+  /** A third filled colour (amber) for when two filled buttons sit together. */
+  | "warm";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const base =
@@ -27,6 +29,7 @@ const variants: Record<ButtonVariant, string> = {
   danger: "border border-danger bg-danger text-fg-inverse shadow-sm hover:bg-[#9a1c27]",
   inverse: "border border-white bg-white text-ink-950 shadow-sm hover:border-teal-50 hover:bg-teal-50",
   "inverse-outline": "border border-white/25 bg-white/5 text-fg-inverse hover:border-white/45 hover:bg-white/10",
+  warm: "border border-amber-700 bg-amber-700 text-fg-inverse shadow-sm hover:border-amber-800 hover:bg-amber-800",
   link: "border-0 bg-transparent p-0 text-accent underline-offset-4 hover:text-accent-hover hover:underline",
 };
 
