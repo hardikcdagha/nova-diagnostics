@@ -14,10 +14,11 @@ export type StatementRow = { lab_no: string; date: string; patient: string; test
 export type StatementPayment = { date: string; mode: string; reference?: string | null; amount: number };
 export type StatementInput = {
   doctor: { name: string; qualification?: string | null; clinic?: string | null; mobile?: string | null };
-  month: string; // YYYY-MM
+  from: string; // YYYY-MM-DD, first day covered
+  to: string; // YYYY-MM-DD, last day covered (a whole month prints as that month)
   rows: StatementRow[];
   carried: number; // owed from earlier months (negative = paid ahead)
-  payments: StatementPayment[]; // made during the month
+  payments: StatementPayment[]; // made during the period
   basis: string; // how the cut was worked out, in words
   letterhead?: boolean;
 };
@@ -44,10 +45,15 @@ const fmtDay = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDa
 
 export async function buildDoctorStatementPdf(input: StatementInput): Promise<Uint8Array> {
   const withLetterhead = input.letterhead !== false;
-  const [yy, mm] = input.month.split("-").map(Number);
-  const monthText = new Date(Date.UTC(yy, mm - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+  const [yy, mm] = input.from.split("-").map(Number);
   const lastDay = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
-  const period = `01 - ${String(lastDay).padStart(2, "0")} ${monthText}`;
+  const fullMonth = input.from.endsWith("-01") && input.to === `${input.from.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`;
+  const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  // monthText: "December 2026" for a whole month, else the dates.
+  const monthText = fullMonth ? new Date(Date.UTC(yy, mm - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : input.from === input.to ? longDay(input.from) : `${longDay(input.from)} to ${longDay(input.to)}`;
+  const period = fullMonth ? `01 - ${String(lastDay).padStart(2, "0")} ${monthText}` : monthText;
+  const short = fullMonth ? monthText.split(" ")[0] : "these dates";
+  const inPeriod = fullMonth ? "this month" : "between these dates";
 
   const doc = await PDFDocument.create();
   doc.setTitle(`Doctor statement ${monthText} - ${input.doctor.name}`);
@@ -139,8 +145,15 @@ export async function buildDoctorStatementPdf(input: StatementInput): Promise<Ui
       ["Mobile", input.doctor.mobile ? input.doctor.mobile.replace(/\D/g, "").slice(-10) : "-"],
     ];
     const right: Array<[string, string]> = [
-      ["Month", monthText],
-      ["Period", period],
+      ...(fullMonth
+        ? ([
+            ["Month", monthText],
+            ["Period", period],
+          ] as Array<[string, string]>)
+        : ([
+            ["From", longDay(input.from)],
+            ["To", longDay(input.to)],
+          ] as Array<[string, string]>)),
       ["Orders", String(input.rows.length)],
     ];
     const boxTop = top - 26;
@@ -172,7 +185,7 @@ export async function buildDoctorStatementPdf(input: StatementInput): Promise<Ui
 
   // Orders.
   if (!input.rows.length) {
-    text("No referred orders this month.", X.lab, y, 9, italic, MUTED);
+    text(`No referred orders ${inPeriod}.`, X.lab, y, 9, italic, MUTED);
     y -= 18;
   }
   input.rows.forEach((r, i) => {
@@ -209,9 +222,9 @@ export async function buildDoctorStatementPdf(input: StatementInput): Promise<Ui
     ["Total charges (TC)", money(totals.tc)],
     ["Concession (CON)", `- ${money(totals.con)}`],
     ["Net billed", money(totals.tc - totals.con)],
-    [`Doctor's cut for ${monthText.split(" ")[0]}`, money(totals.pro), true],
-    [input.carried < 0 ? "Paid ahead earlier" : "Due from earlier months", input.carried < 0 ? `- ${money(-input.carried)}` : money(input.carried)],
-    ["Paid this month", `- ${money(paid)}`],
+    [`Doctor's cut for ${short}`, money(totals.pro), true],
+    [input.carried < 0 ? "Paid ahead earlier" : fullMonth ? "Due from earlier months" : "Due from before", input.carried < 0 ? `- ${money(-input.carried)}` : money(input.carried)],
+    [fullMonth ? "Paid this month" : "Paid between these dates", `- ${money(paid)}`],
   ];
   const needed = summaryRows.length * 16 + 60 + Math.max(0, input.payments.length - 4) * 14;
   if (y - needed < FLOOR) newPage(true);
@@ -234,12 +247,12 @@ export async function buildDoctorStatementPdf(input: StatementInput): Promise<Ui
   const px = M + 4;
   const pw = sx - 18 - px;
   let py = y;
-  text(`PAYMENTS TO DOCTOR IN ${monthText.toUpperCase()}`, px, py, 7.5, bold, TEXT2);
+  text(fullMonth ? `PAYMENTS TO DOCTOR IN ${monthText.toUpperCase()}` : `PAYMENTS TO DOCTOR, ${monthText.toUpperCase()}`, px, py, 7.5, bold, TEXT2);
   py -= 6;
   page.drawLine({ start: { x: px, y: py }, end: { x: px + pw, y: py }, thickness: 0.5, color: RULE_STRONG });
   py -= 13;
   if (!input.payments.length) {
-    text("No payment this month.", px, py, 8.5, italic, MUTED);
+    text(`No payment ${inPeriod}.`, px, py, 8.5, italic, MUTED);
     py -= 14;
   } else {
     for (const p of input.payments) {

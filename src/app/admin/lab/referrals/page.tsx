@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Doctor statements (admins and doctors): one page per month for referring
+ * Doctor statements (admins and doctors): one page per month (or any dates
+ * picked with From and To) for referring
  * doctors, laid out like the lab's EzyReports statement: for every order the
  * lab no., date, patient, tests, total charges (TC), concession (CON), amount
  * paid (ADV), balance (BAL) and the doctor's cut (PRO). Then payments made to
@@ -62,7 +63,14 @@ export default function DoctorStatementsPage() {
   // Every role sets cuts and records payments to doctors.
   const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
-  const [month, setMonth] = useState(todayIST().slice(0, 7));
+  // The statement covers From to To (both included). Picking a month sets the whole month.
+  const [range, setRange] = useState(() => {
+    const m = todayIST().slice(0, 7);
+    return { from: `${m}-01`, to: monthEnd(m) };
+  });
+  const { from, to } = range;
+  const fullMonth = from.endsWith("-01") && to === monthEnd(from.slice(0, 7));
+  const month = fullMonth ? from.slice(0, 7) : "";
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [payouts, setPayouts] = useState<Payout[]>([]);
@@ -80,7 +88,6 @@ export default function DoctorStatementsPage() {
 
   const load = useCallback(async () => {
     setError("");
-    const to = monthEnd(month);
     const cols = "id, lab_no, visit_date, patient_name, doctor_id, doctor_name, lab_visit_tests(test_id, test_name, price_inr, status), lab_invoices(id, subtotal_inr, discount_inr, total_inr)";
     const [d, withFee, p] = await Promise.all([
       db.from("lab_doctors").select("id, name, qualification, clinic, referral_pct, is_active").order("name"),
@@ -113,7 +120,7 @@ export default function DoctorStatementsPage() {
     setDoctors((d.data ?? []) as Doctor[]);
     setOrders(list);
     setPayouts(p.error ? [] : ((p.data ?? []) as Payout[]));
-  }, [month]);
+  }, [to]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -134,7 +141,6 @@ export default function DoctorStatementsPage() {
     [doctors, testPct, ownCuts],
   );
 
-  const from = `${month}-01`;
   const rows = useMemo(() => {
     if (!orders) return [];
     return doctors
@@ -158,7 +164,25 @@ export default function DoctorStatementsPage() {
   const totals = rows.reduce((t, r) => ({ billed: t.billed + r.billed, earned: t.earned + r.earned, paid: t.paid + r.paidMonth, due: t.due + r.due }), { billed: 0, earned: 0, paid: 0, due: 0 });
   const noRate = rows.filter((r) => r.orders.some((o) => o.referral_fee_inr == null && missingRate(testsOf(o), testPct, r.doctor.referral_pct != null ? Number(r.doctor.referral_pct) : null, ownCuts.get(r.doctor.id))));
   const paidOf = (o: Order) => paidByInvoice[invOf(o)?.id ?? ""] ?? 0;
-  const monthText = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+  // "December 2026" for a whole month, else "5 Dec 2026 to 13 Dec 2026".
+  const periodText = fullMonth ? new Date(`${from}T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : from === to ? day(from) : `${day(from)} to ${day(to)}`;
+  const periodShort = fullMonth ? periodText.split(" ")[0] : "these dates";
+  const inPeriod = fullMonth ? "this month" : from === to ? "on this day" : "between these dates";
+  const pickMonth = (m: string) => {
+    const mm = m || todayIST().slice(0, 7);
+    setRange({ from: `${mm}-01`, to: monthEnd(mm) });
+    openDoctor(null);
+  };
+  const pickFrom = (d: string) => {
+    if (!d) return;
+    setRange((r) => ({ from: d, to: d > r.to ? d : r.to }));
+    openDoctor(null);
+  };
+  const pickTo = (d: string) => {
+    if (!d) return;
+    setRange((r) => ({ from: d < r.from ? d : r.from, to: d }));
+    openDoctor(null);
+  };
 
   const download = () => {
     const lines = [
@@ -172,7 +196,7 @@ export default function DoctorStatementsPage() {
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `nova-doctor-statements-${month}.csv`;
+    a.download = `nova-doctor-statements-${fullMonth ? month : `${from}-to-${to}`}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -219,7 +243,8 @@ export default function DoctorStatementsPage() {
       const basis = `Cut: ${pct != null ? `${pct}% of each test` : "only tests with their own %"} after concession${own.length ? `; ${own.join(", ")}` : ""}${r.orders.some((o) => o.referral_fee_inr != null) ? "; some cuts agreed per order" : ""}.`;
       const bytes = await buildDoctorStatementPdf({
         doctor: r.doctor,
-        month,
+        from,
+        to,
         rows: r.orders.map((o) => ({ lab_no: o.lab_no, date: o.visit_date, patient: o.patient_name, tests: testsOf(o).map((t) => t.test_name).join(", "), tc: grossOf(o), con: conOf(o), adv: paidOf(o), bal: Math.max(0, netOf(o) - paidOf(o)), pro: feeAt(o, pct) })),
         carried: r.carried,
         payments: r.payments.filter((p) => p.paid_on >= from).map((p) => ({ date: p.paid_on, mode: MODES.find((m) => m.value === p.mode)?.label ?? p.mode, reference: p.reference, amount: Number(p.amount_inr) })),
@@ -245,17 +270,29 @@ export default function DoctorStatementsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Doctor statements</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred in {monthText}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
+          <p className="mt-1 text-sm text-fg-subtle">Orders each doctor referred {fullMonth ? `in ${periodText}` : from === to ? `on ${periodText}` : `from ${day(from)} to ${day(to)}`}, with total charges, concession, paid, balance and the doctor&apos;s cut, then payments and the balance due. Cuts are worked out per test, so there&apos;s nothing to calculate.</p>
         </div>
-        <div className="flex gap-2 print:hidden">
-          <Input type="month" aria-label="Month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || todayIST().slice(0, 7)); openDoctor(null); }} className="w-44" />
-          <Button variant="secondary" size="sm" icon={<Download />} onClick={download} disabled={!rows.length}>
+        <div className="flex flex-wrap items-end gap-3 print:hidden">
+          <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
+            Month
+            <Input type="month" value={month} max={todayIST().slice(0, 7)} onChange={(e) => pickMonth(e.target.value)} className="w-44" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
+            From
+            <Input type="date" value={from} max={todayIST()} onChange={(e) => pickFrom(e.target.value)} className="w-40" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
+            To
+            <Input type="date" value={to} min={from} onChange={(e) => pickTo(e.target.value)} className="w-40" />
+          </label>
+          <div className="flex-1" />
+          <Button variant="secondary" icon={<Download />} onClick={download} disabled={!rows.length}>
             CSV
           </Button>
-          <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()} disabled={!rows.length}>
+          <Button variant="secondary" icon={<Printer />} onClick={() => window.print()} disabled={!rows.length}>
             Print
           </Button>
         </div>
@@ -280,8 +317,8 @@ export default function DoctorStatementsPage() {
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { label: `Billed for referred orders`, value: totals.billed },
-          { label: `Doctors' fees for ${monthText.split(" ")[0]}`, value: totals.earned },
-          { label: "Paid to doctors this month", value: totals.paid },
+          { label: `Doctors' fees for ${periodShort}`, value: totals.earned },
+          { label: `Paid to doctors ${inPeriod}`, value: totals.paid },
           { label: "Balance due now", value: totals.due, strong: true },
         ].map((t) => (
           <Card key={t.label} className="py-4">
@@ -297,7 +334,7 @@ export default function DoctorStatementsPage() {
             <Skeleton className="h-40 w-full" />
           </div>
         ) : rows.length === 0 ? (
-          <EmptyState icon={<HandCoins />} title="No referred orders this month" description="When an order has a referring doctor, it appears here with the doctor's fee." />
+          <EmptyState icon={<HandCoins />} title={`No referred orders ${inPeriod}`} description="When an order has a referring doctor, it appears here with the doctor's fee." />
         ) : (
           <Table>
             <THead>
@@ -435,13 +472,13 @@ export default function DoctorStatementsPage() {
                           ))}
                         </div>
                         <p className="text-xs text-fg-subtle">
-                          {parts.length ? parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ") : "No orders this month."}
+                          {parts.length ? parts.map(([k, v]) => `${k} on ${rupees(Math.round(v))}`).join(" · ") : `No orders ${inPeriod}.`}
                           {typedCount ? ` · ${typedCount} order${typedCount === 1 ? "" : "s"} with a cut typed by hand (${rupees(typedSum)}) kept as is` : ""}
                           {parts.length ? ". Amounts are after concession." : ""}
                         </p>
                       </div>
                       <dl className="grid shrink-0 grid-cols-2 gap-x-8 gap-y-1 text-right">
-                        <dt className="text-xs text-fg-subtle">Cut for {monthText.split(" ")[0]}</dt>
+                        <dt className="text-xs text-fg-subtle">Cut for {periodShort}</dt>
                         <dt className="text-xs text-fg-subtle">Balance due</dt>
                         <dd className="text-2xl font-semibold tabular text-fg">{rupees(cutNow)}</dd>
                         <dd className={`text-2xl font-semibold tabular ${dueNow > 0 ? "text-danger" : "text-fg"}`}>{dueNow < 0 ? `${rupees(-dueNow)} ahead` : rupees(dueNow)}</dd>
@@ -479,7 +516,7 @@ export default function DoctorStatementsPage() {
                 <Card padded={false} className="overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3">
                     <div>
-                    <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {monthText}</h2>
+                    <h2 className="font-semibold text-fg">{r.doctor.name} · orders in {periodText}</h2>
                     <p className="text-xs text-fg-subtle">TC total charges · CON concession · ADV paid · BAL balance · PRO doctor&apos;s cut.{canEdit ? " Change a cut if this order was agreed differently; clear it to go back to the worked-out amount." : ""}</p>
                     </div>
                     {!canEdit ? (
@@ -563,7 +600,7 @@ export default function DoctorStatementsPage() {
                     </Table>
                     </div>
                   ) : (
-                    <p className="px-5 py-4 text-sm text-fg-subtle">No referred orders this month.</p>
+                    <p className="px-5 py-4 text-sm text-fg-subtle">No referred orders {inPeriod}.</p>
                   )}
                 </Card>
 
