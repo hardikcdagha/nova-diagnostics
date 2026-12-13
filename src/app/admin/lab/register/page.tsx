@@ -53,6 +53,8 @@ const TEST_ALIASES: Record<string, string[]> = {
  */
 type Picked = { test: LabTest; price: number; typed?: string };
 type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
+/** An order made with "Create and next patient", listed at the top so its labels can still be printed. */
+type Recent = { visit_id: string; lab_no: string; name: string; age_years: number | null; age_months: number | null; age_days: number | null; sex: string; tests: Array<{ test_id: string; test_name: string }>; at: string };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
 type Match = { source: "patient" | "visit"; id: string | null; name: string; age_years?: number | null; sex?: string | null; email?: string | null; address?: string | null };
 
@@ -142,6 +144,8 @@ export default function LabRegisterPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
+  // Orders made back to back on this page, newest first.
+  const [recent, setRecent] = useState<Recent[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -461,8 +465,11 @@ export default function LabRegisterPage() {
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // "Create and enter results" goes straight to result entry for the new order.
-    const enterResults = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "results";
+    // "Create and enter results" goes straight to result entry for the new order;
+    // "Create and next patient" stays here with an empty form for the next one.
+    const intent = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+    const enterResults = intent === "results";
+    const nextPatient = intent === "next";
     const found: Record<string, string> = {};
     if (p.name.trim().length < 2) found.name = "Enter the patient's name.";
     // Age is optional; a birthdate carried over from an earlier visit is kept as it is.
@@ -482,7 +489,7 @@ export default function LabRegisterPage() {
     }
 
     // "Create order and print receipt": open the bill's tab now, while the click still counts.
-    const billWin = enterResults ? null : window.open("", "_blank");
+    const billWin = enterResults || nextPatient ? null : window.open("", "_blank");
     setSaving(true);
     setSaveError("");
     const input: RegisterInput = {
@@ -526,6 +533,31 @@ export default function LabRegisterPage() {
       }
       // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
       if (fee != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: fee }).eq("id", res.visit_id);
+      if (nextPatient) {
+        setRecent((list) => [
+          {
+            visit_id: res.visit_id,
+            lab_no: res.lab_no,
+            name: input.patient_name,
+            age_years: input.age_years ?? null,
+            age_months: input.age_months ?? null,
+            age_days: input.age_days ?? null,
+            sex: p.sex,
+            tests: picked.map((x) => ({ test_id: x.test.id, test_name: x.test.name })),
+            at: new Date().toISOString(),
+          },
+          ...list,
+        ]);
+        toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: `${input.patient_name}. The form is ready for the next patient.` });
+        reset();
+        setQ("");
+        setActiveIdx(0);
+        setNameHits([]);
+        clearPrefillUrl();
+        window.scrollTo({ top: 0 });
+        window.setTimeout(() => document.getElementById("rg-name")?.focus(), 0);
+        return;
+      }
       if (enterResults) {
         toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
         router.push(`/admin/lab/visit/?id=${res.visit_id}`);
@@ -716,6 +748,13 @@ export default function LabRegisterPage() {
   return (
     <form
       onSubmit={(e) => void submit(e)}
+      // Ctrl+Enter (Cmd+Enter on a Mac) anywhere in the form: create the order and start the next patient.
+      onKeyDownCapture={(e) => {
+        if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || saving) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.requestSubmit(document.getElementById("rg-next") as HTMLButtonElement | null);
+      }}
       // Enter in a box moves to the next box instead of submitting the order; only the Create buttons submit.
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.defaultPrevented) return;
@@ -743,6 +782,38 @@ export default function LabRegisterPage() {
           </Button>
         </div>
       </div>
+
+      {recent.length ? (
+        <Card padded={false} className="overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <h2 className="text-sm font-semibold text-fg">
+              Made just now <span className="font-normal text-fg-subtle">· {recent.length}</span>
+            </h2>
+            <button type="button" onClick={() => setRecent([])} className="text-xs text-fg-subtle hover:text-fg">
+              Hide
+            </button>
+          </div>
+          <ul className="max-h-56 divide-y divide-line overflow-y-auto">
+            {recent.map((r) => (
+              <li key={r.visit_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 text-sm">
+                <span className="w-24 font-mono font-semibold text-fg">{r.lab_no}</span>
+                <span className="min-w-0 flex-1 truncate text-fg">
+                  {r.name} <span className="text-fg-subtle">· {r.tests.map((t) => t.test_name).join(", ")}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <SampleLabelsButton visit={{ lab_no: r.lab_no, patient_name: r.name, age_years: r.age_years, age_months: r.age_months, age_days: r.age_days, sex: r.sex, created_at: r.at }} tests={r.tests} />
+                  <Button size="sm" variant="ghost" icon={<Printer />} onClick={() => void openBill(r.visit_id, true)}>
+                    Bill
+                  </Button>
+                  <Button size="sm" variant="ghost" href={`/admin/lab/visit/?id=${r.visit_id}`} icon={<ClipboardList />}>
+                    Results
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -1305,6 +1376,10 @@ export default function LabRegisterPage() {
               <Button type="submit" name="intent" value="receipt" variant="secondary" block disabled={saving}>
                 Create order and print receipt
               </Button>
+              <Button id="rg-next" type="submit" name="intent" value="next" variant="secondary" block icon={<UserPlus />} disabled={saving}>
+                Create and next patient
+              </Button>
+              <p className="text-center text-xs text-fg-subtle">Saves and empties the form for the next patient. Shortcut: Ctrl+Enter.</p>
             </div>
           </Card>
           <p className="px-1 text-xs text-fg-subtle">
