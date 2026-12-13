@@ -27,6 +27,7 @@ import { buildBillPdf } from "@/lib/lab/billPdf";
 import { titleYears, withTitle } from "@/lib/lab/titles";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
+import { LabNoEditor } from "@/components/lab/LabNoEditor";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
@@ -460,7 +461,14 @@ function VisitInner() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-2xl font-semibold tracking-tight text-fg">{v.lab_no}</h1>
+              <LabNoEditor
+                visitId={v.id}
+                labNo={v.lab_no}
+                // A released report carries its number, and so does a cancelled order's record.
+                locked={!canEdit || v.status === "published" || v.status === "cancelled" || Boolean(v.report_id)}
+                // Only the number is replaced, so results typed but not saved yet stay on the page.
+                onChanged={(labNo) => setBundle((b) => (b && b.visit.id === v.id ? { ...b, visit: { ...b.visit, lab_no: labNo } } : b))}
+              />
               <Badge tone={status.tone} dot>
                 {status.label}
               </Badge>

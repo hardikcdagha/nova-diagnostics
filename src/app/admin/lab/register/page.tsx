@@ -53,8 +53,9 @@ const TEST_ALIASES: Record<string, string[]> = {
  */
 type Picked = { test: LabTest; price: number; typed?: string };
 type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
+/** An order made with "Create and next patient", listed at the top so its labels can still be printed. */
+type Recent = { visit_id: string; lab_no: string; name: string; age_years: number | null; age_months: number | null; age_days: number | null; sex: string; tests: Array<{ test_id: string; test_name: string }>; at: string };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
-type Match = { source: "patient" | "visit"; id: string | null; name: string; age_years?: number | null; sex?: string | null; email?: string | null; address?: string | null };
 
 /**
  * Age in years from the birthdate. Under a year, months and days are kept
@@ -118,7 +119,10 @@ export default function LabRegisterPage() {
   // True while the title in the name (Mr. / Mrs. / Miss / Master) was put there from the sex, so it follows the sex and age.
   const [autoTitle, setAutoTitle] = useState(false);
   const [patientId, setPatientId] = useState<string | null>(null);
-  const [matches, setMatches] = useState<Match[]>([]);
+  // Earlier patients with the mobile being typed (a family can share one number).
+  const [mobileHits, setMobileHits] = useState<QuickPerson[]>([]);
+  const [mobileTyped, setMobileTyped] = useState(false);
+  const [mobileActive, setMobileActive] = useState(-1);
   // Existing patients matching the typed name (Nova Lab orders, uploaded reports, patient records).
   const [nameHits, setNameHits] = useState<QuickPerson[]>([]);
   const [nameTyped, setNameTyped] = useState(false);
@@ -143,6 +147,8 @@ export default function LabRegisterPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
+  // Orders made back to back on this page, newest first.
+  const [recent, setRecent] = useState<Recent[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -387,41 +393,28 @@ export default function LabRegisterPage() {
     window.location.assign(hit.orderHref);
   };
 
-  const lookup = async () => {
-    const mobile = normalizeIndianMobile(p.mobile);
-    if (!isValidIndianMobile(mobile)) {
-      setErrors((e) => ({ ...e, mobile: "Enter a 10-digit mobile to look up." }));
+  // Typing a mobile (4 digits or more) lists earlier patients with it, like the name box does.
+  useEffect(() => {
+    const digits = p.mobile.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    if (!mobileTyped || patientId || digits.length < 4) {
+      void Promise.resolve().then(() => setMobileHits([]));
       return;
     }
-    const [pats, visits] = await Promise.all([
-      staffSupabase.from("patients").select("id, full_name, age, gender, email").eq("mobile", mobile).limit(8),
-      staffSupabase.from("lab_visits").select("patient_id, patient_name, age_years, sex, email, address, created_at").eq("mobile", mobile).order("created_at", { ascending: false }).limit(8),
-    ]);
-    const list: Match[] = [];
-    for (const v of (visits.data ?? []) as Array<Record<string, unknown>>) {
-      if (list.some((m) => m.name.toLowerCase() === String(v.patient_name).toLowerCase())) continue;
-      list.push({ source: "visit", id: (v.patient_id as string) ?? null, name: String(v.patient_name), age_years: v.age_years as number, sex: v.sex as string, email: v.email as string, address: v.address as string });
-    }
-    for (const r of (pats.data ?? []) as Array<Record<string, unknown>>) {
-      if (list.some((m) => m.name.toLowerCase() === String(r.full_name).toLowerCase())) continue;
-      list.push({ source: "patient", id: r.id as string, name: String(r.full_name), age_years: r.age as number, sex: r.gender as string, email: r.email as string });
-    }
-    setMatches(list);
-    if (!list.length) toast({ tone: "info", title: "New patient", description: "No earlier records for this mobile." });
-  };
-
-  const pickMatch = (m: Match) => {
-    setPatientId(m.id);
-    setP((x) => ({
-      ...x,
-      name: m.name,
-      years: m.age_years != null ? String(m.age_years) : x.years,
-      sex: (["female", "male", "other"].includes(String(m.sex)) ? m.sex : x.sex) as Sex | "",
-      email: m.email ?? x.email,
-      address: m.address ?? x.address,
-    }));
-    setMatches([]);
-  };
+    let stale = false;
+    const t = window.setTimeout(async () => {
+      const [visits, other] = await Promise.all([
+        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex").neq("status", "cancelled").ilike("mobile", `%${digits}%`).order("created_at", { ascending: false }).limit(100),
+        loadOtherSources(digits, { reports: 60, records: 20 }),
+      ]);
+      if (stale) return;
+      setMobileHits(mergeQuick((visits.data ?? []) as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
+      setMobileActive(-1);
+    }, 200);
+    return () => {
+      stale = true;
+      window.clearTimeout(t);
+    };
+  }, [p.mobile, mobileTyped, patientId]);
 
   const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
   const doctorId = doctorMatch?.id ?? null;
@@ -468,8 +461,11 @@ export default function LabRegisterPage() {
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // "Create and enter results" goes straight to result entry for the new order.
-    const enterResults = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "results";
+    // "Create and enter results" goes straight to result entry for the new order;
+    // "Create and next patient" stays here with an empty form for the next one.
+    const intent = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+    const enterResults = intent === "results";
+    const nextPatient = intent === "next";
     const found: Record<string, string> = {};
     if (p.name.trim().length < 2) found.name = "Enter the patient's name.";
     // Age is optional; a birthdate carried over from an earlier visit is kept as it is.
@@ -489,7 +485,7 @@ export default function LabRegisterPage() {
     }
 
     // "Create order and print receipt": open the bill's tab now, while the click still counts.
-    const billWin = enterResults ? null : window.open("", "_blank");
+    const billWin = enterResults || nextPatient ? null : window.open("", "_blank");
     setSaving(true);
     setSaveError("");
     const input: RegisterInput = {
@@ -541,6 +537,31 @@ export default function LabRegisterPage() {
       }
       // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
       if (feeToSave != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: feeToSave }).eq("id", res.visit_id);
+      if (nextPatient) {
+        setRecent((list) => [
+          {
+            visit_id: res.visit_id,
+            lab_no: res.lab_no,
+            name: input.patient_name,
+            age_years: input.age_years ?? null,
+            age_months: input.age_months ?? null,
+            age_days: input.age_days ?? null,
+            sex: p.sex,
+            tests: picked.map((x) => ({ test_id: x.test.id, test_name: x.test.name })),
+            at: new Date().toISOString(),
+          },
+          ...list,
+        ]);
+        toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: `${input.patient_name}. The form is ready for the next patient.` });
+        reset();
+        setQ("");
+        setActiveIdx(0);
+        setNameHits([]);
+        clearPrefillUrl();
+        window.scrollTo({ top: 0 });
+        window.setTimeout(() => document.getElementById("rg-name")?.focus(), 0);
+        return;
+      }
       if (enterResults) {
         toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
         router.push(`/admin/lab/visit/?id=${res.visit_id}`);
@@ -731,6 +752,13 @@ export default function LabRegisterPage() {
   return (
     <form
       onSubmit={(e) => void submit(e)}
+      // Ctrl+Enter (Cmd+Enter on a Mac) anywhere in the form: create the order and start the next patient.
+      onKeyDownCapture={(e) => {
+        if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || saving) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.requestSubmit(document.getElementById("rg-next") as HTMLButtonElement | null);
+      }}
       // Enter in a box moves to the next box instead of submitting the order; only the Create buttons submit.
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.defaultPrevented) return;
@@ -758,6 +786,38 @@ export default function LabRegisterPage() {
           </Button>
         </div>
       </div>
+
+      {recent.length ? (
+        <Card padded={false} className="overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <h2 className="text-sm font-semibold text-fg">
+              Made just now <span className="font-normal text-fg-subtle">· {recent.length}</span>
+            </h2>
+            <button type="button" onClick={() => setRecent([])} className="text-xs text-fg-subtle hover:text-fg">
+              Hide
+            </button>
+          </div>
+          <ul className="max-h-56 divide-y divide-line overflow-y-auto">
+            {recent.map((r) => (
+              <li key={r.visit_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 text-sm">
+                <span className="w-24 font-mono font-semibold text-fg">{r.lab_no}</span>
+                <span className="min-w-0 flex-1 truncate text-fg">
+                  {r.name} <span className="text-fg-subtle">· {r.tests.map((t) => t.test_name).join(", ")}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <SampleLabelsButton visit={{ lab_no: r.lab_no, patient_name: r.name, age_years: r.age_years, age_months: r.age_months, age_days: r.age_days, sex: r.sex, created_at: r.at }} tests={r.tests} />
+                  <Button size="sm" variant="ghost" icon={<Printer />} onClick={() => void openBill(r.visit_id, true)}>
+                    Bill
+                  </Button>
+                  <Button size="sm" variant="ghost" href={`/admin/lab/visit/?id=${r.visit_id}`} icon={<ClipboardList />}>
+                    Results
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -821,29 +881,7 @@ export default function LabRegisterPage() {
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
                   />
                 </Field>
-                {nameHits.length ? (
-                  <ul role="listbox" aria-label="Existing patients" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-lg">
-                    <li className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">Existing patients</li>
-                    {nameHits.map((h, i) => (
-                      <li
-                        key={h.key}
-                        role="option"
-                        aria-selected={nameActive === i}
-                        onMouseEnter={() => setNameActive(i)}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => pickPatient(h)}
-                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-sm ${nameActive === i ? "bg-surface-muted" : ""}`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-fg">{h.name}</span>
-                          <span className="block truncate text-xs text-fg-subtle">{h.detail || "No details yet"}</span>
-                        </span>
-                        <span className="shrink-0 text-right text-xs text-fg-subtle">{countText(h.visits, h.reports)}</span>
-                      </li>
-                    ))}
-                    <li className="px-2.5 pb-1.5 pt-1 text-xs text-fg-subtle">Not listed? Keep typing to add a new patient.</li>
-                  </ul>
-                ) : null}
+                {nameHits.length ? <PatientHits hits={nameHits} active={nameActive} onActive={setNameActive} onPick={pickPatient} footer="Not listed? Keep typing to add a new patient." /> : null}
               </div>
               <div>
                 <p id="rg-age-label" className="text-sm font-medium text-fg">
@@ -936,28 +974,42 @@ export default function LabRegisterPage() {
                     }} onAdd={addDoctor} />
                 </div>
               </div>
-              <Field id="rg-mobile" label="Mobile" optional hint="Look up to reuse an earlier patient's details." error={err("mobile")}>
-                <div className="flex gap-2">
+              <div className="relative">
+                <Field id="rg-mobile" label="Mobile" optional hint="Type the number to see earlier patients with it." error={err("mobile")}>
                   <Input
                     id="rg-mobile"
                     inputMode="tel"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={mobileHits.length > 0}
                     value={p.mobile}
-                    onChange={(e) => set("mobile", e.target.value)}
+                    onChange={(e) => {
+                      set("mobile", e.target.value);
+                      setMobileTyped(true);
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (!mobileHits.length) return;
+                      if (e.key === "ArrowDown") {
                         e.preventDefault();
-                        void lookup();
+                        setMobileActive((i) => Math.min(i + 1, mobileHits.length - 1));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setMobileActive((i) => Math.max(i - 1, -1));
+                      } else if (e.key === "Enter" && mobileActive >= 0) {
+                        e.preventDefault();
+                        pickPatient(mobileHits[mobileActive]);
+                      } else if (e.key === "Escape") {
+                        setMobileHits([]);
                       }
                     }}
+                    onBlur={() => window.setTimeout(() => setMobileHits([]), 150)}
                     aria-invalid={errors.mobile ? true : undefined}
                     aria-describedby={describedBy("rg-mobile", { hint: !errors.mobile, error: errors.mobile })}
-                    className="min-w-0 flex-1"
                   />
-                  <Button variant="secondary" icon={<Search />} onClick={() => void lookup()} className="shrink-0">
-                    Look up
-                  </Button>
-                </div>
-              </Field>
+                </Field>
+                {mobileHits.length ? <PatientHits hits={mobileHits} active={mobileActive} onActive={setMobileActive} onPick={pickPatient} footer="Not listed? Carry on to add a new patient." /> : null}
+              </div>
               <Field id="rg-email" label="Email" optional error={err("email")}>
                 <Input
                   id="rg-email"
@@ -969,26 +1021,6 @@ export default function LabRegisterPage() {
                   aria-describedby={describedBy("rg-email", { error: errors.email })}
                 />
               </Field>
-              {matches.length ? (
-                <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  {matches.map((m, i) => (
-                    <button
-                      key={`${m.name}-${i}`}
-                      type="button"
-                      onClick={() => pickMatch(m)}
-                      className="rounded-md border border-line-strong bg-canvas px-3 py-2 text-left text-sm hover:border-primary"
-                    >
-                      <span className="block font-medium text-fg">{m.name}</span>
-                      <span className="block text-xs text-fg-subtle">
-                        {[m.age_years != null ? `${m.age_years} y` : null, m.sex, m.source === "visit" ? "earlier visit" : "patient record"].filter(Boolean).join(" · ")}
-                      </span>
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => setMatches([])} className="px-2 text-sm text-fg-subtle hover:text-fg">
-                    New person
-                  </button>
-                </div>
-              ) : null}
               <Field
                 id="rg-date"
                 label="Date"
@@ -1324,6 +1356,10 @@ export default function LabRegisterPage() {
               <Button type="submit" name="intent" value="receipt" variant="secondary" block disabled={saving}>
                 Create order and print receipt
               </Button>
+              <Button id="rg-next" type="submit" name="intent" value="next" variant="secondary" block icon={<UserPlus />} disabled={saving}>
+                Create and next patient
+              </Button>
+              <p className="text-center text-xs text-fg-subtle">Saves and empties the form for the next patient. Shortcut: Ctrl+Enter.</p>
             </div>
           </Card>
           <p className="px-1 text-xs text-fg-subtle">
@@ -1332,5 +1368,32 @@ export default function LabRegisterPage() {
         </aside>
       </div>
     </form>
+  );
+}
+
+/** The "Existing patients" list under the name and mobile boxes. */
+function PatientHits({ hits, active, onActive, onPick, footer }: { hits: QuickPerson[]; active: number; onActive: (i: number) => void; onPick: (h: QuickPerson) => void; footer: string }) {
+  return (
+    <ul role="listbox" aria-label="Existing patients" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-lg">
+      <li className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">Existing patients</li>
+      {hits.map((h, i) => (
+        <li
+          key={h.key}
+          role="option"
+          aria-selected={active === i}
+          onMouseEnter={() => onActive(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(h)}
+          className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-sm ${active === i ? "bg-surface-muted" : ""}`}
+        >
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-fg">{h.name}</span>
+            <span className="block truncate text-xs text-fg-subtle">{h.detail || "No details yet"}</span>
+          </span>
+          <span className="shrink-0 text-right text-xs text-fg-subtle">{countText(h.visits, h.reports)}</span>
+        </li>
+      ))}
+      <li className="px-2.5 pb-1.5 pt-1 text-xs text-fg-subtle">{footer}</li>
+    </ul>
   );
 }
