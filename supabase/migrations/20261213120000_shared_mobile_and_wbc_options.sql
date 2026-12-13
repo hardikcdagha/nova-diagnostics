@@ -7,8 +7,11 @@
 -- same patient?"), so drop the one-person-per-mobile rule and keep a plain index
 -- for lookups.
 --
--- Stops without changing anything if a database function relies on the rule
--- (an "on conflict" on patients), because such a function would break.
+-- Stops without changing anything if a database function relies on the rule,
+-- because such a function would break: an INSERT INTO patients with ON CONFLICT,
+-- or ON CONFLICT ON CONSTRAINT naming one of the mobile rules. (An earlier
+-- version also stopped on lab_register_visit, which only mentions patients,
+-- mobile and an unrelated ON CONFLICT on results; it relies on nothing here.)
 --
 -- 2. CBC "Abnormalities of leucocytes" becomes a picklist.
 --
@@ -26,9 +29,17 @@ begin
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
-     and p.prosrc ~* 'patients'
-     and p.prosrc ~* 'on\s+conflict'
-     and p.prosrc ~* 'mobile';
+     and (
+       -- One statement that adds a patient and handles a clash (";" ends a statement).
+       p.prosrc ~* 'insert\s+into\s+("?public"?\s*\.\s*)?"?patients"?[^;]*on\s+conflict'
+       or exists (
+         select 1 from pg_constraint c
+          where c.conrelid = 'public.patients'::regclass
+            and c.contype = 'u'
+            and pg_get_constraintdef(c.oid) ~* 'mobile'
+            and p.prosrc ~* ('on\s+conflict\s+on\s+constraint\s+"?' || c.conname || '\M')
+       )
+     );
   if users is not null then
     raise exception 'Not changed: these functions may rely on one patient per mobile: %', users;
   end if;
