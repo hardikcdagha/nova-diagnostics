@@ -305,6 +305,12 @@ type RangeDraft = {
 const DAYS: Record<AgeUnit, number> = { days: 1, months: 30.4375, years: 365.25 };
 const MAX_DAYS = 54750;
 
+/** Picklist choices: one per line; typed all on one line, commas separate them. */
+function splitChoices(text: string): string[] {
+  const lines = text.includes("\n") ? text.split("\n") : text.split(",");
+  return lines.map((x) => x.trim()).filter(Boolean);
+}
+
 function splitDays(d: number): { n: string; unit: AgeUnit } {
   if (d === 0) return { n: "0", unit: "years" };
   if (d >= MAX_DAYS) return { n: "", unit: "years" };
@@ -328,7 +334,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
     result_type: (init?.result_type ?? "numeric") as ResultType,
     unit: init?.unit ?? "",
     decimals: String(init?.decimals ?? 1),
-    options: (init?.options ?? []).join(", "),
+    options: (init?.options ?? []).join("\n"),
     default_value: init?.default_value ?? "",
     formula: init?.formula ?? "",
     method: init?.method ?? "",
@@ -411,7 +417,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
           result_type: f.result_type,
           unit: f.unit.trim() || null,
           decimals: Math.max(0, Math.min(4, Number(f.decimals) || 0)),
-          options: f.options.split(",").map((x) => x.trim()).filter(Boolean),
+          options: splitChoices(f.options),
           default_value: f.default_value.trim() || null,
           formula: f.result_type === "calculated" || f.result_type === "numeric" ? f.formula.trim() || null : null,
           method: f.method.trim() || null,
@@ -479,8 +485,8 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
           </div>
         </div>
         {f.result_type === "option" ? (
-          <Field id="pm-options" label="Choices" hint="Separate with commas, e.g. Negative, Trace, +, ++, +++">
-            <Input id="pm-options" value={f.options} onChange={(e) => set("options", e.target.value)} />
+          <Field id="pm-options" label="Choices" hint="One per line, so a choice can have a comma in it (e.g. Micro,hypo(+)). Typed on one line, commas separate them.">
+            <Textarea id="pm-options" rows={Math.min(8, Math.max(3, f.options.split("\n").length + 1))} value={f.options} onChange={(e) => set("options", e.target.value)} />
           </Field>
         ) : null}
         {f.result_type === "calculated" || f.result_type === "numeric" ? (

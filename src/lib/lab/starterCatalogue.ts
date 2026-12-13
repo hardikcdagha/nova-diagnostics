@@ -65,10 +65,10 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "AMC", name: "Absolute monocyte count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {MONO} / 100", ranges: [any(200, 1000)] },
   { code: "AEC", name: "Absolute eosinophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {EOS} / 100", ranges: [any(20, 500)] },
   { code: "ABC", name: "Absolute basophil count", unit: "/cumm", dec: 0, dept: H, type: "calculated", formula: "{TLC} * {BASO} / 100", ranges: [any(0, 100)] },
-  // Peripheral smear findings, typed in words (e.g. "Absent", "Mild hypochromia", "Adequate").
+  // Peripheral smear findings, picked from a list.
   { code: "PS_WBC", name: "Abnormalities of leucocytes", type: "option", options: ["Normal", "Leucocytosis", "Eosinophilia", "Leucopenia", "Neutrophilic leucocytosis"], dept: H, sub: "Peripheral smear findings" },
-  { code: "PS_RBC", name: "Abnormalities of erythrocytes", type: "text", dept: H },
-  { code: "PS_PLT", name: "Platelets on smear", type: "text", dept: H },
+  { code: "PS_RBC", name: "Abnormalities of erythrocytes", type: "option", options: ["Normal", "Mild Hypochromia", "Micro,hypo(+)", "Hypo(+)"], dept: H },
+  { code: "PS_PLT", name: "Platelets on smear", type: "option", options: ["Adequate", "Reduced"], dept: H },
   { code: "PLT", name: "Platelet count", unit: "/cumm", dec: 0, dept: H, ranges: [any(150000, 450000, { critical_low: 50000, critical_high: 1000000 })] },
   { code: "MPV", name: "Mean platelet volume (MPV)", unit: "fL", dec: 1, dept: H, ranges: [any(6.5, 12)] },
   { code: "ESR", name: "ESR (Westergren)", unit: "mm/hr", dec: 0, dept: H, ranges: [...sexed([0, 15], [0, 20]), kid(0, 10)] },
