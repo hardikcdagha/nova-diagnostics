@@ -41,10 +41,10 @@ const MUTED = rgb(0.42, 0.42, 0.42);
 const RULE_STRONG = rgb(0.17, 0.17, 0.17);
 const RULE = rgb(0.72, 0.72, 0.72);
 const RULE_LIGHT = rgb(0.86, 0.86, 0.86);
-// Out-of-range results print in black: bold with an H or L beside them, no red (the lab's choice).
+// Out-of-range results print in black and bold, with no red and no H or L beside them (the lab's choice).
 const ABNORMAL = INK;
 // Shown with two digits, as the lab writes them: 3 prints as 03.
-const TWO_DIGITS = new Set(["EOS", "MONO"]);
+const TWO_DIGITS = new Set(["EOS", "BASO", "MONO"]);
 
 const LH = 12.5; // line height of result rows
 const HEADER_BOTTOM = H - 98; // the logo block ends here on every page
@@ -381,12 +381,10 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
           continue;
         }
 
-        const flagged = Boolean(r.flag) && r.flag !== "A";
-        const abnormal = flagged || r.flag === "A";
-        const flagTag = r.flag === "HH" ? "H" : r.flag === "LL" ? "L" : r.flag === "A" ? "" : (r.flag ?? "");
+        const abnormal = Boolean(r.flag);
         const resultFont = abnormal ? bold : regular;
         const nameLines = wrap(regular, name, 9.5, C.name.w);
-        const resultLines = wrap(resultFont, display, 9.5, C.result.w - (flagTag ? 14 : 0));
+        const resultLines = wrap(resultFont, display, 9.5, C.result.w);
         const unitLines = wrap(regular, r.unit ?? "", 9, C.unit.w);
         const fullRange = r.ref_text ?? "";
         const short = fullRange.length > 26 ? compactRange(r.ref_low, r.ref_high, p.decimals) : null;
@@ -397,10 +395,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         nameLines.forEach((ln, i) => text(ln, C.name.x, y - i * LH, 9.5));
         resultLines.forEach((ln, i) => {
           const lw = resultFont.widthOfTextAtSize(ln, 9.5);
-          const tagW = i === 0 && flagTag ? bold.widthOfTextAtSize(flagTag, 8.5) + 5 : 0;
-          const x0 = resultCentre - (lw + tagW) / 2;
-          text(ln, x0, y - i * LH, 9.5, resultFont, abnormal ? ABNORMAL : INK);
-          if (tagW) text(flagTag, x0 + lw + 5, y, 8.5, bold, ABNORMAL);
+          text(ln, resultCentre - lw / 2, y - i * LH, 9.5, resultFont, abnormal ? ABNORMAL : INK);
         });
         unitLines.forEach((ln, i) => text(ln, C.unit.x, y - i * LH, 9, regular, TEXT2));
         rangeLines.forEach((ln, i) => text(ln, C.range.x, y - i * LH, 9, regular, TEXT2));

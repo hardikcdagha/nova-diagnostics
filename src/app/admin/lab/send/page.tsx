@@ -17,7 +17,7 @@ import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { displayName, isStaffNumber, staffNumberOwner, whatsappLink } from "@/lib/staff";
 import { siteConfig } from "@/config/site";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
-import { normalizeIndianMobile } from "@/lib/utils";
+import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -61,6 +61,8 @@ function SendInner() {
   const [waSent, setWaSent] = useState(false);
   /** Staff chose to send to a lab or leadership number anyway. */
   const [staffOverride, setStaffOverride] = useState(false);
+  /** A number typed here when the order has none (e.g. the lab's own). Used for this message only, never saved. */
+  const [waTo, setWaTo] = useState("");
 
   const load = useCallback(async () => {
     if (!id) {
@@ -119,7 +121,8 @@ function SendInner() {
   const message = report && token ? `Hello ${name}, your report from Nova Diagnostics is ready.\n\nReport No: ${report.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}` : "";
   const staffNo = isStaffNumber(v.mobile, v.patient_name) && !staffOverride;
   const staffOwner = staffNumberOwner(v.mobile);
-  const wa = message && v.mobile && !staffNo ? whatsappLink(v.mobile, message) : null;
+  const typedNo = !v.mobile && isValidIndianMobile(waTo) ? normalizeIndianMobile(waTo) : "";
+  const wa = !message ? null : v.mobile ? (!staffNo ? whatsappLink(v.mobile, message) : null) : typedNo ? whatsappLink(typedNo, message) : null;
 
   /** The published PDF, exactly as the patient gets it (with letterhead). */
   const fullPdf = async () => {
@@ -291,7 +294,7 @@ function SendInner() {
                       this report is meant for that number.
                     </>
                   ) : !v.mobile ? (
-                    "No mobile number on this order."
+                    <span className="text-fg-subtle">No mobile on this order. Type any number; it isn&apos;t saved.</span>
                   ) : (
                     <>
                       <span className="font-mono text-fg">{mobile}</span>
@@ -301,6 +304,22 @@ function SendInner() {
                 }
                 note={waConnected === false ? <span className="text-warning">Nova&apos;s WhatsApp is disconnected. Use Open in WhatsApp for now.</span> : null}
               >
+                {!v.mobile ? (
+                  <Input
+                    type="tel"
+                    inputMode="numeric"
+                    aria-label="Mobile to send to"
+                    placeholder="Mobile to send to"
+                    value={waTo}
+                    onChange={(e) => setWaTo(e.target.value)}
+                    className="min-w-0 flex-1 sm:w-44"
+                  />
+                ) : null}
+                {!v.mobile && !wa ? (
+                  <Button icon={<MessageCircle />} disabled title={message ? "Type a 10-digit mobile first" : undefined}>
+                    Open in WhatsApp
+                  </Button>
+                ) : null}
                 {staffNo && message ? (
                   <Button variant="secondary" onClick={() => setStaffOverride(true)}>
                     Send anyway
