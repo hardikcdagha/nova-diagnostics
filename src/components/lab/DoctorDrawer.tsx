@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Add or edit a referring doctor (Referring doctors page): details, their
- * usual cut, and a different cut for particular tests (e.g. 30% on CBC).
+ * Add or edit a referring doctor: details, their usual cut, and a
+ * different cut for particular tests (e.g. 30% on CBC). part "details" shows
+ * only the details, part "cut" only the cut; a new doctor gets both.
  * The patient's price never changes; only the doctor's cut does.
  */
 import { useEffect, useState } from "react";
@@ -21,10 +22,12 @@ type OwnCut = { test_id: string; pct: string };
 
 const pctText = (n: number) => String(Number(n));
 
-export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
+export function DoctorDrawer({ value, part = "all", onClose, onSaved }: { value: LabDoctor | "new"; part?: "all" | "details" | "cut"; onClose: () => void; onSaved: (doctor?: LabDoctor) => Promise<void> }) {
   const { toast, confirm } = useFeedback();
   const { canEdit } = useStaff();
   const init = value === "new" ? null : value;
+  const showDetails = part !== "cut" || !init;
+  const showCut = part !== "details" || !init;
   const [f, setF] = useState({
     name: init?.name ?? "",
     qualification: init?.qualification ?? "",
@@ -117,8 +120,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
       });
       if (!init) setCreatedId(saved.id);
       if (status === "ok") await saveDoctorTestRates(saved.id, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
-      await onSaved();
-      toast({ tone: "success", title: "Doctor saved" });
+      await onSaved(saved);
+      toast({ tone: "success", title: showDetails && !showCut ? "Details saved" : !showDetails ? "Cut saved" : "Doctor saved" });
       onClose();
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't save", description: e instanceof Error ? e.message : undefined });
@@ -145,7 +148,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     onClose();
   };
   return (
-    <Drawer open onClose={onClose} title={init ? init.name : "New referring doctor"} footer={
+    <Drawer open onClose={onClose} title={!init ? "New doctor" : showCut && !showDetails ? `Cut for ${init.name}` : `${init.name}'s details`} footer={
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -156,6 +159,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         </div>
       }>
       <div className="flex flex-col gap-4">
+        {showDetails ? (
+          <>
         <Field id="dr-name" label="Name">
           <Input id="dr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Dr. …" />
         </Field>
@@ -193,10 +198,21 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Field id="dr-mobile" label="Mobile" optional>
             <Input id="dr-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
           </Field>
-          <Field id="dr-pct" label="Referral fee %" optional hint="Used for every test unless the test has its own % or it's listed below. Cuts are worked out on every order.">
-            <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} />
+          <Field id="dr-email" label="Email" optional>
+            <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
           </Field>
         </div>
+        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
+          </>
+        ) : null}
+        {showCut ? (
+          <>
+        <Field id="dr-pct" label="Usual cut %" optional hint="Used for every test, unless the test is listed below or has its own % in Test catalogue. Every order's cut is worked out from this.">
+          <span className="relative block w-32">
+            <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} className="pr-8 text-right tabular" />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
+          </span>
+        </Field>
         <section aria-labelledby="dr-cuts" className="flex flex-col gap-2 rounded-md border border-line p-3">
           <div>
             <h3 id="dr-cuts" className="text-sm font-medium text-fg">
@@ -280,11 +296,9 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
             </>
           )}
         </section>
-        <Field id="dr-email" label="Email" optional>
-          <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
-        </Field>
-        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
-        {init && canEdit ? (
+          </>
+        ) : null}
+        {init && canEdit && showDetails ? (
           <Button variant="secondary" size="sm" icon={<Trash2 />} disabled={busy} onClick={() => void remove()} className="self-start border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
             Remove doctor
           </Button>

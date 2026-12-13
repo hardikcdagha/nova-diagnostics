@@ -1358,9 +1358,9 @@ function LabRegisterForm() {
                   ) : cutsState === "loading" ? (
                     <>Checking {doctorMatch.name}&apos;s rates…</>
                   ) : cutsState === "error" ? (
-                    <>Couldn&apos;t load {doctorMatch.name}&apos;s test cuts. Type the fee, or leave it blank and Doctor statements works it out later.</>
+                    <>Couldn&apos;t load {doctorMatch.name}&apos;s test cuts. Type the fee, or leave it blank and it&apos;s worked out later on the doctor&apos;s page.</>
                   ) : (
-                    <>No rate set for {doctorMatch.name}. Type an amount, or set their % in Referring doctors.</>
+                    <>No rate set for {doctorMatch.name}. Type an amount, or set their cut in Doctors.</>
                   )}
                 </p>
               </div>

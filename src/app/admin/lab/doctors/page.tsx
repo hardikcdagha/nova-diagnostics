@@ -1,94 +1,120 @@
 "use client";
 
 /**
- * Referring doctors (admins): the doctors who refer patients to Nova and
- * their details only: contact, active or not, their usual cut % and any
- * different cut on particular tests (set in the doctor drawer). Money, i.e.
- * orders, cuts worked out, payments and what's owed, is on Doctor statements.
+ * Doctors: every referring doctor in one list, with their usual cut, this
+ * month's orders and cut, and what Nova owes them now. Click a doctor to
+ * open their page (/admin/lab/doctors/view/?id=…), where everything about
+ * them is managed: details, cut, orders, payments and statements.
  *
- * /admin/lab/doctors/?doctor=<id> opens that doctor's details (linked from
- * Doctor statements when a doctor has no cut set).
+ * /admin/lab/doctors/?doctor=<id> (old links) opens that doctor's page.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Search, Stethoscope } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronRight, Download, Plus, Search, Stethoscope } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { DoctorDrawer } from "@/components/lab/DoctorDrawer";
-import { explain, loadDoctorTestRates } from "@/lib/lab/api";
-import type { DoctorTestPct } from "@/lib/lab/referral";
-import type { LabDoctor } from "@/lib/lab/types";
-import { staffSupabase as db } from "@/lib/supabase/staffClient";
+import { doctorPeriod, loadDoctorMoney, monthEnd, type DoctorMoney } from "@/lib/lab/doctorMoney";
+import { rupees } from "@/lib/lab/logic";
+import { todayIST } from "@/lib/staff";
 
-export default function ReferringDoctorsPage() {
-  const [doctors, setDoctors] = useState<LabDoctor[] | null>(null);
-  const [ownCuts, setOwnCuts] = useState<Map<string, DoctorTestPct>>(new Map());
-  const [ratesError, setRatesError] = useState(false);
+const viewHref = (id: string) => `/admin/lab/doctors/view/?id=${encodeURIComponent(id)}`;
+
+export default function DoctorsPage() {
+  const router = useRouter();
+  const [money, setMoney] = useState<DoctorMoney | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  const [edit, setEdit] = useState<LabDoctor | "new" | null>(null);
-  // ?doctor=<id> is only acted on after the first load.
-  const firstLoad = useRef(true);
+  const [adding, setAdding] = useState(false);
+
+  // Old links (?doctor=<id>, from Referring doctors and Doctor statements) go to that doctor's page.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("doctor");
+    if (id) router.replace(viewHref(id));
+  }, [router]);
 
   const load = useCallback(async () => {
-    const [d, own] = await Promise.all([db.from("lab_doctors").select("*").order("name"), loadDoctorTestRates()]);
-    if (d.error) {
-      setError(explain(d.error, "Couldn't load referring doctors."));
-      setDoctors((x) => x ?? []);
+    const r = await loadDoctorMoney();
+    if (r.error) {
+      setError(r.error);
       return;
     }
-    const list = (d.data ?? []) as LabDoctor[];
     setError("");
-    setDoctors(list);
-    setOwnCuts(own.rates);
-    setRatesError(own.status === "error");
-    if (firstLoad.current) {
-      firstLoad.current = false;
-      const want = new URLSearchParams(window.location.search).get("doctor");
-      const hit = want ? list.find((x) => x.id === want) : undefined;
-      if (hit) setEdit(hit);
-    }
+    setMoney(r.data);
   }, []);
 
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
 
+  const month = todayIST().slice(0, 7);
+  const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", timeZone: "UTC" });
+  const rows = useMemo(() => {
+    if (!money) return [];
+    return money.doctors.map((d) => ({ doctor: d, month: doctorPeriod(d.id, money, `${month}-01`, monthEnd(month)), different: money.ownCuts.get(d.id)?.size ?? 0 }));
+  }, [money, month]);
+
   const s = q.trim().toLowerCase();
-  const list = (doctors ?? [])
-    .filter((d) => !s || [d.name, d.clinic, d.mobile, d.email, d.qualification].some((v) => v?.toLowerCase().includes(s)))
-    .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name));
-  const active = (doctors ?? []).filter((d) => d.is_active).length;
-  const inactive = (doctors ?? []).length - active;
-  const noPct = (doctors ?? []).filter((d) => d.is_active && d.referral_pct == null);
+  const list = rows
+    .filter(({ doctor: d }) => !s || [d.name, d.clinic, d.mobile, d.email, d.qualification].some((v) => v?.toLowerCase().includes(s)))
+    .sort((a, b) => Number(b.doctor.is_active) - Number(a.doctor.is_active) || a.doctor.name.localeCompare(b.doctor.name));
+  const owed = rows.reduce((n, r) => n + Math.max(0, r.month.owedNow), 0);
+  const cutThisMonth = rows.reduce((n, r) => n + r.month.earned, 0);
+  const ordersThisMonth = rows.reduce((n, r) => n + r.month.orders.length, 0);
+  const ready = money != null;
+
+  const download = () => {
+    const lines = [
+      ["Doctor", "Clinic", "Usual cut %", `Orders in ${monthName}`, `Billed in ${monthName} (INR)`, `Cut in ${monthName} (INR)`, "Owed now (INR)"],
+      ...list.map((r) => [r.doctor.name, r.doctor.clinic ?? "", r.doctor.referral_pct ?? "", r.month.orders.length, r.month.billed, r.month.earned, r.month.owedNow]),
+    ];
+    const text = lines.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nova-doctors-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Referring doctors</h1>
-          <p className="mt-1 text-sm text-fg-subtle">
-            Doctors who send patients to Nova, their contact details and their cut.
-            {doctors ? ` ${active} active${inactive ? `, ${inactive} inactive` : ""}.` : ""} Click a doctor to change their details or cut. Orders, cuts and payments are on Doctor statements.
-          </p>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Doctors</h1>
+          <p className="mt-1 text-sm text-fg-subtle">Doctors who send patients to Nova. Click a doctor to see their orders, change their cut, record a payment or print their statement.</p>
         </div>
-        <Button size="sm" icon={<Plus />} onClick={() => setEdit("new")} disabled={!doctors}>
-          New doctor
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" icon={<Download />} onClick={download} disabled={!ready || !list.length || money?.ratesError}>
+            CSV
+          </Button>
+          <Button icon={<Plus />} onClick={() => setAdding(true)} disabled={!ready}>
+            New doctor
+          </Button>
+        </div>
       </div>
 
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {ratesError ? (
+      {error ? <Alert tone="danger">{error} Reload the page to try again.</Alert> : null}
+      {money?.ratesError ? (
         <Alert tone="danger" title="Doctors' test cuts didn't load">
-          The &quot;tests different&quot; notes below may be missing. Reload the page to try again.
-        </Alert>
-      ) : null}
-      {noPct.length ? (
-        <Alert tone="warning" title="Set a usual % for each doctor">
-          {noPct.map((d) => d.name).join(", ")} {noPct.length === 1 ? "has" : "have"} no Referral %, so only tests with their own % (like Dengue NS1) count towards their cut. Click the doctor to set it once; every order is then worked out for you.
+          Cuts and amounts owed below may be wrong. Reload the page to try again.
         </Alert>
       ) : null}
 
-      <div className="relative sm:w-72">
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[
+          { label: `Orders from doctors in ${monthName}`, value: ready ? String(ordersThisMonth) : "…" },
+          { label: `Doctors' cut in ${monthName}`, value: ready ? rupees(cutThisMonth) : "…" },
+          { label: "Owed to doctors now", value: ready ? rupees(owed) : "…", strong: owed > 0 },
+        ].map((t) => (
+          <Card key={t.label} className="py-4">
+            <dt className="text-xs text-fg-subtle">{t.label}</dt>
+            <dd className={`mt-1 text-2xl font-semibold tabular ${t.strong ? "text-danger" : "text-fg"}`}>{t.value}</dd>
+          </Card>
+        ))}
+      </dl>
+
+      <div className="relative sm:w-80">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
         <input
           type="search"
@@ -101,59 +127,78 @@ export default function ReferringDoctorsPage() {
       </div>
 
       <Card padded={false} className="overflow-hidden">
-        {!doctors ? (
-          <div className="p-6">
-            <Skeleton className="h-40 w-full" />
-          </div>
-        ) : doctors.length === 0 ? (
+        {!ready ? (
+          error ? (
+            <p className="px-5 py-6 text-sm text-fg-subtle">Nothing to show until the doctors load.</p>
+          ) : (
+            <div className="p-6">
+              <Skeleton className="h-40 w-full" />
+            </div>
+          )
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={<Stethoscope />}
-            title="No referring doctors yet"
-            description="Add the doctors who send patients. They appear in Referred by on New order, on reports and on Doctor statements."
+            title="No doctors yet"
+            description="Add the doctors who send patients. They appear in Referred by on New order and on reports."
             action={
-              <Button icon={<Plus />} onClick={() => setEdit("new")}>
+              <Button icon={<Plus />} onClick={() => setAdding(true)}>
                 Add the first doctor
               </Button>
             }
           />
         ) : list.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-fg-subtle">No doctor matches “{q}”.</p>
+          <p className="px-5 py-6 text-sm text-fg-subtle">No doctor matches “{q}”.</p>
         ) : (
           <Table>
             <THead>
               <tr>
                 <TH>Doctor</TH>
-                <TH>Mobile</TH>
-                <TH>Email</TH>
-                <TH className="text-right">Usual %</TH>
+                <TH>Cut</TH>
+                <TH className="text-right">Orders in {monthName}</TH>
+                <TH className="text-right">Cut in {monthName}</TH>
+                <TH className="text-right">Owed now</TH>
+                <TH className="w-10">
+                  <span className="sr-only">Open</span>
+                </TH>
               </tr>
             </THead>
             <TBody>
-              {list.map((d) => {
-                const different = ownCuts.get(d.id)?.size ?? 0;
-                return (
-                  <TR key={d.id} interactive onClick={() => setEdit(d)}>
-                    <TD>
-                      <span className="font-medium text-fg">{d.name}</span>
-                      {d.qualification ? <span className="text-fg-subtle">, {d.qualification}</span> : null}
-                      {!d.is_active ? <Badge className="ml-2">Inactive</Badge> : null}
-                      {d.clinic ? <span className="block text-xs text-fg-subtle">{d.clinic}</span> : null}
-                    </TD>
-                    <TD className="text-sm text-fg-muted">{d.mobile ?? ""}</TD>
-                    <TD className="text-sm text-fg-muted">{d.email ?? ""}</TD>
-                    <TD className="text-right tabular">
-                      {d.referral_pct != null ? `${Number(d.referral_pct)}%` : <Badge tone="warning">Not set</Badge>}
-                      {different ? <span className="block text-xs font-normal text-fg-subtle">+ {different} test{different === 1 ? "" : "s"} different</span> : null}
-                    </TD>
-                  </TR>
-                );
-              })}
+              {list.map(({ doctor: d, month: m, different }) => (
+                <TR key={d.id} interactive onClick={() => router.push(viewHref(d.id))}>
+                  <TD>
+                    <span className="font-medium text-fg">{d.name}</span>
+                    {!d.is_active ? <Badge className="ml-2">Inactive</Badge> : null}
+                    {d.clinic || d.mobile ? <span className="block text-xs text-fg-subtle">{[d.clinic, d.mobile].filter(Boolean).join(" · ")}</span> : null}
+                  </TD>
+                  <TD className="text-sm">
+                    {d.referral_pct != null ? <span className="tabular">{Number(d.referral_pct)}%</span> : <Badge tone="warning">Not set</Badge>}
+                    {different ? <span className="block text-xs text-fg-subtle">{different} test{different === 1 ? "" : "s"} different</span> : null}
+                  </TD>
+                  <TD className="text-right tabular">{m.orders.length || "-"}</TD>
+                  <TD className="text-right tabular">{m.earned ? rupees(m.earned) : "-"}</TD>
+                  <TD className={`text-right tabular font-semibold ${m.owedNow > 0 ? "text-danger" : m.owedNow < 0 ? "text-success" : "text-fg-muted"}`}>
+                    {m.owedNow > 0 ? rupees(m.owedNow) : m.owedNow < 0 ? `${rupees(-m.owedNow)} ahead` : "-"}
+                  </TD>
+                  <TD className="text-right text-fg-subtle">
+                    <ChevronRight className="ml-auto size-4" aria-hidden="true" />
+                  </TD>
+                </TR>
+              ))}
             </TBody>
           </Table>
         )}
       </Card>
 
-      {edit ? <DoctorDrawer value={edit} onClose={() => setEdit(null)} onSaved={load} /> : null}
+      {adding ? (
+        <DoctorDrawer
+          value="new"
+          onClose={() => setAdding(false)}
+          onSaved={async (saved) => {
+            if (saved) router.push(viewHref(saved.id));
+            else await load();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

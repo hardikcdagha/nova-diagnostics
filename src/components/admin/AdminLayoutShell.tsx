@@ -105,7 +105,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
     items: [
       { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
-      { href: "/admin/lab/referrals", label: "Doctor statements", icon: Stethoscope },
+      { href: "/admin/lab/doctors", label: "Doctors", icon: Stethoscope },
       { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
     ],
   },
@@ -114,7 +114,6 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
     roles: ALL,
     items: [
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
-      { href: "/admin/lab/doctors", label: "Referring doctors", icon: Stethoscope },
       { href: "/admin/users", label: "Users", icon: UserCog, adminOnly: true },
       { href: "/admin/activity", label: "Activity", icon: Activity, adminOnly: true },
     ],
