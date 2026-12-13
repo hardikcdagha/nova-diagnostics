@@ -304,3 +304,10 @@ Stops without changing anything if a database function upserts patients by
 mobile. Also turns CBC "Abnormalities of leucocytes" (`PS_WBC`) into a picklist:
 Normal, Leucocytosis, Eosinophilia, Leucopenia, Neutrophilic leucocytosis.
 Results already typed keep their wording. No rows are deleted.
+
+## 20261213130000_smear_options.sql (erythrocyte and platelet smear picklists)
+
+CBC "Abnormalities of erythrocytes" (`PS_RBC`) becomes a picklist: Normal,
+Mild Hypochromia, Micro,hypo(+), Hypo(+). "Platelets on smear" (`PS_PLT`):
+Adequate, Reduced. Results already typed keep their wording. No rows are
+deleted.
