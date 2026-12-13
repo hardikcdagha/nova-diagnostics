@@ -185,10 +185,10 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "PSA", name: "PSA, total", unit: "ng/mL", dec: 2, dept: IM, ranges: [any(null, 4)] },
 
   // Serology
-  { code: "WID_TO", name: "S. Typhi 'O'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40")] },
-  { code: "WID_TH", name: "S. Typhi 'H'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
-  { code: "WID_AH", name: "S. Paratyphi 'AH'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
-  { code: "WID_BH", name: "S. Paratyphi 'BH'", type: "option", options: ["Nil", "1:20", "1:40", "1:80", "1:160", "1:320", "1:640"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "WID_TO", name: "S. Typhi 'O'", type: "option", options: ["Nil", "1:60", "1:120", "1:240"], dept: S, ranges: [normal("Nil", "1:20", "1:40")] },
+  { code: "WID_TH", name: "S. Typhi 'H'", type: "option", options: ["Nil", "1:60", "1:120", "1:240"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "WID_AH", name: "S. Paratyphi 'AH'", type: "option", options: ["Nil", "1:60", "1:120", "1:240"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
+  { code: "WID_BH", name: "S. Paratyphi 'BH'", type: "option", options: ["Nil", "1:60", "1:120", "1:240"], dept: S, ranges: [normal("Nil", "1:20", "1:40", "1:80")] },
   { code: "MAL_PV", name: "Plasmodium vivax antigen", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
   { code: "MAL_PF", name: "Plasmodium falciparum antigen", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },
   { code: "DEN_IGM", name: "Dengue IgM antibody", type: "option", options: ["Negative", "Positive"], dept: S, ranges: [normal("Negative")] },

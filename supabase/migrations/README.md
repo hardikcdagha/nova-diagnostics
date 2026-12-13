@@ -320,3 +320,9 @@ CBC "Abnormalities of erythrocytes" (`PS_RBC`) becomes a picklist: Normal,
 Mild Hypochromia, Micro,hypo(+), Hypo(+). "Platelets on smear" (`PS_PLT`):
 Adequate, Reduced. Results already typed keep their wording. No rows are
 deleted.
+
+## 20261213140000_widal_titres.sql (Widal choices)
+
+The four Widal lines (`WID_TO`, `WID_TH`, `WID_AH`, `WID_BH`) are picked from
+Nil, 1:60, 1:120, 1:240 instead of Nil, 1:20 … 1:640. Results already entered
+keep their value. Normal ranges are unchanged. No rows are deleted.
