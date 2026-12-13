@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * Add or edit a referring doctor (Referring doctors page): details, their
- * usual cut, and a different cut for particular tests (e.g. 30% on CBC).
+ * Add or edit a referring doctor: details, their usual cut, and a
+ * different cut for particular tests (e.g. 30% on CBC). part "details" shows
+ * only the details, part "cut" only the cut; a new doctor gets both.
  * The patient's price never changes; only the doctor's cut does.
  */
 import { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { Button, Checkbox, Drawer, Field, Input, Select, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { loadDoctorTestRates, saveDoctor, saveDoctorTestRates } from "@/lib/lab/api";
+import { loadDoctorTestRates, saveDoctor, saveDoctorTestRates, type DoctorTestRates } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { doctorName } from "@/lib/lab/people";
-import type { DoctorTestPct } from "@/lib/lab/referral";
 import type { LabDoctor } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 
@@ -22,10 +22,12 @@ type OwnCut = { test_id: string; pct: string };
 
 const pctText = (n: number) => String(Number(n));
 
-export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
+export function DoctorDrawer({ value, part = "all", onClose, onSaved }: { value: LabDoctor | "new"; part?: "all" | "details" | "cut"; onClose: () => void; onSaved: (doctor?: LabDoctor) => Promise<void> }) {
   const { toast, confirm } = useFeedback();
   const { canEdit } = useStaff();
   const init = value === "new" ? null : value;
+  const showDetails = part !== "cut" || !init;
+  const showCut = part !== "details" || !init;
   const [f, setF] = useState({
     name: init?.name ?? "",
     qualification: init?.qualification ?? "",
@@ -55,11 +57,12 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     };
   }, []);
 
-  // Different cut for particular tests. ready is false until the doctor-test-rates update is applied.
+  // Different cut for particular tests. status is "missing" until the doctor-test-rates update is applied.
   const [tests, setTests] = useState<TestRow[] | null>(null);
-  const [ready, setReady] = useState(true);
-  const [savedCuts, setSavedCuts] = useState<DoctorTestPct>(new Map());
+  const [status, setStatus] = useState<DoctorTestRates["status"]>("ok");
   const [cuts, setCuts] = useState<OwnCut[]>([]);
+  // A new doctor saved on an earlier try whose test cuts then failed: a retry updates that row instead of adding a second doctor.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -72,8 +75,7 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
       const list = ((t.data ?? []) as TestRow[]).map((x) => ({ ...x, price_inr: Number(x.price_inr), referral_pct: x.referral_pct != null ? Number(x.referral_pct) : null }));
       const mine = (init && r.rates.get(init.id)) || new Map<string, number>();
       setTests(list);
-      setReady(r.ready);
-      setSavedCuts(mine);
+      setStatus(r.status);
       const name = (id: string) => list.find((x) => x.id === id)?.name ?? "";
       setCuts([...mine.entries()].map(([test_id, v]) => ({ test_id, pct: pctText(v) })).sort((a, b) => name(a.test_id).localeCompare(name(b.test_id))));
     })();
@@ -88,6 +90,8 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
   const addable = (tests ?? []).filter((t) => t.is_active && !cuts.some((c) => c.test_id === t.id));
 
   const save = async () => {
+    // Until the doctor's cuts have loaded, the list is empty, and saving it would remove them all.
+    if (!tests) return toast({ tone: "warning", title: "Still loading this doctor's test cuts", description: "Try again in a moment." });
     if (!f.name.trim()) return toast({ tone: "warning", title: "Enter the doctor's name" });
     if (f.referral_pct && !(Number(f.referral_pct) >= 0 && Number(f.referral_pct) <= 100)) return toast({ tone: "warning", title: "The usual % must be between 0 and 100" });
     const bad = cuts.find((c) => c.pct.trim() === "" || !(Number(c.pct) >= 0 && Number(c.pct) <= 100));
@@ -97,13 +101,14 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
       if (prefix.length < 2) return toast({ tone: "warning", title: "Use 2 to 5 letters for the lab number", description: "For example SH for Shree Hospital." });
       if (prefix === "NV") return toast({ tone: "warning", title: "NV is Nova's own prefix", description: "Leave the box blank to use NV, or choose other letters." });
       const { data: taken } = await staffSupabase.from("lab_doctors").select("id, name").eq("lab_prefix", prefix);
-      const other = ((taken ?? []) as Array<{ id: string; name: string }>).find((d) => d.id !== init?.id);
+      const other = ((taken ?? []) as Array<{ id: string; name: string }>).find((d) => d.id !== (init?.id ?? createdId));
       if (other) return toast({ tone: "warning", title: `${prefix} is already used by ${other.name}`, description: "Choose different letters." });
     }
     setBusy(true);
     try {
+      const id = init?.id ?? createdId;
       const saved = await saveDoctor({
-        ...(init ? { id: init.id } : {}),
+        ...(id ? { id } : {}),
         name: doctorName(f.name),
         qualification: f.qualification.trim() || null,
         clinic: f.clinic.trim() || null,
@@ -113,9 +118,10 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
         referral_pct: f.referral_pct ? Number(f.referral_pct) : null,
         is_active: f.is_active,
       });
-      if (ready) await saveDoctorTestRates(saved.id, savedCuts, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
-      await onSaved();
-      toast({ tone: "success", title: "Doctor saved" });
+      if (!init) setCreatedId(saved.id);
+      if (status === "ok") await saveDoctorTestRates(saved.id, new Map(cuts.map((c) => [c.test_id, Number(c.pct)])));
+      await onSaved(saved);
+      toast({ tone: "success", title: showDetails && !showCut ? "Details saved" : !showDetails ? "Cut saved" : "Doctor saved" });
       onClose();
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't save", description: e instanceof Error ? e.message : undefined });
@@ -142,17 +148,19 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
     onClose();
   };
   return (
-    <Drawer open onClose={onClose} title={init ? init.name : "New referring doctor"} footer={
+    <Drawer open onClose={onClose} title={!init ? "New doctor" : showCut && !showDetails ? `Cut for ${init.name}` : `${init.name}'s details`} footer={
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} onClick={() => void save()}>
+          <Button loading={busy} disabled={!tests} onClick={() => void save()}>
             Save
           </Button>
         </div>
       }>
       <div className="flex flex-col gap-4">
+        {showDetails ? (
+          <>
         <Field id="dr-name" label="Name">
           <Input id="dr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Dr. …" />
         </Field>
@@ -190,10 +198,21 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           <Field id="dr-mobile" label="Mobile" optional>
             <Input id="dr-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
           </Field>
-          <Field id="dr-pct" label="Referral fee %" optional hint="Used for every test unless the test has its own % or it's listed below. Cuts are worked out on every order.">
-            <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} />
+          <Field id="dr-email" label="Email" optional>
+            <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
           </Field>
         </div>
+        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
+          </>
+        ) : null}
+        {showCut ? (
+          <>
+        <Field id="dr-pct" label="Usual cut %" optional hint="Used for every test, unless the test is listed below or has its own % in Test catalogue. Every order's cut is worked out from this.">
+          <span className="relative block w-32">
+            <Input id="dr-pct" inputMode="decimal" value={f.referral_pct} onChange={(e) => set("referral_pct", e.target.value.replace(/[^\d.]/g, ""))} className="pr-8 text-right tabular" />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">%</span>
+          </span>
+        </Field>
         <section aria-labelledby="dr-cuts" className="flex flex-col gap-2 rounded-md border border-line p-3">
           <div>
             <h3 id="dr-cuts" className="text-sm font-medium text-fg">
@@ -205,8 +224,10 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
           </div>
           {!tests ? (
             <p className="text-sm text-fg-subtle">Loading tests…</p>
-          ) : !ready ? (
+          ) : status === "missing" ? (
             <p className="text-sm text-fg-subtle">This needs one database update first. Until then the usual % (or the test&apos;s own %) is used for every test.</p>
+          ) : status === "error" ? (
+            <p className="text-sm text-danger">Couldn&apos;t load this doctor&apos;s test cuts, so they can&apos;t be changed right now. Close and open the doctor again. Saving keeps their cuts as they are.</p>
           ) : (
             <>
               {cuts.length ? (
@@ -275,11 +296,9 @@ export function DoctorDrawer({ value, onClose, onSaved }: { value: LabDoctor | "
             </>
           )}
         </section>
-        <Field id="dr-email" label="Email" optional>
-          <Input id="dr-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
-        </Field>
-        <Checkbox id="dr-active" checked={f.is_active} onChange={(e) => set("is_active", e.target.checked)} label="Active (shown in Referred by)" />
-        {init && canEdit ? (
+          </>
+        ) : null}
+        {init && canEdit && showDetails ? (
           <Button variant="secondary" size="sm" icon={<Trash2 />} disabled={busy} onClick={() => void remove()} className="self-start border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
             Remove doctor
           </Button>
