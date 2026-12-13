@@ -1396,16 +1396,17 @@ function LabRegisterForm() {
               </Alert>
             ) : null}
             <div className="mt-5 flex flex-col gap-2">
-              <Button type="submit" name="intent" value="results" size="lg" block loading={saving}>
-                {saving ? "Saving…" : "Create order and enter results"}
-              </Button>
-              <Button type="submit" name="intent" value="receipt" variant="secondary" block disabled={saving}>
-                Create order and print receipt
-              </Button>
-              <Button id="rg-next" type="submit" name="intent" value="next" variant="secondary" block icon={<UserPlus />} disabled={saving}>
+              {/* The usual choice, so it comes first. Ctrl+Enter anywhere in the form does the same. */}
+              <Button id="rg-next" type="submit" name="intent" value="next" size="lg" block icon={<UserPlus />} disabled={saving}>
                 Create and next patient
               </Button>
-              <p className="text-center text-xs text-fg-subtle">Saves and empties the form for the next patient. Shortcut: Ctrl+Enter.</p>
+              <p className="-mt-0.5 mb-1 text-center text-xs text-fg-subtle">{saving ? "Saving…" : "Saves and empties the form for the next patient. Shortcut: Ctrl+Enter."}</p>
+              <Button type="submit" name="intent" value="results" variant="accent" block icon={<FlaskConical />} disabled={saving}>
+                Create order and enter results
+              </Button>
+              <Button type="submit" name="intent" value="receipt" variant="warm" block icon={<Printer />} disabled={saving}>
+                Create order and print receipt
+              </Button>
             </div>
           </Card>
           <p className="px-1 text-xs text-fg-subtle">
