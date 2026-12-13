@@ -167,7 +167,7 @@ function SendInner() {
     if (!report) return;
     setBusy("whatsapp");
     try {
-      const r = await sendReportOnWhatsApp(report.id);
+      const r = await sendReportOnWhatsApp(report.id, v.mobile ? undefined : typedNo);
       setWaSent(true);
       toast({ tone: "success", title: "Sent on WhatsApp", description: r.pdf ? "The PDF and link were sent from Nova's WhatsApp." : "The report link was sent from Nova's WhatsApp." });
     } catch (e) {
@@ -221,7 +221,7 @@ function SendInner() {
   };
   const mobile = v.mobile ? normalizeIndianMobile(v.mobile) : "";
   const reportDate = report?.report_date ? new Date(`${report.report_date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
-  const canSendWa = Boolean(waConnected && report && token && v.mobile && !staffNo);
+  const canSendWa = Boolean(waConnected && report && token && (v.mobile ? !staffNo : typedNo));
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -294,7 +294,9 @@ function SendInner() {
                       this report is meant for that number.
                     </>
                   ) : !v.mobile ? (
-                    <span className="text-fg-subtle">No mobile on this order. Type any number; it isn&apos;t saved.</span>
+                    <span className="text-fg-subtle">
+                      No mobile on this order. Type any number; it isn&apos;t saved.{waConnected ? " Sends the PDF and link from Nova's WhatsApp." : ""}
+                    </span>
                   ) : (
                     <>
                       <span className="font-mono text-fg">{mobile}</span>
@@ -316,8 +318,8 @@ function SendInner() {
                   />
                 ) : null}
                 {!v.mobile && !wa ? (
-                  <Button icon={<MessageCircle />} disabled title={message ? "Type a 10-digit mobile first" : undefined}>
-                    Open in WhatsApp
+                  <Button icon={waConnected ? <Send /> : <MessageCircle />} disabled title={message ? "Type a 10-digit mobile first" : undefined}>
+                    {waConnected ? "Send" : "Open in WhatsApp"}
                   </Button>
                 ) : null}
                 {staffNo && message ? (

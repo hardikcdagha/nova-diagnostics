@@ -6,14 +6,18 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
  * (self-hosted, https://github.com/EvolutionAPI/evolution-api).
  *
  *   { action: "status" }                 is the WhatsApp number connected?
- *   { action: "report", report_id }      send the patient their report: the PDF
+ *   { action: "report", report_id, to? } send the patient their report: the PDF
  *                                        as a document with a short message and
  *                                        the secure link (falls back to the
- *                                        message alone if the PDF can't be sent)
+ *                                        message alone if the PDF can't be sent).
+ *                                        `to` is a mobile staff typed on the Send
+ *                                        page when the order has none; it is used
+ *                                        only then, and never saved.
  *
  * Only active staff may call it. The report, the patient's mobile and the
  * link are read here on the server, so the browser never sees the Evolution
- * API key and can't send arbitrary messages.
+ * API key and can't send arbitrary messages: the text is always the report
+ * message, and a typed `to` is accepted only for a report with no mobile.
  *
  * Secrets (Supabase > Edge Functions > Secrets):
  *   EVOLUTION_API_URL      e.g. https://whatsapp.example.com (no trailing slash)
@@ -121,7 +125,8 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!report) return json({ error: "not_found" }, 404, origin);
       if (report.status === "revoked" || !report.token) return json({ error: "revoked" }, 409, origin);
-      const number = waNumber(report.patient_mobile as string | null);
+      const typed = typeof body.to === "string" ? body.to : "";
+      const number = report.patient_mobile ? waNumber(report.patient_mobile as string) : waNumber(typed);
       if (!number) return json({ error: "no_mobile" }, 422, origin);
 
       const name = displayName(report.patient_name as string);
@@ -174,7 +179,7 @@ Deno.serve(async (req) => {
         ip_address: null,
         user_agent: null,
       });
-      console.info("WhatsApp report sent", { report: report.report_number, by: user.id, pdf: sentPdf });
+      console.info("WhatsApp report sent", { report: report.report_number, by: user.id, pdf: sentPdf, typedNumber: !report.patient_mobile });
       return json({ success: true, pdf: sentPdf }, 200, origin);
     }
 
