@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
 import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type DoctorTestRates, type Master, type RegisterInput } from "@/lib/lab/api";
@@ -95,14 +95,41 @@ function ageForTitle(x: { years: string; months: string; days: string; dob: stri
  * instead of filling in the same patient again.
  */
 function clearPrefillUrl() {
-  if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
+  // null, as in the Next docs, so the router notices the change. Passing the router's own saved
+  // state made it skip the update and keep the old patient's address for the next New order.
+  if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
 }
 
 const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "Clinical pathology"];
 
 const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
 
+// The patient to start from comes in the address (?from=, ?name=, ?patient=, ?home=). Next remembers
+// the address a page was first loaded with, and when that held a patient it reopened the same patient
+// on every later New order click. So: read the address with useSearchParams (Next then knows the page
+// depends on it), clear it in a way the router sees, open picked patients without a full reload, and
+// when the page is loaded fresh with a patient in the address (a new tab), keep the patient for a moment
+// and load the plain address instead.
+const PREFILL = /[?&](from|name|mobile|patient|home|sex|age|dob|address)=/;
+const STASH = "nova-new-order-prefill";
+
+function readArrival() {
+  if (typeof window === "undefined") return { reload: false, first: "", stash: null as string | null };
+  const doc = performance.getEntriesByType("navigation")[0];
+  const first = doc ? new URL(doc.name).search : "";
+  const reload = PREFILL.test(first) && first === window.location.search;
+  return { reload, first, stash: reload ? null : sessionStorage.getItem(STASH) };
+}
+
 export default function LabRegisterPage() {
+  return (
+    <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+      <LabRegisterForm />
+    </Suspense>
+  );
+}
+
+function LabRegisterForm() {
   const { toast, confirm } = useFeedback();
   const { canEdit } = useStaff();
   // Doctor's referral fee: worked out from their rate unless an admin types an amount.
@@ -111,6 +138,19 @@ export default function LabRegisterPage() {
   // No entry yet = still loading; status "error" = couldn't load, so no fee is worked out from a guess.
   const [ownCuts, setOwnCuts] = useState<Map<string, { cuts: DoctorTestPct; status: DoctorTestRates["status"] }>>(new Map());
   const router = useRouter();
+  const urlSearch = useSearchParams();
+  const [arrival] = useState(readArrival);
+  const [stash, setStash] = useState(arrival.stash);
+  useEffect(() => {
+    if (arrival.reload) {
+      sessionStorage.setItem(STASH, arrival.first);
+      window.location.replace(window.location.pathname);
+    } else sessionStorage.removeItem(STASH);
+  }, [arrival]);
+  const search = useMemo(
+    () => (arrival.reload ? new URLSearchParams() : stash !== null && !urlSearch.toString() ? new URLSearchParams(stash) : urlSearch),
+    [arrival.reload, stash, urlSearch],
+  );
   const [master, setMaster] = useState<Master | null>(null);
   const [loadError, setLoadError] = useState("");
   const [p, setP] = useState(blank);
@@ -205,7 +245,7 @@ export default function LabRegisterPage() {
 
   // Repeat patient: /admin/lab/register/?from=<earlier visit id> fills in their details.
   useEffect(() => {
-    const from = new URLSearchParams(window.location.search).get("from");
+    const from = search.get("from");
     if (!from) return;
     void (async () => {
       const cols = "patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name";
@@ -233,11 +273,11 @@ export default function LabRegisterPage() {
       clearPrefillUrl();
       await fillGaps(String(v.patient_name ?? ""), (v.mobile as string) ?? null, (v.patient_id as string) ?? null);
     })();
-  }, []);
+  }, [search]);
 
   // From the New order popup: ?name= or ?mobile= for a new patient, ?patient=<account id> for a patient account.
   useEffect(() => {
-    const qs = new URLSearchParams(window.location.search);
+    const qs = search;
     const name = qs.get("name")?.trim();
     const mobile = qs.get("mobile")?.replace(/\D/g, "");
     const account = qs.get("patient");
@@ -286,11 +326,11 @@ export default function LabRegisterPage() {
         address: (pick("patient_address") as string | null) ?? x.address,
       }));
     })();
-  }, []);
+  }, [search]);
 
   // Start from a home-collection booking: /admin/lab/register/?home=<id>
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("home");
+    const id = search.get("home");
     if (!id) return;
     void (async () => {
       const { data } = await staffSupabase.from("home_collection_requests").select("*").eq("id", id).maybeSingle();
@@ -310,7 +350,7 @@ export default function LabRegisterPage() {
       }));
       clearPrefillUrl();
     })();
-  }, []);
+  }, [search]);
 
   // One standard rate per test, set on the Test prices page.
   const priceFor = (t: LabTest) => Number(t.price_inr);
@@ -389,8 +429,14 @@ export default function LabRegisterPage() {
 
   // Picking a patient opens the form with their details filled in, like the New order popup.
   const pickPatient = (hit: QuickPerson) => {
+    // A fresh form for the picked patient, as a full reload used to give, without reloading the page.
+    reset();
+    setNameTyped(false);
+    setMobileTyped(false);
     setNameHits([]);
-    window.location.assign(hit.orderHref);
+    setMobileHits([]);
+    setStash(null);
+    router.push(hit.orderHref);
   };
 
   // Typing a mobile (4 digits or more) lists earlier patients with it, like the name box does.

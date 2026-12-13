@@ -305,6 +305,12 @@ type RangeDraft = {
 const DAYS: Record<AgeUnit, number> = { days: 1, months: 30.4375, years: 365.25 };
 const MAX_DAYS = 54750;
 
+/** Picklist choices: one per line; typed all on one line, commas separate them. */
+function splitChoices(text: string): string[] {
+  const lines = text.includes("\n") ? text.split("\n") : text.split(",");
+  return lines.map((x) => x.trim()).filter(Boolean);
+}
+
 function splitDays(d: number): { n: string; unit: AgeUnit } {
   if (d === 0) return { n: "0", unit: "years" };
   if (d >= MAX_DAYS) return { n: "", unit: "years" };
@@ -313,6 +319,27 @@ function splitDays(d: number): { n: string; unit: AgeUnit } {
     if (Math.abs(n - Math.round(n)) < 0.02) return { n: String(Math.round(n)), unit };
   }
   return { n: String(d), unit: "days" };
+}
+
+/** "Male, 18 years and older: 5000 – 10000", so staff can read a range at a glance. */
+function rangeSummary(r: RangeDraft, numeric: boolean): string {
+  const sex = r.sex === "any" ? "Any sex" : r.sex === "male" ? "Male" : "Female";
+  const unit = (n: string, u: AgeUnit) => `${n} ${n === "1" ? u.replace(/s$/, "") : u}`;
+  const from = Number(r.from) || 0;
+  const to = r.to.trim();
+  const age = !to ? (from ? `${unit(r.from, r.fromUnit)} and older` : "all ages") : from ? `${unit(r.from, r.fromUnit)} to under ${unit(to, r.toUnit)}` : `under ${unit(to, r.toUnit)}`;
+  const value = r.display_text.trim()
+    ? r.display_text.trim()
+    : numeric
+      ? r.low.trim() && r.high.trim()
+        ? `${r.low.trim()} – ${r.high.trim()}`
+        : r.low.trim()
+          ? `${r.low.trim()} and above`
+          : r.high.trim()
+            ? `up to ${r.high.trim()}`
+            : "no numbers yet"
+      : r.normal_values.trim() || "no normal values yet";
+  return `${sex}, ${age}: ${value}`;
 }
 
 const numOrNull = (s: string) => (s.trim() === "" || Number.isNaN(Number(s)) ? null : Number(s));
@@ -328,7 +355,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
     result_type: (init?.result_type ?? "numeric") as ResultType,
     unit: init?.unit ?? "",
     decimals: String(init?.decimals ?? 1),
-    options: (init?.options ?? []).join(", "),
+    options: (init?.options ?? []).join("\n"),
     default_value: init?.default_value ?? "",
     formula: init?.formula ?? "",
     method: init?.method ?? "",
@@ -411,7 +438,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
           result_type: f.result_type,
           unit: f.unit.trim() || null,
           decimals: Math.max(0, Math.min(4, Number(f.decimals) || 0)),
-          options: f.options.split(",").map((x) => x.trim()).filter(Boolean),
+          options: splitChoices(f.options),
           default_value: f.default_value.trim() || null,
           formula: f.result_type === "calculated" || f.result_type === "numeric" ? f.formula.trim() || null : null,
           method: f.method.trim() || null,
@@ -479,8 +506,8 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
           </div>
         </div>
         {f.result_type === "option" ? (
-          <Field id="pm-options" label="Choices" hint="Separate with commas, e.g. Negative, Trace, +, ++, +++">
-            <Input id="pm-options" value={f.options} onChange={(e) => set("options", e.target.value)} />
+          <Field id="pm-options" label="Choices" hint="One per line, so a choice can have a comma in it (e.g. Micro,hypo(+)). Typed on one line, commas separate them.">
+            <Textarea id="pm-options" rows={Math.min(8, Math.max(3, f.options.split("\n").length + 1))} value={f.options} onChange={(e) => set("options", e.target.value)} />
           </Field>
         ) : null}
         {f.result_type === "calculated" || f.result_type === "numeric" ? (
@@ -514,63 +541,90 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
 
         {hasRanges ? (
           <div className="rounded-lg border border-line">
-            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-              <p className="text-sm font-semibold text-fg">Normal ranges</p>
-              <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setRanges((r) => [...r, blankRange()])}>
+            <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+              <div>
+                <p className="text-sm font-semibold text-fg">Normal ranges</p>
+                <p className="mt-0.5 text-xs text-fg-subtle">Printed on the report and used to mark results high or low. Add one per sex or age group; each patient gets the closest match. Reports already published keep the range they were saved with.</p>
+              </div>
+              <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setRanges((r) => [...r, blankRange()])}>
                 Add range
               </Button>
             </div>
             {ranges.length === 0 ? (
-              <p className="px-4 py-3 text-sm text-fg-subtle">No ranges. Add one per sex and age band. The best match is used for each patient.</p>
+              <p className="px-4 py-3 text-sm text-fg-subtle">No ranges yet. Add one, e.g. any sex, all ages.</p>
             ) : (
               <div className="flex flex-col divide-y divide-line">
                 {ranges.map((r, i) => {
                   const up = (k: keyof RangeDraft, v: string) => setRanges((list) => list.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+                  const numeric = f.result_type === "numeric" || f.result_type === "calculated";
+                  const id = `rg-${i}`;
                   return (
-                    <div key={i} className="grid gap-2 px-4 py-3 sm:grid-cols-6">
-                      <Select aria-label="Sex" value={r.sex} onChange={(e) => up("sex", e.target.value)} className="h-9 min-h-9 py-1 text-sm">
-                        <option value="any">Any sex</option>
-                        <option value="male">Male</option>
-                        <option value="female">Female</option>
-                      </Select>
-                      <div className="flex gap-1 sm:col-span-2">
-                        <Input aria-label="Age from" className="h-9 min-h-9 w-16 py-1 text-sm" value={r.from} onChange={(e) => up("from", e.target.value.replace(/[^\d.]/g, ""))} />
-                        <Select aria-label="From unit" value={r.fromUnit} onChange={(e) => up("fromUnit", e.target.value)} className="h-9 min-h-9 py-1 text-sm">
-                          <option value="days">days</option>
-                          <option value="months">months</option>
-                          <option value="years">years</option>
-                        </Select>
-                        <span className="self-center text-xs text-fg-subtle">to</span>
-                        <Input aria-label="Age to (blank for no limit)" placeholder="any" className="h-9 min-h-9 w-16 py-1 text-sm" value={r.to} onChange={(e) => up("to", e.target.value.replace(/[^\d.]/g, ""))} />
-                        <Select aria-label="To unit" value={r.toUnit} onChange={(e) => up("toUnit", e.target.value)} className="h-9 min-h-9 py-1 text-sm">
-                          <option value="days">days</option>
-                          <option value="months">months</option>
-                          <option value="years">years</option>
-                        </Select>
+                    <div key={i} className="flex flex-col gap-3 px-4 py-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-medium text-fg">
+                          <span className="text-fg-subtle">Range {i + 1}:</span> {rangeSummary(r, numeric)}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label={`Remove range ${i + 1}`}
+                          onClick={() => setRanges((list) => list.filter((_, j) => j !== i))}
+                          className="grid size-9 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-danger"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
                       </div>
-                      {f.result_type === "numeric" || f.result_type === "calculated" ? (
-                        <>
-                          <Input aria-label="Low" placeholder="Low" className="h-9 min-h-9 py-1 text-sm" value={r.low} onChange={(e) => up("low", e.target.value)} />
-                          <Input aria-label="High" placeholder="High" className="h-9 min-h-9 py-1 text-sm" value={r.high} onChange={(e) => up("high", e.target.value)} />
-                        </>
+                      <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+                        <Field id={`${id}-sex`} label="Sex">
+                          <Select id={`${id}-sex`} value={r.sex} onChange={(e) => up("sex", e.target.value)}>
+                            <option value="any">Any</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                          </Select>
+                        </Field>
+                        <Field id={`${id}-from`} label="Age from">
+                          <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2">
+                            <Input id={`${id}-from`} inputMode="decimal" value={r.from} onChange={(e) => up("from", e.target.value.replace(/[^\d.]/g, ""))} />
+                            <Select aria-label="Age from unit" value={r.fromUnit} onChange={(e) => up("fromUnit", e.target.value)}>
+                              <option value="days">days</option>
+                              <option value="months">months</option>
+                              <option value="years">years</option>
+                            </Select>
+                          </div>
+                        </Field>
+                        <Field id={`${id}-to`} label="Age up to">
+                          <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2">
+                            <Input id={`${id}-to`} inputMode="decimal" placeholder="Any" value={r.to} onChange={(e) => up("to", e.target.value.replace(/[^\d.]/g, ""))} />
+                            <Select aria-label="Age up to unit" value={r.toUnit} onChange={(e) => up("toUnit", e.target.value)}>
+                              <option value="days">days</option>
+                              <option value="months">months</option>
+                              <option value="years">years</option>
+                            </Select>
+                          </div>
+                        </Field>
+                      </div>
+                      {numeric ? (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field id={`${id}-low`} label="Normal from">
+                            <Input id={`${id}-low`} inputMode="decimal" value={r.low} onChange={(e) => up("low", e.target.value)} />
+                          </Field>
+                          <Field id={`${id}-high`} label="Normal to">
+                            <Input id={`${id}-high`} inputMode="decimal" value={r.high} onChange={(e) => up("high", e.target.value)} />
+                          </Field>
+                          <Field id={`${id}-clow`} label="Critical below" optional>
+                            <Input id={`${id}-clow`} inputMode="decimal" value={r.critical_low} onChange={(e) => up("critical_low", e.target.value)} />
+                          </Field>
+                          <Field id={`${id}-chigh`} label="Critical above" optional>
+                            <Input id={`${id}-chigh`} inputMode="decimal" value={r.critical_high} onChange={(e) => up("critical_high", e.target.value)} />
+                          </Field>
+                        </div>
                       ) : (
-                        <Input aria-label="Normal values" placeholder="Normal values, e.g. Negative" className="h-9 min-h-9 py-1 text-sm sm:col-span-2" value={r.normal_values} onChange={(e) => up("normal_values", e.target.value)} />
+                        <Field id={`${id}-normal`} label="Normal values" hint="Separate with commas, e.g. Negative, Absent">
+                          <Input id={`${id}-normal`} value={r.normal_values} onChange={(e) => up("normal_values", e.target.value)} />
+                        </Field>
                       )}
-                      <button
-                        type="button"
-                        aria-label={`Remove range ${i + 1}`}
-                        onClick={() => setRanges((list) => list.filter((_, j) => j !== i))}
-                        className="grid size-9 place-items-center justify-self-end rounded-md text-fg-subtle hover:bg-surface-muted hover:text-danger"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                      {f.result_type === "numeric" || f.result_type === "calculated" ? (
-                        <>
-                          <Input aria-label="Critical low" placeholder="Critical low" className="h-9 min-h-9 py-1 text-sm sm:col-start-2" value={r.critical_low} onChange={(e) => up("critical_low", e.target.value)} />
-                          <Input aria-label="Critical high" placeholder="Critical high" className="h-9 min-h-9 py-1 text-sm" value={r.critical_high} onChange={(e) => up("critical_high", e.target.value)} />
-                        </>
-                      ) : null}
-                      <Input aria-label="Text shown instead of the numbers" placeholder="Shown instead, e.g. Desirable: below 200" className="h-9 min-h-9 py-1 text-sm sm:col-span-3" value={r.display_text} onChange={(e) => up("display_text", e.target.value)} />
+                      <Field id={`${id}-text`} label="Print this instead of the range" optional>
+                        <Input id={`${id}-text`} placeholder="e.g. Desirable: below 200" value={r.display_text} onChange={(e) => up("display_text", e.target.value)} />
+                      </Field>
                     </div>
                   );
                 })}
