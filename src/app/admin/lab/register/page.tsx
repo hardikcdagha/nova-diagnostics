@@ -809,7 +809,10 @@ function LabRegisterForm() {
           // Shift+Tab is the browser's own, so every button can still be reached from the keyboard. Only the date
           // needs help: browsers stop at its day, month, year and calendar button in turn (arrow keys still do).
           if (!box || (e.shiftKey && (el as HTMLInputElement).type !== "date")) return;
-          const next = nextBox(e.currentTarget, el, e.shiftKey) ?? (e.shiftKey ? null : document.getElementById("rg-next"));
+          // The tests are the last thing to fill in for most orders, so Tab goes from them straight to Create.
+          // The bill is already worked out; Shift+Tab from Create goes back into it.
+          const toCreate = Boolean(el.closest("#rg-tests-card"));
+          const next = (toCreate ? null : nextBox(e.currentTarget, el, e.shiftKey)) ?? (e.shiftKey ? null : document.getElementById("rg-next"));
           if (!next) return;
           e.preventDefault();
           goToBox(next);
