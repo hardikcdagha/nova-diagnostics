@@ -380,11 +380,24 @@ function LabRegisterForm() {
   // While filtering: the matches in screen order, and the one ↑/↓ has highlighted (Enter adds it).
   const testHits = q.trim() ? groups.flatMap((g) => g.tests) : [];
   const activeTest = testHits[Math.min(activeIdx, testHits.length - 1)] ?? undefined;
+  // Ticked tests move to the top of the list, in the order they were ticked. While filtering they stay in
+  // their place among the matches, so Enter still adds the best match.
+  const pickedIds = new Set(picked.map((x) => x.test.id));
+  const shownGroups =
+    q.trim() || !picked.length
+      ? groups
+      : [{ name: "", tests: picked.map((x) => x.test) }, ...groups.map((g) => ({ ...g, tests: g.tests.filter((t) => !pickedIds.has(t.id)) })).filter((g) => g.tests.length)];
 
   const toggle = (t: LabTest) => {
     setPicked((list) => (list.some((x) => x.test.id === t.id) ? list.filter((x) => x.test.id !== t.id) : [...list, { test: t, price: priceFor(t) }]));
     setErrors((er) => ({ ...er, tests: "" }));
     setErrors((e) => ({ ...e, tests: "" }));
+  };
+
+  // The row moves when it's ticked, which would drop the focus and send the next Tab to the start of the page.
+  const tickInList = (t: LabTest) => {
+    toggle(t);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#rg-test-${CSS.escape(t.id)} input`)?.focus({ preventScroll: true }));
   };
 
   // A price changed on the bill, for this order only. Clearing the box leaves it blank until a price is typed.
@@ -1141,30 +1154,14 @@ function LabRegisterForm() {
               </div>
             </div>
             {errors.tests ? <p className="px-5 pt-3 text-sm font-medium text-danger">{errors.tests}</p> : null}
-            {/* Everything ticked so far, above the list so it stays in sight while the list is scrolled or filtered. */}
-            {picked.length ? (
-              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-teal-50 px-5 py-3">
-                <span className="text-sm font-semibold text-fg">Selected</span>
-                <ul aria-label="Selected tests" className="contents">
-                  {picked.map((x) => (
-                    <li key={x.test.id} className="flex min-h-9 items-center rounded-md border border-line-strong bg-surface pl-3 text-sm font-medium text-fg">
-                      {x.test.name}
-                      <button type="button" aria-label={`Remove ${x.test.name} from the selected tests`} onClick={() => toggle(x.test)} className="ml-1 grid size-9 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
             {/* While filtering, a short list keeps a screen's height, or the page would shrink and jump back up. */}
             <div className={`max-h-[58rem] overflow-y-auto ${q ? "min-h-[min(58rem,calc(100vh-9rem))]" : ""}`}>
-              {groups.map((g) => (
-                <section key={g.name} aria-label={g.name}>
-                  <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3>
+              {shownGroups.map((g) => (
+                <section key={g.name} aria-label={g.name || "Ticked tests"}>
+                  {g.name ? <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3> : null}
                   <ul className="divide-y divide-line">
                     {g.tests.map((t) => {
-                      const on = picked.some((x) => x.test.id === t.id);
+                      const on = pickedIds.has(t.id);
                       return (
                         <li
                           key={t.id}
@@ -1174,7 +1171,7 @@ function LabRegisterForm() {
                           }}
                         >
                           <label
-                            // Ticking a test can push the list down a line, so the second click of a double-click would tick another one.
+                            // A ticked test moves to the top, so the second click of a double-click would land on another one.
                             onClickCapture={(e) => {
                               if (e.detail < 2) return;
                               e.preventDefault();
@@ -1187,7 +1184,7 @@ function LabRegisterForm() {
                             className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${activeTest?.id === t.id ? "bg-surface-muted shadow-[inset_3px_0_0_var(--color-accent)]" : on ? "bg-teal-50" : "hover:bg-surface-muted"}`}
                           >
                             {/* Not a Tab stop, or Tab would go through every test. From the keyboard: the box above (arrows, Enter). */}
-                            <input type="checkbox" tabIndex={-1} checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
+                            <input type="checkbox" tabIndex={-1} checked={on} onChange={() => tickInList(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
                             <span className="min-w-0 flex-1">
                               <span className={`text-sm ${on ? "font-semibold" : "font-medium"} text-fg`}>{t.name}</span> <span className="font-mono text-[11px] text-fg-subtle">{t.code}</span>
                               {t.sample_type ? <span className="block text-xs text-fg-subtle">{[t.sample_type, t.container].filter(Boolean).join(" · ")}</span> : null}
@@ -1401,8 +1398,8 @@ function goToBox(el: HTMLElement) {
     if (el.id === "rg-tests") by = (document.getElementById("rg-tests-card")?.getBoundingClientRect().top ?? r.top) - top;
     else if (r.top < top || r.bottom > bottom) by = (r.top + r.bottom) / 2 - (top + bottom) / 2;
     if (!by) return;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollBy({ top: by, behavior: calm ? "auto" : "smooth" });
+    // At once, not gliding: typing straight after Tab would stop a glide partway.
+    window.scrollBy({ top: by, behavior: "instant" });
   });
 }
 
