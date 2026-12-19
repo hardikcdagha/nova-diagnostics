@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, FlaskConical, LayoutTemplate, Library, Plus, Search, Trash2 } from "lucide-react";
 import { Alert, Badge, Button, Card, Checkbox, Drawer, EmptyState, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import { loadMaster, saveCentre, savePanel, saveParameter, saveTest, type Master } from "@/lib/lab/api";
-import { checkFormula, rupees } from "@/lib/lab/logic";
+import { checkFormula, rupees, type RangeRow } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, missingStarterTests, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
+import { choiceRenames, NOTHING, planPanel, planParameter, planTest, queueUpdate, type UpdatePlan } from "@/lib/lab/reportUpdates";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { ReportSignatures } from "@/components/lab/ReportSignatures";
 import { DEPARTMENTS, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
@@ -344,8 +345,37 @@ function rangeSummary(r: RangeDraft, numeric: boolean): string {
 
 const numOrNull = (s: string) => (s.trim() === "" || Number.isNaN(Number(s)) ? null : Number(s));
 
+/** Tells staff what a change does to reports already made, and asks. No question when it reaches none. */
+function useConfirmReports() {
+  const { confirm } = useFeedback();
+  return async (plan: UpdatePlan, extra: string[] = []) => {
+    const saved = new Set(plan.patches.flatMap((p) => p.ids)).size;
+    if (!saved && !plan.visits.length) return true;
+    const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+    const lines = [
+      ...plan.renamed.map((r) => `“${r.from}” becomes “${r.to}” on ${n(r.count, "saved result")}.`),
+      ...plan.kept.map((k) => `${n(k.count, "saved result")} with “${k.value}” will keep it, because it isn't clear which choice replaces it.`),
+      ...extra,
+      plan.reflagged ? `${n(plan.reflagged, "result")} will change between normal and high, low or abnormal.` : "",
+      plan.visits.length ? `${n(plan.visits.length, "published report")} will be made again. Patients who open their link, even one sent earlier, see the new version.` : "No published report changes, only orders still being worked on.",
+    ].filter(Boolean);
+    return confirm({
+      title: "Change existing reports too?",
+      description: (
+        <ul className="list-disc space-y-1 pl-5">
+          {lines.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      ),
+      confirmLabel: "Save and update reports",
+    });
+  };
+}
+
 function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; value: LabParameter | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast } = useFeedback();
+  const confirmReports = useConfirmReports();
   const init = value === "new" ? null : value;
   const [f, setF] = useState({
     code: init?.code ?? "",
@@ -406,7 +436,11 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
         return setErr(`Formula: ${e instanceof Error ? e.message : "not valid"}. Use codes in braces, e.g. {TCHOL} - {HDL}.`);
       }
     }
-    const rows = [];
+    const options = splitChoices(f.options);
+    // "Absent" changed to "Nil" in the choices: results, normal values and the default that say Absent follow.
+    const renames = init && init.result_type === "option" && f.result_type === "option" ? choiceRenames(init.options, options) : [];
+    const follow = (s: string) => renames.find((r) => r.from === s)?.to ?? s;
+    const rows: RangeRow[] = [];
     for (const [i, r] of ranges.entries()) {
       const min = Math.round((Number(r.from) || 0) * DAYS[r.fromUnit]);
       const max = r.to.trim() ? Math.round(Number(r.to) * DAYS[r.toUnit]) : MAX_DAYS;
@@ -423,32 +457,32 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
         critical_low: numOrNull(r.critical_low),
         critical_high: numOrNull(r.critical_high),
         display_text: r.display_text.trim() || null,
-        normal_values: r.normal_values.split(",").map((x) => x.trim()).filter(Boolean),
+        normal_values: [...new Set(r.normal_values.split(",").map((x) => follow(x.trim())).filter(Boolean))],
       });
     }
+    const next = {
+      code,
+      name: f.name.trim(),
+      print_name: f.print_name.trim() || null,
+      department: f.department.trim() || "General",
+      result_type: f.result_type,
+      unit: f.unit.trim() || null,
+      decimals: Math.max(0, Math.min(4, Number(f.decimals) || 0)),
+      options,
+      default_value: follow(f.default_value.trim()) || null,
+      formula: f.result_type === "calculated" || f.result_type === "numeric" ? f.formula.trim() || null : null,
+      method: f.method.trim() || null,
+      specimen: f.specimen.trim() || null,
+      interpretation: f.interpretation.trim() || null,
+      is_active: f.is_active,
+      sort_order: Number(f.sort_order) || 100,
+    };
     setBusy(true);
     try {
-      const id = await saveParameter(
-        {
-          ...(init ? { id: init.id } : {}),
-          code,
-          name: f.name.trim(),
-          print_name: f.print_name.trim() || null,
-          department: f.department.trim() || "General",
-          result_type: f.result_type,
-          unit: f.unit.trim() || null,
-          decimals: Math.max(0, Math.min(4, Number(f.decimals) || 0)),
-          options: splitChoices(f.options),
-          default_value: f.default_value.trim() || null,
-          formula: f.result_type === "calculated" || f.result_type === "numeric" ? f.formula.trim() || null : null,
-          method: f.method.trim() || null,
-          specimen: f.specimen.trim() || null,
-          interpretation: f.interpretation.trim() || null,
-          is_active: f.is_active,
-          sort_order: Number(f.sort_order) || 100,
-        },
-        rows,
-      );
+      const plan = init ? await planParameter(init, next, rows, renames) : NOTHING;
+      if (!(await confirmReports(plan, init && (init.formula ?? null) !== next.formula ? ["The new formula is used for results entered from now on. Values already reported stay as they are."] : []))) return;
+      const id = await saveParameter({ ...(init ? { id: init.id } : {}), ...next }, rows);
+      queueUpdate(plan);
       if (alsoTest && !init) {
         await saveTest({ code, name: f.name.trim(), price_inr: Number(testPrice) || 0, sample_type: f.specimen.trim() || null }, [{ panel_id: null, parameter_id: id }], []);
       }
@@ -544,7 +578,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
             <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
               <div>
                 <p className="text-sm font-semibold text-fg">Normal ranges</p>
-                <p className="mt-0.5 text-xs text-fg-subtle">Printed on the report and used to mark results high or low. Add one per sex or age group; each patient gets the closest match. Reports already published keep the range they were saved with.</p>
+                <p className="mt-0.5 text-xs text-fg-subtle">Printed on the report and used to mark results high or low. Add one per sex or age group; each patient gets the closest match. Reports already made change too when you save.</p>
               </div>
               <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setRanges((r) => [...r, blankRange()])}>
                 Add range
@@ -660,6 +694,7 @@ function ParameterDrawer({ master, value, onClose, onSaved }: { master: Master; 
 
 function PanelDrawer({ master, value, onClose, onSaved }: { master: Master; value: LabPanel | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast } = useFeedback();
+  const confirmReports = useConfirmReports();
   const init = value === "new" ? null : value;
   const [f, setF] = useState({
     code: init?.code ?? "",
@@ -703,10 +738,12 @@ function PanelDrawer({ master, value, onClose, onSaved }: { master: Master; valu
     if (!items.length) return setErr("Add at least one parameter.");
     setBusy(true);
     try {
-      const id = await savePanel(
-        { ...(init ? { id: init.id } : {}), code, name: f.name.trim(), department: f.department.trim() || "General", interpretation: f.interpretation.trim() || null, new_page: f.new_page, is_active: f.is_active },
-        items.map((x) => ({ parameter_id: x.parameter_id, subheading: x.subheading.trim() || null })),
-      );
+      const next = { code, name: f.name.trim(), department: f.department.trim() || "General", interpretation: f.interpretation.trim() || null, new_page: f.new_page, is_active: f.is_active };
+      const params = items.map((x) => ({ parameter_id: x.parameter_id, subheading: x.subheading.trim() || null }));
+      const plan = init ? await planPanel(init, next, params) : NOTHING;
+      if (!(await confirmReports(plan))) return;
+      const id = await savePanel({ ...(init ? { id: init.id } : {}), ...next }, params);
+      queueUpdate(plan);
       if (alsoTest && !init) await saveTest({ code, name: f.name.trim(), price_inr: Number(testPrice) || 0 }, [{ panel_id: id, parameter_id: null }], []);
       await onSaved();
       toast({ tone: "success", title: "Panel saved", description: f.name.trim() });
@@ -820,6 +857,7 @@ function PanelDrawer({ master, value, onClose, onSaved }: { master: Master; valu
 
 function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value: LabTest | "new"; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast } = useFeedback();
+  const confirmReports = useConfirmReports();
   const init = value === "new" ? null : value;
   const [f, setF] = useState({
     code: init?.code ?? "",
@@ -861,6 +899,8 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
     if (f.price_inr.trim() === "" || Number.isNaN(price) || price < 0) return setErr("Enter the price.");
     setBusy(true);
     try {
+      const plan = init ? await planTest(init, f.name.trim(), comps) : NOTHING;
+      if (!(await confirmReports(plan))) return;
       await saveTest(
         {
           ...(init ? { id: init.id } : {}),
@@ -877,6 +917,7 @@ function TestDrawer({ master, value, onClose, onSaved }: { master: Master; value
         comps,
         [],
       );
+      queueUpdate(plan);
       await onSaved();
       toast({ tone: "success", title: "Test saved", description: f.name.trim() });
       onClose();
@@ -1144,7 +1185,7 @@ function StarterDrawer({ master, onClose, onSaved }: { master: Master; onClose: 
                 </li>
               ))}
             </ul>
-            <p className="border-t border-line px-3 py-2 text-xs text-fg-subtle">Only values still exactly as first loaded are changed. Anything your pathologist edited stays as it is.</p>
+            <p className="border-t border-line px-3 py-2 text-xs text-fg-subtle">Only values still exactly as first loaded are changed. Anything your pathologist edited stays as it is. Reports already made change too.</p>
           </div>
         ) : null}
         <p className="text-fg-muted">

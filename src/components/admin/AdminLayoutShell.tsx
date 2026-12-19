@@ -27,6 +27,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FeedbackProvider } from "@/components/ds";
+import { NewOrderShortcut } from "@/components/admin/NewOrderShortcut";
+import { ReportUpdates } from "@/components/lab/ReportUpdates";
 import { useNoBrowserSuggestions } from "@/components/admin/useNoBrowserSuggestions";
 import { AdminComposeEmailButton, AdminEmailProvider } from "@/components/admin/AdminEmailComposer";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -327,6 +329,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                 <li key={href}>
                   <Link
                     href={href}
+                    title={href === "/admin/lab/register" ? "Ctrl+N from any page (Alt+N on Windows)" : undefined}
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors",
@@ -397,6 +400,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   return (
     <StaffContext.Provider value={contextValue}>
       <FeedbackProvider>
+        {isPreviewRoute ? null : <NewOrderShortcut />}
         <AdminEmailProvider>
           <div ref={setShellEl} className="staff-shell min-h-screen bg-canvas text-fg">
             <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
@@ -461,6 +465,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
               </header>
 
               <main id="main" className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 xl:px-8">
+                {isPreviewRoute ? null : <ReportUpdates />}
                 {isPreviewRoute || canOpen(pathname ?? "", contextValue.role) ? (
                   children
                 ) : (

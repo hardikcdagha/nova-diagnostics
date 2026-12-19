@@ -48,6 +48,7 @@ import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
 import { labNoInPath, matchesLabNo, mayBeLabNo } from "@/lib/lab/labNo";
+import { removeReportFiles } from "@/lib/lab/api";
 import { rupees } from "@/lib/lab/logic";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 import { openPage } from "@/lib/lab/openPage";
@@ -467,7 +468,7 @@ function AdminReportsContent() {
     }
     let fileLeft = false;
     if (selected.file_path) {
-      const { error: removeError } = await supabase.storage.from("reports").remove([selected.file_path]);
+      const { error: removeError } = await removeReportFiles([selected.file_path]);
       fileLeft = Boolean(removeError);
       if (removeError) console.error("Report PDF not removed", selected.file_path, removeError.message);
     }

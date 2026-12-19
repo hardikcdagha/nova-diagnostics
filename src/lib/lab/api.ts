@@ -450,6 +450,25 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
 }
 
 /**
+ * Removes report PDFs from storage, with the earlier versions kept beside a
+ * report that was updated after a test master change (<report no>/v<time>/).
+ */
+export async function removeReportFiles(paths: string[]) {
+  const bucket = db.storage.from("reports");
+  const all = new Set(paths);
+  // Only a report number's own folder; anything else in storage is left alone.
+  const folders = new Set(paths.map((p) => p.split("/")[0]).filter((f) => /^NOVA-\d{4}-[A-Z0-9]+$/.test(f)));
+  for (const folder of folders) {
+    const { data } = await bucket.list(folder);
+    for (const f of data ?? []) {
+      if (f.id) all.add(`${folder}/${f.name}`);
+      else if (/^v\d+$/.test(f.name)) for (const x of (await bucket.list(`${folder}/${f.name}`)).data ?? []) all.add(`${folder}/${f.name}/${x.name}`);
+    }
+  }
+  return bucket.remove([...all]);
+}
+
+/**
  * Admin only: permanently deletes an order with its results, bill, payments
  * and released reports (database function lab_delete_visit), then removes
  * the report PDFs from storage.
@@ -466,7 +485,7 @@ export async function deleteVisit(id: string) {
   }
   const paths = ((res.data as { file_paths?: string[] } | null)?.file_paths ?? []).filter(Boolean);
   if (paths.length) {
-    const rm = await db.storage.from("reports").remove(paths);
+    const rm = await removeReportFiles(paths);
     if (rm.error) console.error("[lab] report PDFs not removed", paths, rm.error.message);
   }
 }
