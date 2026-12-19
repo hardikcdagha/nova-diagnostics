@@ -1141,7 +1141,24 @@ function LabRegisterForm() {
               </div>
             </div>
             {errors.tests ? <p className="px-5 pt-3 text-sm font-medium text-danger">{errors.tests}</p> : null}
-            <div className="max-h-[58rem] overflow-y-auto">
+            {/* Everything ticked so far, above the list so it stays in sight while the list is scrolled or filtered. */}
+            {picked.length ? (
+              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-teal-50 px-5 py-3">
+                <span className="text-sm font-semibold text-fg">Selected</span>
+                <ul aria-label="Selected tests" className="contents">
+                  {picked.map((x) => (
+                    <li key={x.test.id} className="flex min-h-9 items-center rounded-md border border-line-strong bg-surface pl-3 text-sm font-medium text-fg">
+                      {x.test.name}
+                      <button type="button" aria-label={`Remove ${x.test.name} from the selected tests`} onClick={() => toggle(x.test)} className="ml-1 grid size-9 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg">
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {/* While filtering, a short list keeps a screen's height, or the page would shrink and jump back up. */}
+            <div className={`max-h-[58rem] overflow-y-auto ${q ? "min-h-[min(58rem,calc(100vh-9rem))]" : ""}`}>
               {groups.map((g) => (
                 <section key={g.name} aria-label={g.name}>
                   <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3>
@@ -1157,6 +1174,12 @@ function LabRegisterForm() {
                           }}
                         >
                           <label
+                            // Ticking a test can push the list down a line, so the second click of a double-click would tick another one.
+                            onClickCapture={(e) => {
+                              if (e.detail < 2) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
                             onMouseEnter={() => {
                               const i = testHits.findIndex((m) => m.id === t.id);
                               if (i >= 0) setActiveIdx(i);
