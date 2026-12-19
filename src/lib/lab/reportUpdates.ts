@@ -206,7 +206,7 @@ export async function planTest(before: LabTest, name: string, comps: Array<{ pan
 export const NOTHING: UpdatePlan = { patches: [], visits: [], renamed: [], kept: [], reflagged: 0 };
 
 /** Reports made before this still print references for urine, stool and semen. */
-const REFERENCES_OFF_SINCE = Date.parse("2026-12-19T05:00:00Z");
+const REFERENCES_OFF_SINCE = Date.parse("2026-12-19T03:59:00Z");
 
 /** Orders whose published urine, stool or semen report was made while references were still printed. */
 export async function reportsWithReferences(master: Master): Promise<string[]> {
