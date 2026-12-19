@@ -16,8 +16,8 @@
  * uploaded PDFs. A new formula applies to results entered from then on.
  */
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
-import { explain, LabError, loadVisit } from "./api";
-import { ageInDays, flagFor, pickRange, rangeText, type RangeRow } from "./logic";
+import { explain, LabError, loadVisit, type Master } from "./api";
+import { ageInDays, flagFor, hidesReference, pickRange, rangeText, type RangeRow } from "./logic";
 import type { LabPanel, LabParameter, LabResult, LabTest, LabVisit } from "./types";
 
 type Was = Partial<Pick<LabResult, "value_text" | "value_num">>;
@@ -204,6 +204,33 @@ export async function planTest(before: LabTest, name: string, comps: Array<{ pan
 }
 
 export const NOTHING: UpdatePlan = { patches: [], visits: [], renamed: [], kept: [], reflagged: 0 };
+
+/** Reports made before this still print references for urine, stool and semen. */
+const REFERENCES_OFF_SINCE = Date.parse("2026-12-19T03:59:00Z");
+
+/** Orders whose published urine, stool or semen report was made while references were still printed. */
+export async function reportsWithReferences(master: Master): Promise<string[]> {
+  const panels = new Map(master.panels.map((p) => [p.id, p.name]));
+  const codes = new Map(master.parameters.map((p) => [p.id, p.code]));
+  const tests = master.tests
+    .filter((t) => t.lab_test_components?.some((c) => hidesReference(c.panel_id ? panels.get(c.panel_id) : null, c.parameter_id ? (codes.get(c.parameter_id) ?? "") : "")))
+    .map((t) => t.id);
+  if (!tests.length) return [];
+  const out: string[] = [];
+  for (let after: string | null = null; ; ) {
+    let q = db.from("lab_visits").select("id, published_at, reports!inner(status, file_path), lab_visit_tests!inner(test_id)").eq("status", "published").eq("reports.status", "ready").in("lab_visit_tests.test_id", tests).order("id").limit(PAGE);
+    if (after) q = q.gt("id", after);
+    const { data, error } = await q;
+    if (error) throw new LabError(explain(error, "Couldn't check the existing reports."));
+    const rows = (data ?? []) as unknown as Array<{ id: string; published_at: string | null; reports: { file_path: string | null } }>;
+    for (const r of rows) {
+      const remade = Number(/\/v(\d+)\//.exec(r.reports.file_path ?? "")?.[1] ?? 0);
+      if (Math.max(remade, Date.parse(r.published_at ?? "") || 0) < REFERENCES_OFF_SINCE) out.push(r.id);
+    }
+    if (rows.length < PAGE) return out;
+    after = rows[rows.length - 1].id;
+  }
+}
 
 /* ---------- The work still to do, kept in this browser ---------- */
 

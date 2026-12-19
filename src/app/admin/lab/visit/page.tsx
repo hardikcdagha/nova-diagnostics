@@ -21,7 +21,7 @@ import {
   type PreviousResult,
   type VisitBundle,
 } from "@/lib/lab/api";
-import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
+import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, hidesReference, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { titleYears, withTitle } from "@/lib/lab/titles";
@@ -48,6 +48,8 @@ type Row = {
   dirty: boolean;
   /** Filled by its auto-fill formula (staff can type over it). */
   auto: boolean;
+  /** Urine, stool and semen examinations show no reference values. */
+  noReference: boolean;
   prev: PreviousResult | null;
   delta: number | null;
 };
@@ -233,6 +235,7 @@ function VisitInner() {
         refHigh: range?.high ?? null,
         dirty: text !== original || (comments[r.id] ?? "") !== (r.comment ?? ""),
         auto,
+        noReference: hidesReference(r.panel_id ? bundle.panels[r.panel_id]?.name : null, p.code),
         prev: previous[p.id] ?? null,
         delta: bigChange(num, previous[p.id]?.value_num ?? null),
       };
@@ -643,7 +646,9 @@ function VisitInner() {
               })}
             </ul>
           </Card>
-          {groups.map(({ test, sections }) => (
+          {groups.map(({ test, sections }) => {
+            const showReference = sections.some((s) => s.rows.some((x) => !x.noReference));
+            return (
             <Card key={test.id} padded={false} className="overflow-hidden">
               <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
                 <h2 className="font-semibold text-fg">{test.test_name}</h2>
@@ -657,7 +662,7 @@ function VisitInner() {
                     <TH className="w-[32%]">Parameter</TH>
                     <TH className="w-[24%]">Result</TH>
                     <TH>Unit</TH>
-                    <TH>Reference</TH>
+                    {showReference ? <TH>Reference</TH> : null}
                     <TH>Previous</TH>
                     <TH>Flag</TH>
                   </tr>
@@ -666,6 +671,7 @@ function VisitInner() {
                   {sections.map((s, si) => (
                     <SectionRows
                       canEditVerified
+                      showReference={showReference}
                       key={`${test.id}-${si}`}
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
@@ -688,7 +694,8 @@ function VisitInner() {
                 </TBody>
               </Table>
             </Card>
-          ))}
+            );
+          })}
 
           <div ref={saveBar} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur lg:left-64">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
@@ -758,6 +765,7 @@ function SectionRows({
   register,
   onEnter,
   canEditVerified,
+  showReference,
 }: {
   title: string;
   rows: Row[];
@@ -767,13 +775,14 @@ function SectionRows({
   register: (id: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
   onEnter: (id: string, back?: boolean) => void;
   canEditVerified: boolean;
+  showReference: boolean;
 }) {
   const lastDiff = differential ? [...rows].reverse().find((x) => DIFFERENTIAL_CODES.includes(x.p.code))?.r.id : undefined;
   return (
     <>
       {title ? (
         <tr className="bg-surface-muted/40">
-          <td colSpan={6} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-accent">
+          <td colSpan={showReference ? 6 : 5} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-accent">
             {title}
           </td>
         </tr>
@@ -839,7 +848,7 @@ function SectionRows({
               {p.result_type === "numeric" && x.raw.trim() && x.num == null ? <p className="mt-1 text-xs text-warning">Saved as text, not a number</p> : null}
             </TD>
             <TD className="text-sm text-fg-subtle">{p.unit}</TD>
-            <TD className="text-sm text-fg-subtle">{x.refText}</TD>
+            {showReference ? <TD className="text-sm text-fg-subtle">{x.noReference ? "" : x.refText}</TD> : null}
             <TD className="text-sm text-fg-subtle">
               {x.prev ? (
                 <span title={`${x.prev.lab_no} · ${new Date(x.prev.date).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}`}>
@@ -864,7 +873,7 @@ function SectionRows({
           </TR>
           {x.r.id === lastDiff && differential ? (
             <tr className={differential.ok ? "bg-success-soft/40" : "bg-danger-soft/50"}>
-              <td colSpan={6} className="px-4 py-2 text-sm" aria-live="polite">
+              <td colSpan={showReference ? 6 : 5} className="px-4 py-2 text-sm" aria-live="polite">
                 <b className={differential.ok ? "text-success" : "text-danger"}>Differential total {differentialMessage(differential)}</b>
                 {!differential.ok ? <span className="ml-2 text-fg-muted">Must be 100% before review or release.</span> : null}
               </td>

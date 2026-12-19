@@ -3,6 +3,7 @@
  * patient_lab_history() database function (published, ready reports linked to
  * their sign-in email only).
  */
+import { hidesReference } from "@/lib/lab/logic";
 import { patientSupabase } from "@/lib/supabase/patientClient";
 
 export type PatientResult = {
@@ -50,7 +51,11 @@ export async function loadLabHistory(): Promise<PatientVisit[] | null> {
     if (!/Could not find the function|schema cache|does not exist/i.test(res.error.message)) console.error("[results]", res.error.message);
     return null;
   }
-  return (res.data ?? []) as PatientVisit[];
+  // As on the printed report, urine, stool and semen examinations show no reference values.
+  return ((res.data ?? []) as PatientVisit[]).map((v) => ({
+    ...v,
+    results: v.results.map((r) => (hidesReference(r.panel, r.code) ? { ...r, ref_low: null, ref_high: null, ref_text: null } : r)),
+  }));
 }
 
 export const isNumeric = (r: PatientResult) => r.value_num != null && (r.result_type === "numeric" || r.result_type === "calculated");

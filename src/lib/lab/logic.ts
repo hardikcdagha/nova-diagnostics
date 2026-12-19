@@ -54,6 +54,15 @@ export function pickRange(ranges: RangeRow[], sex: Sex, ageDays: number): RangeR
   })[0];
 }
 
+/**
+ * The lab shows no reference values for urine, stool and semen examinations
+ * (on the order, the report or the patient's results). The ranges stay in the
+ * test master, where they still mark a result as high, low or abnormal.
+ * Urine sugar and acetone inside a blood sugar test keep theirs.
+ */
+export const hidesReference = (panelName: string | null | undefined, parameterCode: string) =>
+  /\b(urine|stool|semen)\b/i.test(panelName ?? "") || /^(U|ST|SEM)_(?!SUG_|ACE_)/.test(parameterCode);
+
 /** Text shown in the reference column. */
 export function rangeText(r: RangeRow | null, decimals = 1) {
   if (!r) return "";

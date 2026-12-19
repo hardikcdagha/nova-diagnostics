@@ -7,7 +7,7 @@ import { loadMaster, saveCentre, savePanel, saveParameter, saveTest, type Master
 import { checkFormula, rupees, type RangeRow } from "@/lib/lab/logic";
 import { TEMPLATES, applyTemplate } from "@/lib/lab/templates";
 import { STARTER_PANELS, STARTER_PARAMETERS, STARTER_SINGLE_TESTS, applyCatalogueUpdate, loadStarterCatalogue, missingStarterTests, planCatalogueUpdate } from "@/lib/lab/starterCatalogue";
-import { choiceRenames, NOTHING, planPanel, planParameter, planTest, queueUpdate, type UpdatePlan } from "@/lib/lab/reportUpdates";
+import { choiceRenames, NOTHING, planPanel, planParameter, planTest, queueUpdate, reportsWithReferences, type UpdatePlan } from "@/lib/lab/reportUpdates";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { ReportSignatures } from "@/components/lab/ReportSignatures";
 import { DEPARTMENTS, type LabPanel, type LabParameter, type LabTest, type ResultType } from "@/lib/lab/types";
@@ -86,6 +86,7 @@ export default function LabMasterPage() {
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {master ? <OldReferences master={master} /> : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="overflow-x-auto">
@@ -344,6 +345,41 @@ function rangeSummary(r: RangeDraft, numeric: boolean): string {
 }
 
 const numOrNull = (s: string) => (s.trim() === "" || Number.isNaN(Number(s)) ? null : Number(s));
+
+/** Offers to make older urine, stool and semen reports again without references. Gone once there are none left. */
+function OldReferences({ master }: { master: Master }) {
+  const [visits, setVisits] = useState<string[]>([]);
+  useEffect(() => {
+    let gone = false;
+    reportsWithReferences(master).then(
+      (v) => !gone && setVisits(v),
+      (e) => console.error("[lab]", e),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [master]);
+  if (!visits.length) return null;
+  return (
+    <Alert
+      tone="info"
+      title={`${visits.length} published urine, stool or semen report${visits.length === 1 ? " still shows" : "s still show"} references`}
+      action={
+        <Button
+          size="sm"
+          onClick={() => {
+            queueUpdate({ ...NOTHING, visits });
+            setVisits([]);
+          }}
+        >
+          Remove them from {visits.length === 1 ? "this report" : "these reports"}
+        </Button>
+      }
+    >
+      New reports leave them out. Patients&apos; links stay the same.
+    </Alert>
+  );
+}
 
 /** Tells staff what a change does to reports already made, and asks. No question when it reaches none. */
 function useConfirmReports() {
