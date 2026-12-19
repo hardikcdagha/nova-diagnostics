@@ -13,7 +13,7 @@
  * e.g. 261130-078), the same number printed on the tube labels.
  */
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFEmbeddedPage, type PDFFont, type PDFPage } from "pdf-lib";
-import { formatAge, formatNumber } from "./logic";
+import { formatAge, formatNumber, hidesReference } from "./logic";
 import { titleYears, withTitle } from "./titles";
 import type { LabPanel, LabParameter, LabResult, LabVisit, LabVisitTest } from "./types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
@@ -31,6 +31,13 @@ const C = {
   result: { x: M + 224, w: 84 },
   unit: { x: M + 314, w: 76 },
   range: { x: M + 396, w: RIGHT - (M + 396) - 4 },
+};
+/** Without the reference column the other three use the full width. */
+const NO_RANGE: typeof C = {
+  name: C.name,
+  result: { x: M + 244, w: 130 },
+  unit: { x: M + 414, w: RIGHT - (M + 414) - 4 },
+  range: { x: 0, w: 0 },
 };
 
 // Neutral, print-friendly palette. Colour is used only for the logo and for
@@ -286,14 +293,16 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     y = top - h - 26;
   }
 
-  const resultCentre = C.result.x + C.result.w / 2;
+  /** The columns of the test being printed. */
+  let cols = C;
+  const resultCentre = () => cols.result.x + cols.result.w / 2;
 
   function columnHeader() {
     hline(y + 13, 0.8, RULE_STRONG);
     text("TEST", C.name.x, y, 8, bold);
-    textCenter("RESULT", y, 8, bold, INK, resultCentre);
-    text("UNIT", C.unit.x, y, 8, bold);
-    text("BIOLOGICAL REF. INTERVAL", C.range.x, y, 8, bold);
+    textCenter("RESULT", y, 8, bold, INK, resultCentre());
+    text("UNIT", cols.unit.x, y, 8, bold);
+    if (cols === C) text("BIOLOGICAL REF. INTERVAL", C.range.x, y, 8, bold);
     hline(y - 6, 0.5, RULE_STRONG);
     y -= 25;
   }
@@ -354,6 +363,8 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
     current = null;
     if (testIndex > 0) newPage();
     else ensure(80);
+    const noReference = (r: LabResult) => hidesReference(r.panel_id ? input.panels[r.panel_id]?.name : null, input.parameters[r.parameter_id]?.code ?? "");
+    cols = rows.every(noReference) ? NO_RANGE : C;
     testTitle(test.test_name);
     current = test.test_name;
     // Long reference guidance (e.g. lipid risk bands) is printed once under the table, not in the column.
@@ -408,9 +419,9 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         const abnormal = Boolean(r.flag);
         const resultFont = abnormal ? bold : regular;
         const nameLines = wrap(regular, name, 9.5, C.name.w);
-        const resultLines = wrap(resultFont, display, 9.5, C.result.w);
-        const unitLines = wrap(regular, r.unit ?? "", 9, C.unit.w);
-        const fullRange = r.ref_text ?? "";
+        const resultLines = wrap(resultFont, display, 9.5, cols.result.w);
+        const unitLines = wrap(regular, r.unit ?? "", 9, cols.unit.w);
+        const fullRange = noReference(r) ? "" : (r.ref_text ?? "");
         const short = fullRange.length > 26 ? compactRange(r.ref_low, r.ref_high, p.decimals) : null;
         if (short) guide.push([name, fullRange]);
         const rangeLines = wrap(regular, short ?? fullRange, 9, C.range.w);
@@ -419,9 +430,9 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
         nameLines.forEach((ln, i) => text(ln, C.name.x, y - i * LH, 9.5));
         resultLines.forEach((ln, i) => {
           const lw = resultFont.widthOfTextAtSize(ln, 9.5);
-          text(ln, resultCentre - lw / 2, y - i * LH, 9.5, resultFont, abnormal ? ABNORMAL : INK);
+          text(ln, resultCentre() - lw / 2, y - i * LH, 9.5, resultFont, abnormal ? ABNORMAL : INK);
         });
-        unitLines.forEach((ln, i) => text(ln, C.unit.x, y - i * LH, 9, regular, TEXT2));
+        unitLines.forEach((ln, i) => text(ln, cols.unit.x, y - i * LH, 9, regular, TEXT2));
         rangeLines.forEach((ln, i) => text(ln, C.range.x, y - i * LH, 9, regular, TEXT2));
         y -= (lines - 1) * LH + 16;
 
