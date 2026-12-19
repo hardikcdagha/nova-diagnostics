@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
-import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, describedBy, useFeedback } from "@/components/ds";
 import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type DoctorTestRates, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
@@ -168,14 +168,10 @@ function LabRegisterForm() {
   const [nameHits, setNameHits] = useState<QuickPerson[]>([]);
   const [nameTyped, setNameTyped] = useState(false);
   const [nameActive, setNameActive] = useState(-1);
-  const [centreId, setCentreId] = useState("");
   const [priceListId, setPriceListId] = useState("");
-  const [source, setSource] = useState<"lab" | "home" | "outside">("lab");
   const [homeId, setHomeId] = useState<string | null>(null);
-  const [priority, setPriority] = useState<"routine" | "urgent">("routine");
   // An earlier date for the order and its report; null is today, so a form left open overnight never keeps yesterday's date.
   const [orderDate, setOrderDate] = useState<string | null>(null);
-  const [collected, setCollected] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [q, setQ] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
@@ -338,7 +334,6 @@ function LabRegisterForm() {
       if (!data) return;
       const r = data as Record<string, unknown>;
       setHomeId(id);
-      setSource("home");
       setP((x) => ({
         ...x,
         name: String(r.full_name ?? ""),
@@ -553,12 +548,13 @@ function LabRegisterForm() {
       address: p.address.trim() || null,
       doctor_id: doctorMatch?.id ?? null,
       doctor_name: doctorMatch ? `${doctorMatch.name}${doctorMatch.qualification ? `, ${doctorMatch.qualification}` : ""}` : p.doctor.trim() || null,
-      centre_id: centreId || null,
-      sample_source: source,
+      // The form doesn't ask about the sample: every order is the main lab's, routine and collected now.
+      centre_id: null,
+      sample_source: homeId ? "home" : "lab",
       home_collection_id: homeId,
-      priority,
+      priority: "routine",
       clinical_notes: p.notes.trim() || null,
-      collected,
+      collected: true,
       price_list_id: priceListId || null,
       tests: picked.map((x) => ({ test_id: x.test.id, price_inr: x.price })),
       discount_inr: disc,
@@ -662,10 +658,7 @@ function LabRegisterForm() {
     setPayAmount(null);
     setReference("");
     setHomeId(null);
-    setSource("lab");
-    setPriority("routine");
     setOrderDate(null);
-    setCollected(true);
     setErrors({});
   };
 
@@ -1101,6 +1094,8 @@ function LabRegisterForm() {
                 <p className="text-sm text-fg-subtle" aria-live="polite">
                   {picked.length ? `${picked.length} selected · ${rupees(subtotal)}` : "Tick each test to order. Type to filter the list."}
                 </p>
+                {/* From a home booking: the tests the patient asked for. Saved as the order's notes. */}
+                {homeId && p.notes ? <p className="mt-1 text-sm font-medium text-fg">{p.notes}</p> : null}
               </div>
               <div className="relative sm:w-72">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
@@ -1143,7 +1138,7 @@ function LabRegisterForm() {
               </div>
             </div>
             {errors.tests ? <p className="px-5 pt-3 text-sm font-medium text-danger">{errors.tests}</p> : null}
-            <div className="max-h-[34rem] overflow-y-auto">
+            <div className="max-h-[58rem] overflow-y-auto">
               {groups.map((g) => (
                 <section key={g.name} aria-label={g.name}>
                   <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3>
@@ -1183,67 +1178,6 @@ function LabRegisterForm() {
               {!groups.length ? <p className="px-5 py-6 text-sm text-fg-subtle">No test matches &ldquo;{q}&rdquo;.</p> : null}
             </div>
           </Card>
-          {/* Sample */}
-          <Card>
-            <h2 className="font-semibold text-fg">Sample</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {master.centres.length ? (
-                <Field id="rg-centre" label="Collection centre" optional>
-                  <Select
-                    id="rg-centre"
-                    value={centreId}
-                    onChange={(e) => {
-                      setCentreId(e.target.value);
-                    }}
-                  >
-                    <option value="">Main lab</option>
-                    {master.centres.filter((c) => c.is_active).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ) : null}
-              <div>
-                <p className="text-sm font-medium text-fg">Sample from</p>
-                <div className="mt-1.5">
-                  <Segmented
-                    label="Sample from"
-                    value={source}
-                    onChange={setSource}
-                    options={[
-                      { value: "lab", label: "Lab" },
-                      { value: "home", label: "Home" },
-                    ]}
-                  />
-                </div>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-fg">Priority</p>
-                <div className="mt-1.5">
-                  <Segmented
-                    label="Priority"
-                    value={priority}
-                    onChange={setPriority}
-                    options={[
-                      { value: "routine", label: "Routine" },
-                      { value: "urgent", label: "Urgent" },
-                    ]}
-                  />
-                </div>
-              </div>
-              <div className="sm:pt-6">
-                <Checkbox id="rg-collected" checked={collected} onChange={(e) => setCollected(e.target.checked)} label="Sample collected now" />
-              </div>
-              <div className="sm:col-span-2">
-                <Field id="rg-notes" label="Clinical notes" optional>
-                  <Textarea id="rg-notes" rows={2} value={p.notes} onChange={(e) => set("notes", e.target.value)} />
-                </Field>
-              </div>
-            </div>
-          </Card>
-
         </div>
 
         {/* Bill */}
