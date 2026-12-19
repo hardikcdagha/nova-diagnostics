@@ -957,52 +957,39 @@ function LabRegisterForm() {
                 {errors.age ? <p className="mt-1 text-xs font-medium text-danger">{errors.age}</p> : null}
               </div>
               <div>
-                <p id="rg-sex-label" className="text-sm font-medium text-fg">
+                <label htmlFor="rg-sex" className="text-sm font-medium text-fg">
                   Sex <span className="text-danger" aria-hidden="true">*</span>
-                </p>
-                {/* Three equal buttons, the same height as the boxes around them. */}
-                <div
-                  id="rg-sex"
-                  role="radiogroup"
-                  aria-labelledby="rg-sex-label"
-                  tabIndex={-1}
-                  className={`mt-1.5 grid h-10 grid-cols-3 overflow-hidden rounded-md border bg-surface shadow-xs ${errors.sex ? "border-danger" : "border-line-input"}`}
-                >
-                  {(
-                    [
-                      ["female", "Female"],
-                      ["male", "Male"],
-                      ["other", "Other"],
-                    ] as Array<[Sex, string]>
-                  ).map(([value, label], i) => {
-                    const on = p.sex === value;
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        onClick={() => {
-                          set("sex", value);
-                          setSexFromName(false);
-                          // Male puts "Mr." in front of the name (Female "Mrs.", children Master / Miss), and swaps a title of the other sex.
-                          if (!p.name.trim()) return;
-                          const name =
-                            value === "other"
-                              ? autoTitle
-                                ? stripTitle(p.name)
-                                : p.name
-                              : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
-                          if (name === p.name) return;
-                          setP((x) => ({ ...x, name }));
-                          setAutoTitle(value !== "other");
-                        }}
-                        className={`text-sm font-medium outline-none transition-colors focus-visible:shadow-focus ${i ? "border-l border-line-input" : ""} ${on ? "bg-primary text-fg-inverse" : "text-fg-muted hover:bg-surface-muted hover:text-fg"}`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
+                </label>
+                <div className="mt-1.5">
+                  <Select
+                    id="rg-sex"
+                    required
+                    aria-invalid={errors.sex ? true : undefined}
+                    value={p.sex}
+                    onChange={(e) => {
+                      const value = e.target.value as Sex;
+                      set("sex", value);
+                      setSexFromName(false);
+                      // Male puts "Mr." in front of the name (Female "Mrs.", children Master / Miss), and swaps a title of the other sex.
+                      if (!p.name.trim()) return;
+                      const name =
+                        value === "other"
+                          ? autoTitle
+                            ? stripTitle(p.name)
+                            : p.name
+                          : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
+                      if (name === p.name) return;
+                      setP((x) => ({ ...x, name }));
+                      setAutoTitle(value !== "other");
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose
+                    </option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                    <option value="other">Other</option>
+                  </Select>
                 </div>
                 {errors.sex ? (
                   <p className="mt-1 text-xs font-medium text-danger">{errors.sex}</p>
