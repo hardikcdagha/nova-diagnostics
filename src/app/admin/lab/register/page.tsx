@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
-import { Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Input, Segmented, Select, Skeleton, Textarea, describedBy, useFeedback } from "@/components/ds";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, describedBy, useFeedback } from "@/components/ds";
 import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type DoctorTestRates, type Master, type RegisterInput } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
@@ -168,14 +168,10 @@ function LabRegisterForm() {
   const [nameHits, setNameHits] = useState<QuickPerson[]>([]);
   const [nameTyped, setNameTyped] = useState(false);
   const [nameActive, setNameActive] = useState(-1);
-  const [centreId, setCentreId] = useState("");
   const [priceListId, setPriceListId] = useState("");
-  const [source, setSource] = useState<"lab" | "home" | "outside">("lab");
   const [homeId, setHomeId] = useState<string | null>(null);
-  const [priority, setPriority] = useState<"routine" | "urgent">("routine");
   // An earlier date for the order and its report; null is today, so a form left open overnight never keeps yesterday's date.
   const [orderDate, setOrderDate] = useState<string | null>(null);
-  const [collected, setCollected] = useState(true);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [q, setQ] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
@@ -338,7 +334,6 @@ function LabRegisterForm() {
       if (!data) return;
       const r = data as Record<string, unknown>;
       setHomeId(id);
-      setSource("home");
       setP((x) => ({
         ...x,
         name: String(r.full_name ?? ""),
@@ -385,11 +380,24 @@ function LabRegisterForm() {
   // While filtering: the matches in screen order, and the one ↑/↓ has highlighted (Enter adds it).
   const testHits = q.trim() ? groups.flatMap((g) => g.tests) : [];
   const activeTest = testHits[Math.min(activeIdx, testHits.length - 1)] ?? undefined;
+  // Ticked tests move to the top of the list, in the order they were ticked. While filtering they stay in
+  // their place among the matches, so Enter still adds the best match.
+  const pickedIds = new Set(picked.map((x) => x.test.id));
+  const shownGroups =
+    q.trim() || !picked.length
+      ? groups
+      : [{ name: "", tests: picked.map((x) => x.test) }, ...groups.map((g) => ({ ...g, tests: g.tests.filter((t) => !pickedIds.has(t.id)) })).filter((g) => g.tests.length)];
 
   const toggle = (t: LabTest) => {
     setPicked((list) => (list.some((x) => x.test.id === t.id) ? list.filter((x) => x.test.id !== t.id) : [...list, { test: t, price: priceFor(t) }]));
     setErrors((er) => ({ ...er, tests: "" }));
     setErrors((e) => ({ ...e, tests: "" }));
+  };
+
+  // The row moves when it's ticked, which would drop the focus and send the next Tab to the start of the page.
+  const tickInList = (t: LabTest) => {
+    toggle(t);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#rg-test-${CSS.escape(t.id)} input`)?.focus({ preventScroll: true }));
   };
 
   // A price changed on the bill, for this order only. Clearing the box leaves it blank until a price is typed.
@@ -553,12 +561,13 @@ function LabRegisterForm() {
       address: p.address.trim() || null,
       doctor_id: doctorMatch?.id ?? null,
       doctor_name: doctorMatch ? `${doctorMatch.name}${doctorMatch.qualification ? `, ${doctorMatch.qualification}` : ""}` : p.doctor.trim() || null,
-      centre_id: centreId || null,
-      sample_source: source,
+      // The form doesn't ask about the sample: every order is the main lab's, routine and collected now.
+      centre_id: null,
+      sample_source: homeId ? "home" : "lab",
       home_collection_id: homeId,
-      priority,
+      priority: "routine",
       clinical_notes: p.notes.trim() || null,
-      collected,
+      collected: true,
       price_list_id: priceListId || null,
       tests: picked.map((x) => ({ test_id: x.test.id, price_inr: x.price })),
       discount_inr: disc,
@@ -662,10 +671,7 @@ function LabRegisterForm() {
     setPayAmount(null);
     setReference("");
     setHomeId(null);
-    setSource("lab");
-    setPriority("routine");
     setOrderDate(null);
-    setCollected(true);
     setErrors({});
   };
 
@@ -806,17 +812,29 @@ function LabRegisterForm() {
         e.stopPropagation();
         e.currentTarget.requestSubmit(document.getElementById("rg-next") as HTMLButtonElement | null);
       }}
-      // Enter in a box moves to the next box instead of submitting the order; only the Create buttons submit.
+      // Tab goes from box to box, past the small buttons in between, and ends on the first Create button.
+      // Enter in a box does the same instead of submitting the order; only the Create buttons submit.
       onKeyDown={(e) => {
-        if (e.key !== "Enter" || e.defaultPrevented) return;
+        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
         const el = e.target as HTMLElement;
-        if (!(el instanceof HTMLInputElement) || el.type === "checkbox" || el.type === "radio") return;
-        e.preventDefault();
-        const fields = [...e.currentTarget.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button[role=radio], #rg-doctor")].filter(
-          (x) => x.offsetParent !== null && x.tabIndex !== -1,
-        );
-        const next = fields[fields.indexOf(el) + 1];
-        next?.focus();
+        if (e.key === "Tab") {
+          const box = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el.id === "rg-doctor";
+          // Shift+Tab is the browser's own, so every button can still be reached from the keyboard. Only the date
+          // needs help: browsers stop at its day, month, year and calendar button in turn (arrow keys still do).
+          if (!box || (e.shiftKey && (el as HTMLInputElement).type !== "date")) return;
+          // The tests are the last thing to fill in for most orders, so Tab goes from them straight to Create.
+          // The bill is already worked out; Shift+Tab from Create goes back into it.
+          const toCreate = Boolean(el.closest("#rg-tests-card"));
+          const next = (toCreate ? null : nextBox(e.currentTarget, el, e.shiftKey)) ?? (e.shiftKey ? null : document.getElementById("rg-next"));
+          if (!next) return;
+          e.preventDefault();
+          goToBox(next);
+        } else if (e.key === "Enter") {
+          if (!(el instanceof HTMLInputElement) || el.type === "checkbox" || el.type === "radio") return;
+          e.preventDefault();
+          const next = nextBox(e.currentTarget, el);
+          if (next) goToBox(next);
+        }
       }}
       noValidate
       className="flex flex-col gap-6"
@@ -957,52 +975,39 @@ function LabRegisterForm() {
                 {errors.age ? <p className="mt-1 text-xs font-medium text-danger">{errors.age}</p> : null}
               </div>
               <div>
-                <p id="rg-sex-label" className="text-sm font-medium text-fg">
+                <label htmlFor="rg-sex" className="text-sm font-medium text-fg">
                   Sex <span className="text-danger" aria-hidden="true">*</span>
-                </p>
-                {/* Three equal buttons, the same height as the boxes around them. */}
-                <div
-                  id="rg-sex"
-                  role="radiogroup"
-                  aria-labelledby="rg-sex-label"
-                  tabIndex={-1}
-                  className={`mt-1.5 grid h-10 grid-cols-3 overflow-hidden rounded-md border bg-surface shadow-xs ${errors.sex ? "border-danger" : "border-line-input"}`}
-                >
-                  {(
-                    [
-                      ["female", "Female"],
-                      ["male", "Male"],
-                      ["other", "Other"],
-                    ] as Array<[Sex, string]>
-                  ).map(([value, label], i) => {
-                    const on = p.sex === value;
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        onClick={() => {
-                          set("sex", value);
-                          setSexFromName(false);
-                          // Male puts "Mr." in front of the name (Female "Mrs.", children Master / Miss), and swaps a title of the other sex.
-                          if (!p.name.trim()) return;
-                          const name =
-                            value === "other"
-                              ? autoTitle
-                                ? stripTitle(p.name)
-                                : p.name
-                              : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
-                          if (name === p.name) return;
-                          setP((x) => ({ ...x, name }));
-                          setAutoTitle(value !== "other");
-                        }}
-                        className={`text-sm font-medium outline-none transition-colors focus-visible:shadow-focus ${i ? "border-l border-line-input" : ""} ${on ? "bg-primary text-fg-inverse" : "text-fg-muted hover:bg-surface-muted hover:text-fg"}`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
+                </label>
+                <div className="mt-1.5">
+                  <Select
+                    id="rg-sex"
+                    required
+                    aria-invalid={errors.sex ? true : undefined}
+                    value={p.sex}
+                    onChange={(e) => {
+                      const value = e.target.value as Sex;
+                      set("sex", value);
+                      setSexFromName(false);
+                      // Male puts "Mr." in front of the name (Female "Mrs.", children Master / Miss), and swaps a title of the other sex.
+                      if (!p.name.trim()) return;
+                      const name =
+                        value === "other"
+                          ? autoTitle
+                            ? stripTitle(p.name)
+                            : p.name
+                          : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
+                      if (name === p.name) return;
+                      setP((x) => ({ ...x, name }));
+                      setAutoTitle(value !== "other");
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose
+                    </option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                    <option value="other">Other</option>
+                  </Select>
                 </div>
                 {errors.sex ? (
                   <p className="mt-1 text-xs font-medium text-danger">{errors.sex}</p>
@@ -1098,13 +1103,15 @@ function LabRegisterForm() {
           </Card>
 
           {/* Tests: every test with its price; tick the ones ordered */}
-          <Card padded={false} className="overflow-hidden">
+          <Card id="rg-tests-card" padded={false} className="overflow-hidden">
             <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-semibold text-fg">Tests</h2>
                 <p className="text-sm text-fg-subtle" aria-live="polite">
                   {picked.length ? `${picked.length} selected · ${rupees(subtotal)}` : "Tick each test to order. Type to filter the list."}
                 </p>
+                {/* From a home booking: the tests the patient asked for. Saved as the order's notes. */}
+                {homeId && p.notes ? <p className="mt-1 text-sm font-medium text-fg">{p.notes}</p> : null}
               </div>
               <div className="relative sm:w-72">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
@@ -1147,13 +1154,14 @@ function LabRegisterForm() {
               </div>
             </div>
             {errors.tests ? <p className="px-5 pt-3 text-sm font-medium text-danger">{errors.tests}</p> : null}
-            <div className="max-h-[34rem] overflow-y-auto">
-              {groups.map((g) => (
-                <section key={g.name} aria-label={g.name}>
-                  <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3>
+            {/* While filtering, a short list keeps a screen's height, or the page would shrink and jump back up. */}
+            <div className={`max-h-[58rem] overflow-y-auto ${q ? "min-h-[min(58rem,calc(100vh-9rem))]" : ""}`}>
+              {shownGroups.map((g) => (
+                <section key={g.name} aria-label={g.name || "Ticked tests"}>
+                  {g.name ? <h3 className="sticky top-0 z-10 border-b border-line bg-surface-muted px-5 py-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{g.name}</h3> : null}
                   <ul className="divide-y divide-line">
                     {g.tests.map((t) => {
-                      const on = picked.some((x) => x.test.id === t.id);
+                      const on = pickedIds.has(t.id);
                       return (
                         <li
                           key={t.id}
@@ -1163,13 +1171,20 @@ function LabRegisterForm() {
                           }}
                         >
                           <label
+                            // A ticked test moves to the top, so the second click of a double-click would land on another one.
+                            onClickCapture={(e) => {
+                              if (e.detail < 2) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
                             onMouseEnter={() => {
                               const i = testHits.findIndex((m) => m.id === t.id);
                               if (i >= 0) setActiveIdx(i);
                             }}
                             className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${activeTest?.id === t.id ? "bg-surface-muted shadow-[inset_3px_0_0_var(--color-accent)]" : on ? "bg-teal-50" : "hover:bg-surface-muted"}`}
                           >
-                            <input type="checkbox" checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
+                            {/* Not a Tab stop, or Tab would go through every test. From the keyboard: the box above (arrows, Enter). */}
+                            <input type="checkbox" tabIndex={-1} checked={on} onChange={() => tickInList(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
                             <span className="min-w-0 flex-1">
                               <span className={`text-sm ${on ? "font-semibold" : "font-medium"} text-fg`}>{t.name}</span> <span className="font-mono text-[11px] text-fg-subtle">{t.code}</span>
                               {t.sample_type ? <span className="block text-xs text-fg-subtle">{[t.sample_type, t.container].filter(Boolean).join(" · ")}</span> : null}
@@ -1186,67 +1201,6 @@ function LabRegisterForm() {
               {!groups.length ? <p className="px-5 py-6 text-sm text-fg-subtle">No test matches &ldquo;{q}&rdquo;.</p> : null}
             </div>
           </Card>
-          {/* Sample */}
-          <Card>
-            <h2 className="font-semibold text-fg">Sample</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {master.centres.length ? (
-                <Field id="rg-centre" label="Collection centre" optional>
-                  <Select
-                    id="rg-centre"
-                    value={centreId}
-                    onChange={(e) => {
-                      setCentreId(e.target.value);
-                    }}
-                  >
-                    <option value="">Main lab</option>
-                    {master.centres.filter((c) => c.is_active).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ) : null}
-              <div>
-                <p className="text-sm font-medium text-fg">Sample from</p>
-                <div className="mt-1.5">
-                  <Segmented
-                    label="Sample from"
-                    value={source}
-                    onChange={setSource}
-                    options={[
-                      { value: "lab", label: "Lab" },
-                      { value: "home", label: "Home" },
-                    ]}
-                  />
-                </div>
-              </div>
-              <div>
-                <p className="text-sm font-medium text-fg">Priority</p>
-                <div className="mt-1.5">
-                  <Segmented
-                    label="Priority"
-                    value={priority}
-                    onChange={setPriority}
-                    options={[
-                      { value: "routine", label: "Routine" },
-                      { value: "urgent", label: "Urgent" },
-                    ]}
-                  />
-                </div>
-              </div>
-              <div className="sm:pt-6">
-                <Checkbox id="rg-collected" checked={collected} onChange={(e) => setCollected(e.target.checked)} label="Sample collected now" />
-              </div>
-              <div className="sm:col-span-2">
-                <Field id="rg-notes" label="Clinical notes" optional>
-                  <Textarea id="rg-notes" rows={2} value={p.notes} onChange={(e) => set("notes", e.target.value)} />
-                </Field>
-              </div>
-            </div>
-          </Card>
-
         </div>
 
         {/* Bill */}
@@ -1417,6 +1371,36 @@ function LabRegisterForm() {
       </div>
     </form>
   );
+}
+
+/** The box after (or before) `from` in the form, skipping hidden ones and anything that is not a Tab stop. */
+function nextBox(form: HTMLElement, from: HTMLElement, back = false): HTMLElement | null {
+  const boxes = [...form.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), #rg-doctor")].filter(
+    (x) => x.offsetParent !== null && x.tabIndex !== -1,
+  );
+  // By position, so it also works from a ticked test, which is not a stop itself.
+  const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  const there = boxes.filter((x) => from.compareDocumentPosition(x) & side);
+  return (back ? there[there.length - 1] : there[0]) ?? null;
+}
+
+/** Focuses a box, selects what is in it (as the browser's own Tab does) and scrolls the page along with it. */
+function goToBox(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  if (el instanceof HTMLInputElement) el.select();
+  requestAnimationFrame(() => {
+    if (document.activeElement !== el) return;
+    const top = (document.querySelector(".staff-shell header")?.getBoundingClientRect().bottom ?? 0) + 12;
+    const bottom = window.innerHeight - 12;
+    const r = el.getBoundingClientRect();
+    let by = 0;
+    // The tests box brings its whole list into view, not only itself.
+    if (el.id === "rg-tests") by = (document.getElementById("rg-tests-card")?.getBoundingClientRect().top ?? r.top) - top;
+    else if (r.top < top || r.bottom > bottom) by = (r.top + r.bottom) / 2 - (top + bottom) / 2;
+    if (!by) return;
+    // At once, not gliding: typing straight after Tab would stop a glide partway.
+    window.scrollBy({ top: by, behavior: "instant" });
+  });
 }
 
 /** The "Existing patients" list under the name and mobile boxes. */
