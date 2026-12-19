@@ -9,6 +9,7 @@ import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, 
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import { rupees } from "@/lib/lab/logic";
+import { testMatches } from "@/lib/lab/testSearch";
 import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
@@ -21,32 +22,6 @@ import { openPage } from "@/lib/lab/openPage";
 
 type Sex = "female" | "male" | "other";
 
-/** Short names staff type for a test, from the lab's old reports (e.g. RFT for the kidney function test). */
-const TEST_ALIASES: Record<string, string[]> = {
-  rft: ["KFT"],
-  kft: ["KFT"],
-  rma: ["MALAG"],
-  mat: ["MALAG"],
-  sugar: ["FBS", "PPBS", "RBS"],
-  "bl sugar": ["FBS", "PPBS", "RBS"],
-  "bl. sugar": ["FBS", "PPBS", "RBS"],
-  bun: ["UREABUN"],
-  urea: ["UREABUN", "UREA"],
-  t3t4tsh: ["THYROID"],
-  typhi: ["TYPHIDOT", "WIDAL"],
-  "s.typhi": ["TYPHIDOT"],
-  igm: ["DENAB", "TYPHIDOT"],
-  dengue: ["NS1", "DENAB", "DENPROF"],
-  group: ["BLOODGRP"],
-  bilirubin: ["BILI"],
-  billirubin: ["BILI"],
-  ptinr: ["PTINR"],
-  "pt-inr": ["PTINR"],
-  "bt ct": ["BTCT"],
-  btct: ["BTCT"],
-  ua: ["URIC", "URINE"],
-  stool: ["STOOL"],
-};
 /**
  * A test on this order. `price` is what this order charges for it: the Test catalogue price
  * unless staff changed it on the bill (`typed` holds what they typed). The change is saved on
@@ -356,7 +331,7 @@ function LabRegisterForm() {
     if (!master) return [];
     const s = q.trim().toLowerCase();
     const pool = master.tests
-      .filter((t) => t.is_active && (s ? t.code.toLowerCase().startsWith(s) || t.name.toLowerCase().includes(s) || (TEST_ALIASES[s] ?? []).includes(t.code) : !t.code.startsWith("DEMO")))
+      .filter((t) => t.is_active && (s ? testMatches(t, s) : !t.code.startsWith("DEMO")))
       .sort((a, b) => a.name.localeCompare(b.name));
     // Single tests have no category; use their parameter's (or panel's) department.
     const dept = (t: LabTest) => {

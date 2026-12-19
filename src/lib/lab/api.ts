@@ -303,7 +303,10 @@ export async function loadVisit(id: string): Promise<VisitBundle> {
     db.from("lab_results").select("*").eq("visit_id", id).order("position"),
     db.from("lab_invoices").select("*").eq("visit_id", id).maybeSingle(),
   ]);
-  const resultRows = must(results, "Couldn't load results.") as LabResult[];
+  const testRows = must(tests, "Couldn't load tests.") as LabVisitTest[];
+  // Results of a test taken off the order stay in its record, but aren't worked on or printed.
+  const off = new Set(testRows.filter((t) => t.status === "cancelled").map((t) => t.id));
+  const resultRows = (must(results, "Couldn't load results.") as LabResult[]).filter((r) => !off.has(r.visit_test_id));
   const paramIds = [...new Set(resultRows.map((r) => r.parameter_id))];
   const panelIds = [...new Set(resultRows.map((r) => r.panel_id).filter(Boolean))] as string[];
   const [params, panels] = await Promise.all([
@@ -319,7 +322,7 @@ export async function loadVisit(id: string): Promise<VisitBundle> {
   }
   return {
     visit,
-    tests: must(tests, "Couldn't load tests.") as LabVisitTest[],
+    tests: testRows,
     results: resultRows,
     parameters: Object.fromEntries((must(params, "Couldn't load parameters.") as LabParameter[]).map((p) => [p.id, p])),
     panels: Object.fromEntries((must(panels, "Couldn't load panels.") as LabPanel[]).map((p) => [p.id, p])),
@@ -374,6 +377,83 @@ export async function addPayment(invoiceId: string, amount: number, mode: Paymen
 
 export async function updateInvoice(id: string, patch: Partial<Pick<LabInvoice, "discount_inr" | "discount_note" | "bill_to" | "account_name">>) {
   must(await db.from("lab_invoices").update(patch).eq("id", id), "Couldn't update the bill.");
+}
+
+/** Every test that can be put on an order. */
+export async function loadOrderableTests(): Promise<LabTest[]> {
+  return must(await db.from("lab_tests").select("*").eq("is_active", true).order("name"), "Couldn't load the test list.") as LabTest[];
+}
+
+type TestParts = { id: string; name: string; lab_test_components: Array<{ panel_id: string | null; parameter_id: string | null; position: number }> };
+
+/**
+ * Adds tests to an order and takes others off, then works the bill out again.
+ * Added tests get the same empty results as at registration. A test with
+ * results is marked cancelled, so they stay on record; one with none is
+ * removed. Each step reads what is saved now, so it is safe to run again if
+ * the connection drops part-way.
+ */
+export async function changeOrderTests(visitId: string, remove: string[], add: Array<{ test_id: string; price_inr: number }>) {
+  const readTests = async () => must(await db.from("lab_visit_tests").select("*").eq("visit_id", visitId).order("position"), "Couldn't load the tests.") as LabVisitTest[];
+  const before = await readTests();
+  const todo = add.filter((a) => !before.some((t) => t.test_id === a.test_id && t.status !== "cancelled"));
+
+  // A released order goes back to the worklist until its report is published again.
+  if (todo.length || remove.length) must(await db.from("lab_visits").update({ status: "in_progress" }).eq("id", visitId).in("status", ["published", "ready"]), "Couldn't update the order.");
+
+  if (todo.length) {
+    const parts = must(await db.from("lab_tests").select("id, name, lab_test_components(panel_id, parameter_id, position)").in("id", todo.map((a) => a.test_id)), "Couldn't load the test.") as TestParts[];
+    const comps = parts.flatMap((t) => t.lab_test_components);
+    const panelIds = [...new Set(comps.map((c) => c.panel_id).filter(Boolean))] as string[];
+    const inPanels = (panelIds.length ? must(await db.from("lab_panel_parameters").select("panel_id, parameter_id, position").in("panel_id", panelIds), "Couldn't load the test.") : []) as Array<{ panel_id: string; parameter_id: string; position: number }>;
+    const paramIds = [...new Set([...inPanels.map((x) => x.parameter_id), ...comps.map((c) => c.parameter_id)].filter(Boolean))] as string[];
+    const params = (paramIds.length ? must(await db.from("lab_parameters").select("id, unit").in("id", paramIds), "Couldn't load the test.") : []) as Array<{ id: string; unit: string | null }>;
+    const unit = new Map(params.map((p) => [p.id, p.unit]));
+    let position = Math.max(0, ...before.map((t) => t.position));
+
+    for (const a of todo) {
+      const test = parts.find((t) => t.id === a.test_id);
+      if (!test) throw new LabError("That test is no longer in the test master. Reload the page.");
+      // Taken off earlier and wanted again: bring the same line back, with any results it had.
+      const old = before.find((t) => t.test_id === a.test_id);
+      const line = old ?? (must(await db.from("lab_visit_tests").insert({ visit_id: visitId, test_id: test.id, test_name: test.name, price_inr: a.price_inr, position: ++position, status: "cancelled" }).select("*").single(), `Couldn't add ${test.name}.`) as LabVisitTest);
+      const rows = test.lab_test_components.flatMap((c) =>
+        c.panel_id
+          ? inPanels.filter((x) => x.panel_id === c.panel_id).map((x) => ({ parameter_id: x.parameter_id, panel_id: c.panel_id, position: c.position * 1000 + x.position }))
+          : c.parameter_id
+            ? [{ parameter_id: c.parameter_id, panel_id: null, position: c.position * 1000 }]
+            : [],
+      );
+      if (rows.length) {
+        must(
+          await db.from("lab_results").upsert(
+            rows.map((r) => ({ ...r, visit_id: visitId, visit_test_id: line.id, unit: unit.get(r.parameter_id) ?? null })),
+            { onConflict: "visit_test_id,parameter_id", ignoreDuplicates: true },
+          ),
+          `Couldn't add ${test.name}.`,
+        );
+      }
+      // Only now is it on the order: stopping before this leaves nothing half added.
+      must(await db.from("lab_visit_tests").update({ status: "ordered", price_inr: a.price_inr, test_name: test.name }).eq("id", line.id), `Couldn't add ${test.name}.`);
+    }
+  }
+
+  if (remove.length) {
+    const results = must(await db.from("lab_results").select("visit_test_id, status").eq("visit_id", visitId).in("visit_test_id", remove), "Couldn't remove the test.") as Array<Pick<LabResult, "visit_test_id" | "status">>;
+    const used = remove.filter((id) => results.some((r) => r.visit_test_id === id && r.status !== "pending"));
+    const unused = remove.filter((id) => !used.includes(id));
+    if (unused.length) must(await db.from("lab_visit_tests").delete().eq("visit_id", visitId).in("id", unused), "Couldn't remove the test.");
+    if (used.length) {
+      must(await db.from("lab_visit_tests").update({ status: "cancelled" }).eq("visit_id", visitId).in("id", used), "Couldn't remove the test.");
+      must(await db.from("lab_results").delete().eq("visit_id", visitId).in("visit_test_id", used).eq("status", "pending"), "Couldn't remove the test.");
+    }
+  }
+
+  const subtotal = (await readTests()).filter((t) => t.status !== "cancelled").reduce((s, t) => s + Number(t.price_inr), 0);
+  const failed = "The tests are changed but the bill isn't. Save again to finish.";
+  const inv = must(await db.from("lab_invoices").select("id, discount_inr").eq("visit_id", visitId).maybeSingle(), failed) as Pick<LabInvoice, "id" | "discount_inr"> | null;
+  // A discount can't be more than the bill.
+  if (inv) must(await db.from("lab_invoices").update({ subtotal_inr: subtotal, discount_inr: Math.min(Number(inv.discount_inr), subtotal) }).eq("id", inv.id), failed);
 }
 
 export async function isPathologist(): Promise<boolean> {
