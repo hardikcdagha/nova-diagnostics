@@ -806,17 +806,26 @@ function LabRegisterForm() {
         e.stopPropagation();
         e.currentTarget.requestSubmit(document.getElementById("rg-next") as HTMLButtonElement | null);
       }}
-      // Enter in a box moves to the next box instead of submitting the order; only the Create buttons submit.
+      // Tab goes from box to box, past the small buttons in between, and ends on the first Create button.
+      // Enter in a box does the same instead of submitting the order; only the Create buttons submit.
       onKeyDown={(e) => {
-        if (e.key !== "Enter" || e.defaultPrevented) return;
+        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
         const el = e.target as HTMLElement;
-        if (!(el instanceof HTMLInputElement) || el.type === "checkbox" || el.type === "radio") return;
-        e.preventDefault();
-        const fields = [...e.currentTarget.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button[role=radio], #rg-doctor")].filter(
-          (x) => x.offsetParent !== null && x.tabIndex !== -1,
-        );
-        const next = fields[fields.indexOf(el) + 1];
-        next?.focus();
+        if (e.key === "Tab") {
+          const box = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el.id === "rg-doctor";
+          // Shift+Tab is the browser's own, so every button can still be reached from the keyboard. Only the date
+          // needs help: browsers stop at its day, month, year and calendar button in turn (arrow keys still do).
+          if (!box || (e.shiftKey && (el as HTMLInputElement).type !== "date")) return;
+          const next = nextBox(e.currentTarget, el, e.shiftKey) ?? (e.shiftKey ? null : document.getElementById("rg-next"));
+          if (!next) return;
+          e.preventDefault();
+          goToBox(next);
+        } else if (e.key === "Enter") {
+          if (!(el instanceof HTMLInputElement) || el.type === "checkbox" || el.type === "radio") return;
+          e.preventDefault();
+          const next = nextBox(e.currentTarget, el);
+          if (next) goToBox(next);
+        }
       }}
       noValidate
       className="flex flex-col gap-6"
@@ -1074,12 +1083,6 @@ function LabRegisterForm() {
                     setOrderDate(e.target.value && e.target.value !== todayIST() ? e.target.value : null);
                     setErrors((er) => ({ ...er, date: "" }));
                   }}
-                  // One Tab stop: browsers otherwise stop at the day, month, year and calendar button in turn (arrow keys still move between those).
-                  onKeyDown={(e) => {
-                    if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
-                    e.preventDefault();
-                    document.getElementById(e.shiftKey ? "rg-email" : "rg-address")?.focus();
-                  }}
                   aria-invalid={errors.date ? true : undefined}
                   aria-describedby={describedBy("rg-date", { hint: !errors.date, error: errors.date })}
                 />
@@ -1091,7 +1094,7 @@ function LabRegisterForm() {
           </Card>
 
           {/* Tests: every test with its price; tick the ones ordered */}
-          <Card padded={false} className="overflow-hidden">
+          <Card id="rg-tests-card" padded={false} className="overflow-hidden">
             <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-semibold text-fg">Tests</h2>
@@ -1162,7 +1165,8 @@ function LabRegisterForm() {
                             }}
                             className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 transition-colors ${activeTest?.id === t.id ? "bg-surface-muted shadow-[inset_3px_0_0_var(--color-accent)]" : on ? "bg-teal-50" : "hover:bg-surface-muted"}`}
                           >
-                            <input type="checkbox" checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
+                            {/* Not a Tab stop, or Tab would go through every test. From the keyboard: the box above (arrows, Enter). */}
+                            <input type="checkbox" tabIndex={-1} checked={on} onChange={() => toggle(t)} aria-label={`${t.name}, ${rupees(priceFor(t))}`} className="size-4 shrink-0 accent-teal-700" />
                             <span className="min-w-0 flex-1">
                               <span className={`text-sm ${on ? "font-semibold" : "font-medium"} text-fg`}>{t.name}</span> <span className="font-mono text-[11px] text-fg-subtle">{t.code}</span>
                               {t.sample_type ? <span className="block text-xs text-fg-subtle">{[t.sample_type, t.container].filter(Boolean).join(" · ")}</span> : null}
@@ -1410,6 +1414,36 @@ function LabRegisterForm() {
       </div>
     </form>
   );
+}
+
+/** The box after (or before) `from` in the form, skipping hidden ones and anything that is not a Tab stop. */
+function nextBox(form: HTMLElement, from: HTMLElement, back = false): HTMLElement | null {
+  const boxes = [...form.querySelectorAll<HTMLElement>("input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), #rg-doctor")].filter(
+    (x) => x.offsetParent !== null && x.tabIndex !== -1,
+  );
+  // By position, so it also works from a ticked test, which is not a stop itself.
+  const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  const there = boxes.filter((x) => from.compareDocumentPosition(x) & side);
+  return (back ? there[there.length - 1] : there[0]) ?? null;
+}
+
+/** Focuses a box, selects what is in it (as the browser's own Tab does) and scrolls the page along with it. */
+function goToBox(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  if (el instanceof HTMLInputElement) el.select();
+  requestAnimationFrame(() => {
+    if (document.activeElement !== el) return;
+    const top = (document.querySelector(".staff-shell header")?.getBoundingClientRect().bottom ?? 0) + 12;
+    const bottom = window.innerHeight - 12;
+    const r = el.getBoundingClientRect();
+    let by = 0;
+    // The tests box brings its whole list into view, not only itself.
+    if (el.id === "rg-tests") by = (document.getElementById("rg-tests-card")?.getBoundingClientRect().top ?? r.top) - top;
+    else if (r.top < top || r.bottom > bottom) by = (r.top + r.bottom) / 2 - (top + bottom) / 2;
+    if (!by) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollBy({ top: by, behavior: calm ? "auto" : "smooth" });
+  });
 }
 
 /** The "Existing patients" list under the name and mobile boxes. */
