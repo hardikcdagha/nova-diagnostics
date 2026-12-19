@@ -77,7 +77,11 @@ export type ReportInput = {
    * same place, so it lines up with the paper's header and footer.
    */
   letterhead?: boolean;
+  /** From loadSignatures(), when many reports are built at once. Left out, they are fetched for this one. */
+  signatures?: SignatureFiles;
 };
+
+type SignatureFiles = Record<keyof typeof SIGNATURE_PATHS, ArrayBuffer | null>;
 
 const REPLACE: Record<string, string> = { "≤": "<=", "≥": ">=", "₹": "Rs ", "′": "'", "″": '"', " ": " ", "→": "->", "×": "x", "–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"' };
 
@@ -101,6 +105,24 @@ async function signatureBytes(path: string) {
   }
 }
 
+/**
+ * The doctors' signatures, for building released reports again. Unlike a single
+ * report, this stops when a signature that exists can't be fetched, so a bad
+ * connection can't replace signed reports with unsigned ones.
+ */
+export async function loadSignatures(): Promise<SignatureFiles> {
+  const one = async (path: string) => {
+    const bytes = await signatureBytes(path);
+    if (bytes) return bytes;
+    const at = path.lastIndexOf("/");
+    const { data, error } = await staffSupabase.storage.from("reports").list(path.slice(0, at), { search: path.slice(at + 1) });
+    if (error || data?.some((f) => f.name === path.slice(at + 1))) throw new Error("The doctors' signatures couldn't be loaded. Check your connection and try again.");
+    return null;
+  };
+  const [microbiologist, pathologist] = await Promise.all([one(SIGNATURE_PATHS.microbiologist), one(SIGNATURE_PATHS.pathologist)]);
+  return { microbiologist, pathologist };
+}
+
 /** A short reference interval for the range column ("< 200", ">= 40", "4.6 - 8.0") when the full text is long. */
 function compactRange(low: number | null, high: number | null, decimals: number) {
   const fmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -121,7 +143,9 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const italic = await doc.embedFont(StandardFonts.HelveticaOblique);
 
-  const [sigMicro, sigPath] = await Promise.all([signatureBytes(SIGNATURE_PATHS.microbiologist), signatureBytes(SIGNATURE_PATHS.pathologist)]);
+  const [sigMicro, sigPath] = input.signatures
+    ? [input.signatures.microbiologist, input.signatures.pathologist]
+    : await Promise.all([signatureBytes(SIGNATURE_PATHS.microbiologist), signatureBytes(SIGNATURE_PATHS.pathologist)]);
   // Each signature is stored as a one-page PDF; its page is placed on the report as is.
   const embedSignature = async (bytes: ArrayBuffer | null) => {
     if (!bytes) return null;
@@ -364,7 +388,7 @@ export async function buildReportPdf(input: ReportInput): Promise<Uint8Array> {
 
         const name = p.print_name || p.name;
         let display =
-          r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? "");
+          r.value_num != null && p.result_type !== "text" && p.result_type !== "option" && p.result_type !== "memo" ? formatNumber(Number(r.value_num), p.decimals) : (r.value_text ?? (r.value_num != null ? String(Number(r.value_num)) : "")); // a number saved before the parameter became a picklist or text
         if (TWO_DIGITS.has(p.code) && /^\d$/.test(display)) display = `0${display}`;
 
         if (p.result_type === "memo") {

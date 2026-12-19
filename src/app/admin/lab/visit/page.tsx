@@ -2,7 +2,7 @@
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, ListPlus, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
@@ -28,6 +28,7 @@ import { titleYears, withTitle } from "@/lib/lab/titles";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { LabNoEditor } from "@/components/lab/LabNoEditor";
+import { ChangeTestsDrawer } from "@/components/lab/ChangeTests";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
@@ -142,6 +143,7 @@ function VisitInner() {
   const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen">("");
   const [centreName, setCentreName] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [testsOpen, setTestsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previous, setPrevious] = useState<Record<string, PreviousResult>>({});
   const [calls, setCalls] = useState<CriticalCall[]>([]);
@@ -336,7 +338,8 @@ function VisitInner() {
       toast({ tone: "warning", title: "Enter at least one result first" });
       return;
     }
-    const again = bundle.visit.status === "published";
+    // Also when a released order went back to the worklist because its tests changed.
+    const again = bundle.visit.status === "published" || Boolean(bundle.visit.report_id);
     const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
     const jumps = filled.filter((x) => x.delta != null && x.dirty);
     const notes = [
@@ -554,6 +557,11 @@ function VisitInner() {
               </Button>
             ) : null}
             <SampleLabelsButton visit={v} tests={bundle.tests} />
+            {v.status !== "cancelled" ? (
+              <Button variant="secondary" size="sm" icon={<ListPlus />} onClick={() => setTestsOpen(true)}>
+                Change tests
+              </Button>
+            ) : null}
             <Button variant="secondary" size="sm" icon={<Pencil />} onClick={() => setEditOpen(true)}>
               Edit details
             </Button>
@@ -712,9 +720,18 @@ function VisitInner() {
           </div>
         </>
       ) : (
-        <BillPanel bundle={bundle} onChanged={load} />
+        <BillPanel key={bundle.invoice?.subtotal_inr} bundle={bundle} onChanged={load} />
       )}
 
+      {testsOpen ? (
+        <ChangeTestsDrawer
+          bundle={bundle}
+          hasResults={(tid) => rows.some((x) => x.r.visit_test_id === tid && (x.r.status !== "pending" || x.raw.trim()))}
+          saveTyped={persist}
+          onClose={() => setTestsOpen(false)}
+          onSaved={load}
+        />
+      ) : null}
       <EditDrawer open={editOpen} onClose={() => setEditOpen(false)} bundle={bundle} onSaved={load} />
       <HistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} bundle={bundle} />
       {callFor ? (

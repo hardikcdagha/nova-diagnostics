@@ -10,7 +10,7 @@ import Link from "next/link";
 
 import { ClipboardList, FileText, MessageCircle, Pencil, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Segmented, Skeleton, useFeedback } from "@/components/ds";
-import { explain } from "@/lib/lab/api";
+import { explain, removeReportFiles } from "@/lib/lab/api";
 import { findByLabNo, isFullLabNo, matchesLabNo, mayBeLabNo } from "@/lib/lab/labNo";
 import { formatAge, rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
@@ -239,7 +239,7 @@ export default function PatientsPage() {
         const del = await db.from("reports").delete().in("id", p.reports.map((r) => r.id));
         if (del.error) throw new Error(/admin/i.test(del.error.message) ? "You don't have access to delete patients. Sign in again." : explain(del.error, "Couldn't delete the reports."));
         const files = p.reports.map((r) => r.file_path).filter((f): f is string => Boolean(f));
-        if (files.length) await db.storage.from("reports").remove(files);
+        if (files.length) await removeReportFiles(files);
       }
       if (p.record) {
         // Keep the record if anything else (another person's report, an order) still points at it.

@@ -8,6 +8,7 @@
  */
 import type { Master } from "./api";
 import { savePanel, saveParameter, saveTest } from "./api";
+import { planPanel, planParameter, queueUpdate } from "./reportUpdates";
 import type { LabRange, ResultType } from "./types";
 
 type R = Omit<LabRange, "id" | "parameter_id">;
@@ -544,10 +545,11 @@ export async function applyCatalogueUpdate(master: Master, onProgress: (done: nu
     const newFormula = was.formula !== undefined && (have.formula ?? null) === was.formula && (sp.formula ?? null) !== (have.formula ?? null);
     const newRanges = Boolean(was.ranges) && rangeKey(clean(have.lab_reference_ranges ?? [])) === rangeKey(clean(was.ranges!)) && rangeKey(clean(sp.ranges ?? [])) !== rangeKey(clean(was.ranges!));
     if (!newFormula && !newRanges) continue;
-    await saveParameter(
-      { id: have.id, code: have.code, name: have.name, formula: newFormula ? (sp.formula ?? null) : have.formula },
-      newRanges ? (sp.ranges ?? []) : clean(have.lab_reference_ranges ?? []),
-    );
+    const formula = newFormula ? (sp.formula ?? null) : have.formula;
+    const ranges = clean(newRanges ? (sp.ranges ?? []) : (have.lab_reference_ranges ?? []));
+    const reports = await planParameter(have, { ...have, formula }, ranges, []);
+    await saveParameter({ id: have.id, code: have.code, name: have.name, formula }, ranges);
+    queueUpdate(reports);
     if (newFormula) step(sp.name);
     if (newRanges) step(sp.name);
   }
@@ -569,10 +571,10 @@ export async function applyCatalogueUpdate(master: Master, onProgress: (done: nu
     }
     // A new subheading (such as Absolute counts) must not swallow the rows after it.
     for (const it of items) if (!it.subheading && it.code && subFor.has(it.code) && missing.some((m) => subFor.has(m))) it.subheading = subFor.get(it.code)!;
-    await savePanel(
-      { id: panel.id, code: panel.code, name: panel.name },
-      items.map(({ parameter_id, subheading }) => ({ parameter_id, subheading })),
-    );
+    const params = items.map(({ parameter_id, subheading }) => ({ parameter_id, subheading }));
+    const reports = await planPanel(panel, panel, params);
+    await savePanel({ id: panel.id, code: panel.code, name: panel.name }, params);
+    queueUpdate(reports);
     step(pn.name);
   }
 }
