@@ -1074,6 +1074,12 @@ function LabRegisterForm() {
                     setOrderDate(e.target.value && e.target.value !== todayIST() ? e.target.value : null);
                     setErrors((er) => ({ ...er, date: "" }));
                   }}
+                  // One Tab stop: browsers otherwise stop at the day, month, year and calendar button in turn (arrow keys still move between those).
+                  onKeyDown={(e) => {
+                    if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+                    e.preventDefault();
+                    document.getElementById(e.shiftKey ? "rg-email" : "rg-address")?.focus();
+                  }}
                   aria-invalid={errors.date ? true : undefined}
                   aria-describedby={describedBy("rg-date", { hint: !errors.date, error: errors.date })}
                 />
