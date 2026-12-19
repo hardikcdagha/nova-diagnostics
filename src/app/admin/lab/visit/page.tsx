@@ -37,6 +37,8 @@ type Row = {
   r: LabResult;
   p: LabParameter;
   raw: string;
+  /** What the box shows: the same as raw, or a starting value that doesn't count yet. */
+  shown: string;
   num: number | null;
   flag: Flag;
   refText: string;
@@ -48,6 +50,13 @@ type Row = {
   prev: PreviousResult | null;
   delta: number | null;
 };
+
+/**
+ * Results that start filled in, by parameter code; staff type over them when they differ.
+ * The value only counts (is saved and printed) once another result of the same examination is in, so a
+ * urine nobody has looked at yet can't go out with a result.
+ */
+const STARTS_AS: Record<string, string> = { U_RBC: "Absent" };
 
 function initialRaw(r: LabResult, p: LabParameter | undefined) {
   if (r.value_text != null && r.value_text !== "") return r.value_text;
@@ -150,7 +159,17 @@ function VisitInner() {
     try {
       const b = await loadVisit(id);
       setBundle(b);
-      setRaw(Object.fromEntries(b.results.map((r) => [r.id, initialRaw(r, b.parameters[r.parameter_id])])));
+      setRaw((was) => {
+        const next: Record<string, string> = {};
+        for (const r of b.results) {
+          const p = b.parameters[r.parameter_id];
+          const text = initialRaw(r, p);
+          // Left out, it shows its starting value. One staff have emptied stays empty.
+          if (!text && p && STARTS_AS[p.code] && was[r.id] !== "") continue;
+          next[r.id] = text;
+        }
+        return next;
+      });
       setManual(typedOver(b));
       setComments(Object.fromEntries(b.results.map((r) => [r.id, r.comment ?? ""])));
       setError("");
@@ -179,8 +198,12 @@ function VisitInner() {
     const base = bundle.results.map((r) => ({ r, p: bundle.parameters[r.parameter_id] })).filter((x): x is Pair => Boolean(x.p));
     const autoFill = (rid: string) => !manual.has(rid);
     const calc = deriveValues(base, raw, autoFill, formulaContext(ageDays, v.sex));
+    // Orders already released or cancelled stay as they were.
+    const open = v.status !== "published" && v.status !== "cancelled";
+    const started = (x: LabResult) => base.some(({ r }) => r.visit_test_id === x.visit_test_id && r.panel_id === x.panel_id && (raw[r.id] ?? "").trim());
     return base.map(({ r, p }) => {
-      let text = raw[r.id] ?? "";
+      const start = open && raw[r.id] === undefined ? (STARTS_AS[p.code] ?? "") : "";
+      let text = raw[r.id] ?? (start && started(r) ? start : "");
       let num: number | null = null;
       let auto = false;
       if (p.result_type === "calculated") {
@@ -200,6 +223,7 @@ function VisitInner() {
         r,
         p,
         raw: text,
+        shown: text || start,
         num,
         flag,
         refText: rangeText(range, p.decimals),
@@ -462,7 +486,10 @@ function VisitInner() {
   const focusNext = (rid: string, back = false) => {
     const i = order.indexOf(rid);
     const next = order[back ? i - 1 : i + 1];
-    if (next) inputs.current[next]?.focus();
+    const box = next ? inputs.current[next] : null;
+    box?.focus();
+    // As with Tab: what's already in the box (such as Absent) is selected, so typing replaces it.
+    if (box instanceof HTMLInputElement) box.select();
   };
 
   // Tab or Enter to the next box: the browser only scrolls it just into the window, where the top bar or the
@@ -634,7 +661,6 @@ function VisitInner() {
                       key={`${test.id}-${si}`}
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
                       rows={s.rows}
-                      raw={raw}
                       setRaw={(rid, val) => {
                         setRaw((m) => ({ ...m, [rid]: val }));
                         if (bundle.parameters[bundle.results.find((r) => r.id === rid)?.parameter_id ?? ""]?.formula) setManual((m) => new Set(m).add(rid));
@@ -709,7 +735,6 @@ function VisitInner() {
 function SectionRows({
   title,
   rows,
-  raw,
   setRaw,
   resetToFormula,
   differential,
@@ -719,7 +744,6 @@ function SectionRows({
 }: {
   title: string;
   rows: Row[];
-  raw: Record<string, string>;
   setRaw: (id: string, v: string) => void;
   resetToFormula: (id: string) => void;
   differential: { total: number; complete: boolean; ok: boolean; missing: number } | null;
@@ -765,21 +789,21 @@ function SectionRows({
                   {x.raw || <span className="text-fg-subtle">auto</span>}
                 </span>
               ) : p.result_type === "option" ? (
-                <Select {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} value={raw[x.r.id] ?? ""} onChange={(e) => setRaw(x.r.id, e.target.value)} className="h-9">
+                <Select {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} value={x.shown} onChange={(e) => setRaw(x.r.id, e.target.value)} className="h-9">
                   <option value="">-</option>
                   {p.options.map((o) => (
                     <option key={o}>{o}</option>
                   ))}
-                  {raw[x.r.id] && !p.options.includes(raw[x.r.id]) ? <option>{raw[x.r.id]}</option> : null}
+                  {x.shown && !p.options.includes(x.shown) ? <option>{x.shown}</option> : null}
                 </Select>
               ) : p.result_type === "memo" ? (
-                <Textarea {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} rows={3} value={raw[x.r.id] ?? ""} onChange={(e) => setRaw(x.r.id, e.target.value)} />
+                <Textarea {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} rows={3} value={x.shown} onChange={(e) => setRaw(x.r.id, e.target.value)} />
               ) : (
                 <Input
                   {...common}
                   ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)}
                   inputMode={p.result_type === "numeric" ? "decimal" : "text"}
-                  value={x.auto ? x.raw : (raw[x.r.id] ?? "")}
+                  value={x.shown}
                   placeholder={p.formula && !locked ? "auto" : (p.default_value ?? "")}
                   title={p.formula ? `Auto-fill: ${p.formula}` : undefined}
                   onChange={(e) => setRaw(x.r.id, e.target.value)}
