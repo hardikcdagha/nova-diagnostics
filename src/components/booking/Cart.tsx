@@ -223,6 +223,7 @@ export function CartButton() {
       >
         {cart.open && (
           <div>
+            <span role="status" className="sr-only">{cart.message}</span>
             <Contents />
           </div>
         )}
@@ -236,7 +237,7 @@ export function CartFeedback() {
   return (
     <>
       <span role="status" className="sr-only">
-        {c.message}
+        {!c.open && c.message}
       </span>
       {c.error && !c.open && (
         <div role="alert" className="cart-banner">

@@ -6,6 +6,7 @@ import { bookingDaysAhead, collectionWindows, servicePincodes } from "@/config/s
 import { today } from "../patient/profile";
 import { Button, Input, Field } from "@/components/ds";
 import { PatientSelect } from "../forms/PatientSelect";
+import { bookingClosesAt } from "@/lib/booking";
 type Window = {
   id: string;
   service: string;
@@ -41,6 +42,11 @@ function ScheduleEditor() {
   const [busy, wait] = useState(false);
   const [notice, say] = useState("");
   const [update, reload] = useState(0);
+  const [now, tick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const home = service === "home";
   const start = today();
   const end = new Date(Date.parse(start) + (bookingDaysAhead - 1) * 86400000).toISOString().slice(0, 10);
@@ -49,7 +55,7 @@ function ScheduleEditor() {
     void (async () => {
       const [a, b] = await Promise.all([
         db.from("booking_windows").select("*").gte("day", start).order("day"),
-        db.from("booking_catalogue").select("code,name").order("name"),
+        db.from("booking_catalogue").select("code,name").gt("price_inr", 0).order("name"),
       ]);
       if (!live) return;
       if (a.error || b.error) {
@@ -63,8 +69,15 @@ function ScheduleEditor() {
       live = false;
     };
   }, [start, update]);
-  async function save(form: FormData | null, w?: Window) {
+  async function save(submittedAt: number, form: FormData | null, w?: Window) {
     if (busy) return;
+    const closes = w
+      ? bookingClosesAt(w.day, w.window_label, w.cutoff_minutes)
+      : bookingClosesAt(String(form?.get("date")), label, Number(form?.get("cutoff")));
+    if (!w?.is_open && !(closes > submittedAt)) {
+      say("The booking cutoff has passed. Choose a later date or time.");
+      return;
+    }
     wait(true);
     const schedule = db.from("booking_windows");
     const { error } = w
@@ -104,13 +117,13 @@ function ScheduleEditor() {
       className="my-4 grid gap-4 rounded-xl border border-line p-5"
       onSubmit={(e) => {
         e.preventDefault();
-        void save(new FormData(e.currentTarget));
+        void save(Date.now(), new FormData(e.currentTarget));
       }}
     >
       <h2 className="font-semibold">Instant appointments · India time</h2>
       <p className="text-sm">
-        Publish only staffed times and eligible tests. Each place confirms one patient. New bookings close at least
-        90 minutes before the start.
+        Publish only staffed times and eligible tests. Each place confirms one patient. New bookings close at
+        least 90 minutes before the start. A longer change cutoff also closes new bookings earlier.
       </p>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field id="service" label="Collection">
@@ -168,7 +181,9 @@ function ScheduleEditor() {
               <input
                 type="checkbox"
                 checked={chosen.includes(t.code)}
-                onChange={(e) => pick(e.target.checked ? [...chosen, t.code] : chosen.filter((x) => t.code !== x))}
+                onChange={(e) =>
+                  pick(e.target.checked ? [...chosen, t.code] : chosen.filter((x) => t.code !== x))
+                }
               />{" "}
               {t.name} · {t.code}
             </label>
@@ -182,23 +197,34 @@ function ScheduleEditor() {
         Publish slot
       </Button>
       <p role="status">{notice}</p>
-      {slots.map((w) => (
-        <div
-          key={w.id}
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm"
-        >
-          <div>
-            {w.day} · {w.window_label} · {w.collector || "Lab"} · {w.capacity} places ·{" "}
-            {w.is_open ? "Open" : "Closed"}
-            <p>
-              {w.pincodes.join(", ")} · {w.test_codes.join(", ")} · {w.cutoff_minutes} min cutoff
-            </p>
+      {slots.map((w) => {
+        const expired = bookingClosesAt(w.day, w.window_label, w.cutoff_minutes) <= now;
+        return (
+          <div
+            key={w.id}
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm"
+          >
+            <div>
+              {w.day} · {w.window_label} · {w.collector || "Lab"} · {w.capacity}{" "}
+              {w.capacity === 1 ? "place" : "places"} ·{" "}
+              {expired ? "Booking closed" : w.is_open ? "Open" : "Closed"}
+              <p>
+                {w.pincodes.length > 0 && w.pincodes.join(", ") + " · "}
+                {w.test_codes.join(", ")} · {w.cutoff_minutes} min cutoff
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              type="button"
+              disabled={busy || expired}
+              onClick={() => void save(Date.now(), null, w)}
+            >
+              {w.is_open ? "Close slot" : "Reopen slot"}
+            </Button>
           </div>
-          <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => void save(null, w)}>
-            {w.is_open ? "Close slot" : "Reopen slot"}
-          </Button>
-        </div>
-      ))}
+        );
+      })}
     </form>
   );
 }

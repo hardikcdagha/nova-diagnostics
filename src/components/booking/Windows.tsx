@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { patientSupabase as db } from "@/lib/supabase/patientClient";
-import type { VisitMode } from "@/lib/booking";
+import { windowStart, type VisitMode } from "@/lib/booking";
 import { bookingDaysAhead, collectionWindows, siteConfig } from "@/config/site";
 import { Button } from "@/components/ds";
 
@@ -29,16 +29,6 @@ function nextDays(n: number, date: string) {
       day: d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }),
     };
   });
-}
-
-/** Start of a window like "7:30 to 8:30 am" in minutes after midnight. */
-function windowStart(w: string) {
-  const m = w.toLowerCase().match(/(\d{1,2})(?::(\d{2}))?/);
-  if (!m) return 0;
-  const meridiem = w.toLowerCase().match(/am|pm/)?.[0];
-  let h = Number(m[1]) % 12;
-  if (meridiem === "pm") h += 12;
-  return h * 60 + Number(m[2] ?? 0);
 }
 
 export type Slot = { id: string | null; day: string; label: string; instructions?: string; cutoff?: string };

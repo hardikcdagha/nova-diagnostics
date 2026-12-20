@@ -270,8 +270,10 @@ function useVisitState() {
           selected: [...new Set([...old.selected, ...undo.selected])],
           prices: { ...undo.prices, ...old.prices },
         })))
-      )
+      ) {
         setUndo(null);
+        setMessage("Removal undone. " + current.current.data.selected.length + " in cart.");
+      }
     },
     setSelected,
     compare,

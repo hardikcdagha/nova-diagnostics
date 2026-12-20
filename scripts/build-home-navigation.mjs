@@ -9,8 +9,11 @@ function navigation(endpoint, key) {
   const menu = document.querySelector(".mast .aux .menu");
   if (!menu || document.querySelector("#home-cart")) return;
   const reports = document.querySelector(".mast .aux [data-to=lookup]");
-  const login = document.querySelector("#drawer [data-to=login]");
+  const logins = document.querySelectorAll("a[data-to=login]");
   const saved = document.querySelector("#drawer [data-to=lookup]");
+  const reportButton = document.querySelector("a.report-access");
+  const hint = reportButton?.previousElementSibling;
+  const guestHint = hint?.textContent;
   const css = document.createElement("style");
   css.textContent = `
     .mast .aux .account-glyph{display:none}
@@ -48,6 +51,8 @@ function navigation(endpoint, key) {
   insert("/packages/", "Packages", reports).className = "home-secondary";
   const bookings = insert("/patient/bookings/", "My bookings", reports);
   bookings.className = "home-secondary";
+  const drawerBookings = saved && insert("/patient/bookings/", "My bookings", saved);
+  const receipt = saved && insert("/reports/", "Find a report with a number", saved);
   const account = insert(
     "/patient/login/",
     '<span class="account-glyph">' +
@@ -66,7 +71,7 @@ function navigation(endpoint, key) {
   let revision = 0;
   function showCount(n) {
     badge.textContent = n;
-    cart.setAttribute("aria-label", n === "" ? "Cart" : "Cart, " + n + " items");
+    cart.setAttribute("aria-label", n === "" ? "Cart" : "Cart, " + n + (n === 1 ? " item" : " items"));
   }
   async function update() {
     const request = ++revision;
@@ -81,13 +86,26 @@ function navigation(endpoint, key) {
     account.querySelector(".account-text").textContent = label;
     account.href = signed ? "/patient/account/" : "/patient/login/";
     bookings.style.display = signed ? "" : "none";
-    reports.href = signed ? "/patient/dashboard/" : "/reports/";
-    if (login) {
+    for (const link of document.querySelectorAll("a[data-to=lookup]")) {
+      link.href = signed ? "/patient/dashboard/" : "/reports/";
+    }
+    if (drawerBookings && receipt) {
+      if (signed) {
+        saved.before(drawerBookings);
+        saved.after(receipt);
+      } else {
+        drawerBookings.remove();
+        receipt.remove();
+      }
+    }
+    if (hint?.tagName === "P") hint.textContent = signed ? "View reports saved in your account." : guestHint;
+    if (reportButton?.firstChild?.nodeType === Node.TEXT_NODE)
+      reportButton.firstChild.textContent = signed ? "My reports " : "Find my report ";
+    for (const login of logins) {
       login.href = account.href;
       login.textContent = label;
     }
     if (saved) {
-      saved.href = reports.href;
       saved.textContent = signed ? "My reports" : "Find a report";
     }
     showCount("");

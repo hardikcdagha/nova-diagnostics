@@ -11,7 +11,9 @@ function compile(path) {
   }).outputText;
 }
 const source = compile("src/lib/booking.ts");
-const { labSavings, estimate, inr } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+const { labSavings, estimate, inr, bookingClosesAt } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+assert.equal(bookingClosesAt("2026-12-23", "6:30 to 7:30 am", 0), Date.parse("2026-12-22T23:30Z"));
+assert.equal(bookingClosesAt("2026-12-23", "4:00 to 5:00 pm", 120), Date.parse("2026-12-23T08:30Z"));
 for (const [subtotal, expected] of [[0,0],[499.99,0],[500,25],[500.10,25.01],[800,40],[2000,100],[2900,100]]) {
   assert.equal(labSavings(subtotal), expected);
 }
