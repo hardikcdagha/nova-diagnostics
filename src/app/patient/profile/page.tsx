@@ -1,7 +1,7 @@
 "use client";
 
 import { PatientSelect } from "@/components/forms/PatientSelect";
-import { today } from "@/components/patient/profile";
+import { ageAt, today } from "@/components/patient/profile";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, LogOut, Mail, MonitorSmartphone, UserRound } from "lucide-react";
 import { Alert, Button, Card, Field, Input, Skeleton, describedBy, useFeedback } from "@/components/ds";
@@ -119,7 +119,7 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
               aria-describedby={describedBy("pf-phone", { hint: !errors.phone, error: errors.phone })}
             />
           </Field>
-          <Field id="pf-dob" label="Date of birth" optional hint="Used to calculate your age on the appointment date.">
+          <Field id="pf-dob" label="Date of birth" optional hint={ageAt(dob) ? `Age today · ${ageAt(dob)} years. Updated for your appointment date.` : "Used to calculate your age on the appointment date."}>
             <Input id="pf-dob" type="date" autoComplete="bday" max={today()} value={dob} onChange={e=>setDob(e.target.value)}/>
           </Field>
           <Field id="pf-sex" label="Sex" optional>

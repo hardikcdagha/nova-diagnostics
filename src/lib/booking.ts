@@ -2,9 +2,9 @@ export type VisitMode = "home" | "lab";
 
 /** First minute of a collection window, in India time. */
 export function windowStart(label: string) {
-  const time = label.match(/^(\d{1,2}):(\d{2}) to .* (am|pm)$/i);
+  const time = label.match(/^(\d{1,2}):(\d{2})(?: (am|pm))? to .* (am|pm)$/i);
   if (!time) return NaN;
-  return (Number(time[1]) % 12 + (time[3].toLowerCase() === "pm" ? 12 : 0)) * 60 + Number(time[2]);
+  return (Number(time[1]) % 12 + ((time[3] || time[4]).toLowerCase() === "pm" ? 12 : 0)) * 60 + Number(time[2]);
 }
 
 // Match nova_checkout.allowed, including the minimum preparation time.

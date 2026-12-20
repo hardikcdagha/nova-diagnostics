@@ -6,7 +6,7 @@ import { Alert, Button, Field, Input, Textarea, describedBy, useFeedback } from 
 import type { QueueHelpers } from "@/components/admin/RequestQueue";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { inr } from "@/lib/booking";
-import { siteConfig, collectionWindows } from "@/config/site";
+import { siteConfig, hoursForDate } from "@/config/site";
 import { formatDateOnly, formatDateTimeIST } from "@/lib/format";
 import { displayName, todayIST, whatsappLink } from "@/lib/staff";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
@@ -95,7 +95,8 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
     const found: Partial<Record<keyof Appt, string>> = {};
     if (!a.confirmed_date) found.confirmed_date = "Choose the visit date.";
     else if (a.confirmed_date < today && row.confirmed_date !== a.confirmed_date) found.confirmed_date = "The date is in the past.";
-    if (!a.confirmed_time_slot.trim()) found.confirmed_time_slot = "Add a time slot.";
+    if (!a.confirmed_time_slot.trim()) found.confirmed_time_slot = "Choose a time slot.";
+    else if (!row.window_id && !hoursForDate(a.confirmed_date, row.visit_mode === "lab" ? "lab" : "home").includes(a.confirmed_time_slot)) found.confirmed_time_slot = "Choose a listed time during opening hours.";
     if (!a.confirmed_address.trim()) found.confirmed_address = "Add the full collection address.";
     setErrors(found);
     const first = Object.keys(found)[0];
@@ -207,12 +208,12 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
               list="appt-slots"
               value={a.confirmed_time_slot}
               onChange={(e) => set("confirmed_time_slot", e.target.value)}
-              placeholder={row.preferred_time_slot ? `Asked for: ${row.preferred_time_slot}` : "e.g. 7:00 to 8:00 am"}
+              placeholder={row.preferred_time_slot ? `Asked for: ${row.preferred_time_slot}` : "8:00 am to 9:00 am"}
               aria-invalid={errors.confirmed_time_slot ? true : undefined}
               aria-describedby={describedBy("appt-confirmed_time_slot", { error: errors.confirmed_time_slot })}
             />
             <datalist id="appt-slots">
-              {collectionWindows.map((s) => (
+              {hoursForDate(a.confirmed_date, row.visit_mode === "lab" ? "lab" : "home").map((s) => (
                 <option key={s} value={s} />
               ))}
             </datalist>

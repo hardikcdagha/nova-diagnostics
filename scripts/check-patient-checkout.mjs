@@ -72,7 +72,14 @@ const submit = (id, key, window = lab, body = payload(id)) =>
   day +
   "));";
 const change = (id, key, action, slot = null) =>
-  auth(id) + "select nova_appointment('" + action + "','" + key + "'," + (slot ? "'" + slot + "'" : "null") + ");";
+  auth(id) +
+  "select nova_appointment('" +
+  action +
+  "','" +
+  key +
+  "'," +
+  (slot ? "'" + slot + "'" : "null") +
+  ");";
 try {
   docker(
     "run",
@@ -147,7 +154,9 @@ try {
   ).data;
   assert.deepEqual(guestData, { selected: ["cbc"], prices: { cbc: 200 } });
   assert.equal(
-    await db("set role anon;select nova_windows('home','400705','{CBC}');select nova_windows('lab','','{TSH}')"),
+    await db(
+      "set role anon;select nova_windows('home','400705','{CBC}');select nova_windows('lab','','{TSH}')",
+    ),
     "[]\n[]",
   );
   await assert.rejects(db(submit(A, keyA, lab, payload(A).replace("200", "201"))), /BOOKING_PRICE_CHANGED/);
@@ -176,7 +185,10 @@ try {
   await db(change(id, key, "reschedule", alt));
   assert.equal(await db("select window_id from home_collection_requests"), alt);
   await db(change(id, key, "cancel"));
-  assert.equal(await db("set role anon;select jsonb_array_length(nova_windows('lab','','{CBC,THYROID}'))"), "2");
+  assert.equal(
+    await db("set role anon;select jsonb_array_length(nova_windows('lab','','{CBC,THYROID}'))"),
+    "2",
+  );
   const idHome = randomUUID();
   const bookHome = JSON.parse(await db(submit(A, idHome, home, payload(A, "home"))));
   assert.equal(bookHome.total, 750);
@@ -200,7 +212,10 @@ try {
   const proposal = await db(
     auth(B) + `set mock.staff='yes'; select nova_review('${quote}','{CBC}','Test message');`,
   );
-  await assert.rejects(db(auth(B) + `select nova_review('${quote}',approved=>'${proposal}')`), /latest quote/);
+  await assert.rejects(
+    db(auth(B) + `select nova_review('${quote}',approved=>'${proposal}')`),
+    /latest quote/,
+  );
   assert.equal(await db(auth(A) + `select nova_review('${quote}',approved=>'${proposal}')`), proposal);
   const invoice = randomUUID();
   await db(`insert into lab_invoices select '${invoice}',id,750,'patient' from lab_visits;
@@ -210,6 +225,77 @@ try {
   console.log("PASS staff proposal, patient acceptance and private payment status.");
   console.log(
     "PASS account isolation, guest privacy, conflicts, prices, eligibility, capacity race, retry recovery, replacement, cancellation, cutoff, home assignment and one lab order.",
+  );
+  // Fresh calendar in the disposable server. No real bookings or messages.
+  await db(
+    "truncate booking_windows, home_collection_requests cascade; begin;" +
+      migration("_weekly_booking_hours") +
+      "commit;",
+  );
+  const staffDay = async (extra = "") =>
+    JSON.parse(await db(auth(B) + "set mock.staff='yes';select nova_staff_day(" + day + extra + ");"));
+  const available = async (mode, slot) =>
+    JSON.parse(await db("set role anon;select nova_windows('" + mode + "','400703','{CBC}');")).some(
+      (s) => s.id === slot,
+    );
+  assert.equal(
+    await db(
+      "select count(*) from booking_windows;select count(*) from booking_windows where service='lab';select count(*) from booking_windows where extract(isodow from day)=7;",
+    ),
+    "445\n356\n25",
+  );
+  assert.equal(
+    await db(
+      "select count(*) from booking_windows where window_label='9:45 pm to 10:00 pm';select count(*) from booking_windows where window_label='11:45 am to 12:00 pm';select count(*) from booking_windows where window_label='12:00 pm to 1:00 pm';",
+    ),
+    "6\n7\n7",
+  );
+  await assert.rejects(db(auth(A) + "select nova_staff_day(" + day + ");"), /Unavailable/);
+  await assert.rejects(db("set role anon;select nova_staff_day(" + day + ");"), /permission denied/);
+  const calendar = await staffDay();
+  const first = calendar.find((w) => w.label === "8:00 am to 8:15 am");
+  const second = calendar.find((w) => w.label === "8:15 am to 8:30 am");
+  const field = calendar.find((w) => w.label === "8:00 am to 9:00 am");
+  const reserve = (slot, key = randomUUID()) =>
+    db(submit(A, key, slot.id, payload(A, slot.service).replace("9:30 to 10:30 am", slot.label)));
+  const keys = [randomUUID(), randomUUID(), randomUUID()];
+  const outcomes = await Promise.allSettled(keys.map((k) => reserve(first, k)));
+  const booked = keys.filter((k, i) => outcomes[i].status === "fulfilled");
+  assert.equal(booked.length, 2, JSON.stringify(outcomes.map((o) => String(o.reason))));
+  assert.match(String(outcomes.find((o) => o.status === "rejected").reason), /WINDOW_TAKEN/);
+  assert.equal(await available("lab", first.id), false);
+  assert.equal(await available("home", field.id), true);
+  assert.deepEqual(
+    Object.values((await staffDay()).find((w) => w.id === first.id).booked).sort(),
+    booked.sort(),
+  );
+  await assert.rejects(staffDay(",'" + first.id + "',1,true"), /WINDOW_TAKEN/);
+  await db(change(A, booked[0], "reschedule", second.id));
+  assert.equal(await available("lab", first.id), true);
+  await db(change(A, booked[1], "cancel"));
+  assert.deepEqual((await staffDay()).find((w) => w.id === first.id).booked, {});
+  const block = (n, state) => staffDay(",'" + field.id + "'," + n + "," + state);
+  await block(1, true);
+  await block(2, true);
+  assert.equal(await available("home", field.id), false);
+  await assert.rejects(reserve(field), /WINDOW_TAKEN/);
+  await block(2, false);
+  await reserve(field);
+  assert.equal(
+    await db("select assigned_collector from home_collection_requests where window_id='" + field.id + "'"),
+    "Collector 2",
+  );
+  assert.equal(await available("home", field.id), false);
+  await block(1, false);
+  assert.equal(await available("home", field.id), true);
+  await reserve(field);
+  assert.equal(await available("home", field.id), false);
+  await db("delete from booking_windows where day=" + day + "+5;");
+  await staffDay();
+  assert.equal(await db("select count(*) from booking_windows"), "445");
+  assert.equal(await available("home", field.id), false);
+  console.log(
+    "PASS weekly IST schedule, noon, Sunday, roll-forward, isolated teams, simultaneous claims, blocks, staff privacy, moves and cancellations.",
   );
 } finally {
   docker("rm", "-f", container);

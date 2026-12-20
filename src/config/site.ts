@@ -31,7 +31,7 @@ export const siteConfig = {
   postalCode: "400703",
   country: "India",
   googleMapsUrl: "[ADD GOOGLE MAPS URL]",
-  timings: "[ADD TIMINGS]",
+  timings: "Monday–Saturday 8 am–10 pm · Sunday 8 am–1 pm IST",
   nablStatus: "not-claimed" as "not-claimed" | "in-process" | "accredited",
   doctors: [
     {
@@ -110,17 +110,17 @@ export const servicePincodes: Record<string, string> = {
   "400701": "Ghansoli",
 };
 
-/**
- * Collection time windows offered in the booking flow. CONFIRM WITH THE OWNER:
- * the windows the collectors actually run and how many days ahead to offer.
- */
-export const collectionWindows = [
-  "6:30 to 7:30 am",
-  "7:30 to 8:30 am",
-  "8:30 to 9:30 am",
-  "9:30 to 10:30 am",
-  "10:30 to 11:30 am",
-  "4:00 to 5:00 pm",
-  "5:00 to 6:00 pm",
-];
+const clockLabel = (minute: number) =>
+  `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, "0")} ${minute < 720 ? "am" : "pm"}`;
+
+// Local calendar dates in India. Every appointment must end by closing time.
+export function hoursForDate(day: string, mode: "lab" | "home") {
+  if (!day) return [];
+  const sunday = new Date(day + "T00:00:00Z").getUTCDay() === 0;
+  const duration = mode === "lab" ? 15 : 60;
+  return Array.from({ length: (sunday ? 300 : 840) / duration }, (_, i) => {
+    const start = 480 + i * duration;
+    return clockLabel(start) + " to " + clockLabel(start + duration);
+  });
+}
 export const bookingDaysAhead = 7;

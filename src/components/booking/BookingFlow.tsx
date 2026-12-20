@@ -559,6 +559,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
                 {lab ? (
                   <>
                     <p>{siteConfig.address}</p>
+                    <p>{siteConfig.timings}</p>
                     <a href={getDirectionsUrl()} target="_blank" rel="noreferrer">
                       Get directions
                     </a>

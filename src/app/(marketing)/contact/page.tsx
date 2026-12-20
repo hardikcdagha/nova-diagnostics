@@ -30,6 +30,7 @@ export default function ContactPage() {
       addressCountry: siteConfig.country,
     },
     areaServed: siteConfig.serviceAreas,
+    openingHours: ["Mo-Sa 08:00-22:00", "Su 08:00-13:00"],
   };
 
   return (
