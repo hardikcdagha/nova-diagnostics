@@ -4,6 +4,7 @@
  */
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { labNoFilters } from "./labNo";
+import { ageInDays, flagFor, pickRange, rangeText } from "./logic";
 import type { DoctorTestPct } from "./referral";
 import type {
   LabCentre,
@@ -248,6 +249,61 @@ export async function registerVisit(input: RegisterInput) {
   };
 }
 
+/** An order can be made with a chosen lab number once migration 20261220120000 is applied. */
+export async function registerVisitAs(input: RegisterInput, labNo: string) {
+  const res = await db.rpc("lab_register_visit_as", { p: input, p_lab_no: labNo });
+  // The function's own messages about the number are written for staff.
+  if (res.error?.code === "P0001" && /number|format|already used/i.test(res.error.message)) throw new LabNoTaken(res.error.message);
+  return must(res, "Couldn't save the registration. Nothing was saved, so you can try again.") as Awaited<ReturnType<typeof registerVisit>>;
+}
+
+/** The chosen lab number can't be used; nothing was saved. */
+export class LabNoTaken extends LabError {}
+
+/** The lab number the next order from this referrer would get, or null when it can't be told (or the migration isn't applied). */
+export async function peekLabNo(doctorId: string | null): Promise<string | null> {
+  const res = await db.rpc("lab_peek_lab_no", { p_doctor: doctorId });
+  return res.error ? null : (res.data as string);
+}
+
+/** Why a new order can't have this lab number; "" when it is free. */
+export async function labNoProblem(doctorId: string | null, labNo: string): Promise<string> {
+  const res = await db.rpc("lab_lab_no_problem", { p_doctor: doctorId, p_lab_no: labNo });
+  return res.error ? "" : ((res.data as string | null) ?? "");
+}
+
+/**
+ * The patient record for a name and mobile, as registration finds it
+ * (lab_register_visit): same mobile and same name, else a new record.
+ */
+export async function linkPatient(p: { name: string; mobile: string; email: string | null; years: number | null; sex: string }): Promise<string> {
+  const failed = "Couldn't link the patient's record.";
+  const found = must(await db.from("patients").select("id, full_name").eq("mobile", p.mobile).order("created_at"), failed) as Array<{ id: string; full_name: string }>;
+  const same = found.find((x) => x.full_name.trim().toLowerCase() === p.name.trim().toLowerCase());
+  if (same) return same.id;
+  const row = { full_name: p.name.trim(), mobile: p.mobile, email: p.email, normalized_mobile: p.mobile, source: "lab_registration", age: p.years, gender: p.sex };
+  return (must(await db.from("patients").insert(row).select("id").single(), failed) as { id: string }).id;
+}
+
+/**
+ * After an order's sex or age changes: the normal range and flag kept with each
+ * result already entered, which are what the report prints.
+ */
+export async function refreshRanges(bundle: VisitBundle) {
+  const v = bundle.visit;
+  const days = ageInDays(v.age_years, v.age_months, v.age_days);
+  const changed = bundle.results.flatMap((r) => {
+    const p = bundle.parameters[r.parameter_id];
+    if (!p || (r.value_num == null && !r.value_text?.trim())) return [];
+    const range = pickRange(p.lab_reference_ranges ?? [], v.sex, days);
+    const num = r.value_num == null ? null : Number(r.value_num);
+    const next = { ref_low: range?.low ?? null, ref_high: range?.high ?? null, ref_text: rangeText(range, p.decimals) || null, flag: flagFor(num, r.value_text ?? "", range) };
+    if ((r.ref_text || null) === next.ref_text && (r.flag ?? null) === next.flag) return [];
+    return [{ id: r.id, value_text: r.value_text, value_num: r.value_num, unit: r.unit, comment: r.comment, status: r.status, ...next }];
+  });
+  if (changed.length) await saveResults(changed);
+}
+
 /* ---------- Worklist ---------- */
 
 export type WorklistRow = LabVisit & {
@@ -379,21 +435,17 @@ export async function updateInvoice(id: string, patch: Partial<Pick<LabInvoice, 
   must(await db.from("lab_invoices").update(patch).eq("id", id), "Couldn't update the bill.");
 }
 
-/** Every test that can be put on an order. */
-export async function loadOrderableTests(): Promise<LabTest[]> {
-  return must(await db.from("lab_tests").select("*").eq("is_active", true).order("name"), "Couldn't load the test list.") as LabTest[];
-}
-
 type TestParts = { id: string; name: string; lab_test_components: Array<{ panel_id: string | null; parameter_id: string | null; position: number }> };
 
 /**
- * Adds tests to an order and takes others off, then works the bill out again.
+ * Adds tests to an order, takes others off and changes prices, then works the
+ * bill out again with its discount.
  * Added tests get the same empty results as at registration. A test with
  * results is marked cancelled, so they stay on record; one with none is
  * removed. Each step reads what is saved now, so it is safe to run again if
  * the connection drops part-way.
  */
-export async function changeOrderTests(visitId: string, remove: string[], add: Array<{ test_id: string; price_inr: number }>) {
+export async function changeOrderTests(visitId: string, remove: string[], add: Array<{ test_id: string; price_inr: number }>, bill: { prices: Array<{ id: string; price_inr: number }>; discount_inr: number; discount_note: string | null }) {
   const readTests = async () => must(await db.from("lab_visit_tests").select("*").eq("visit_id", visitId).order("position"), "Couldn't load the tests.") as LabVisitTest[];
   const before = await readTests();
   const todo = add.filter((a) => !before.some((t) => t.test_id === a.test_id && t.status !== "cancelled"));
@@ -449,11 +501,12 @@ export async function changeOrderTests(visitId: string, remove: string[], add: A
     }
   }
 
+  for (const p of bill.prices) must(await db.from("lab_visit_tests").update({ price_inr: p.price_inr }).eq("visit_id", visitId).eq("id", p.id), "Couldn't change a price.");
+
   const subtotal = (await readTests()).filter((t) => t.status !== "cancelled").reduce((s, t) => s + Number(t.price_inr), 0);
   const failed = "The tests are changed but the bill isn't. Save again to finish.";
-  const inv = must(await db.from("lab_invoices").select("id, discount_inr").eq("visit_id", visitId).maybeSingle(), failed) as Pick<LabInvoice, "id" | "discount_inr"> | null;
   // A discount can't be more than the bill.
-  if (inv) must(await db.from("lab_invoices").update({ subtotal_inr: subtotal, discount_inr: Math.min(Number(inv.discount_inr), subtotal) }).eq("id", inv.id), failed);
+  must(await db.from("lab_invoices").update({ subtotal_inr: subtotal, discount_inr: Math.min(bill.discount_inr, subtotal), discount_note: bill.discount_note }).eq("visit_id", visitId), failed);
 }
 
 export async function isPathologist(): Promise<boolean> {

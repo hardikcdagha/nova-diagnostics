@@ -2,7 +2,7 @@
 
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, ListPlus, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
 import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
@@ -24,14 +24,12 @@ import {
 import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, hidesReference, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { buildBillPdf } from "@/lib/lab/billPdf";
-import { titleYears, withTitle } from "@/lib/lab/titles";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { LabNoEditor } from "@/components/lab/LabNoEditor";
-import { ChangeTestsDrawer } from "@/components/lab/ChangeTests";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { normalizeIndianMobile } from "@/lib/utils";
 import { openPage } from "@/lib/lab/openPage";
 
 type Row = {
@@ -142,10 +140,8 @@ function VisitInner() {
   const [comments, setComments] = useState<Record<string, string>>({});
   // Every staff role publishes directly (no review step); only admins may delete an order.
   const { canEdit } = useStaff();
-  const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen">("");
+  const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen" | "edit">("");
   const [centreName, setCentreName] = useState<string | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const [testsOpen, setTestsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [previous, setPrevious] = useState<Record<string, PreviousResult>>({});
   const [calls, setCalls] = useState<CriticalCall[]>([]);
@@ -264,9 +260,11 @@ function VisitInner() {
   };
 
   // Don't lose typed values to a stray tab close or refresh.
+  const leaving = useRef(false);
   useEffect(() => {
     if (!dirtyCount) return;
     const warn = (e: BeforeUnloadEvent) => {
+      if (leaving.current) return; // saved a moment ago
       e.preventDefault();
       e.returnValue = "";
     };
@@ -318,6 +316,19 @@ function VisitInner() {
       setSaveState({ kind: "failed", msg: e instanceof Error ? e.message : "Couldn't save." });
     } finally {
       setBusy("");
+    }
+  };
+
+  // Opens the order on the New order page, filled in: patient, doctor, tests and bill. Results typed here are saved first.
+  const editDetails = async () => {
+    setBusy("edit");
+    try {
+      if (await persist()) await load();
+      leaving.current = true;
+      openPage(`/admin/lab/register/?edit=${id}`);
+    } catch (e) {
+      setBusy("");
+      toast({ tone: "danger", title: "Couldn't save the results typed here", description: e instanceof Error ? e.message : undefined });
     }
   };
 
@@ -560,12 +571,7 @@ function VisitInner() {
               </Button>
             ) : null}
             <SampleLabelsButton visit={v} tests={bundle.tests} />
-            {v.status !== "cancelled" ? (
-              <Button variant="secondary" size="sm" icon={<ListPlus />} onClick={() => setTestsOpen(true)}>
-                Change tests
-              </Button>
-            ) : null}
-            <Button variant="secondary" size="sm" icon={<Pencil />} onClick={() => setEditOpen(true)}>
+            <Button variant="secondary" size="sm" icon={<Pencil />} loading={busy === "edit"} onClick={() => void editDetails()}>
               Edit details
             </Button>
             <Button variant="secondary" size="sm" icon={<History />} onClick={() => setHistoryOpen(true)}>
@@ -730,16 +736,6 @@ function VisitInner() {
         <BillPanel key={`${bundle.invoice?.subtotal_inr}-${bundle.invoice?.discount_inr}`} bundle={bundle} onChanged={load} />
       )}
 
-      {testsOpen ? (
-        <ChangeTestsDrawer
-          bundle={bundle}
-          hasResults={(tid) => rows.some((x) => x.r.visit_test_id === tid && (x.r.status !== "pending" || x.raw.trim()))}
-          saveTyped={persist}
-          onClose={() => setTestsOpen(false)}
-          onSaved={load}
-        />
-      ) : null}
-      <EditDrawer open={editOpen} onClose={() => setEditOpen(false)} bundle={bundle} onSaved={load} />
       <HistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} bundle={bundle} />
       {callFor ? (
         <CriticalCallDrawer
@@ -1072,106 +1068,6 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
         </div>
       </Card>
     </div>
-  );
-}
-
-/* ---------- Edit details ---------- */
-
-function EditDrawer({ open, onClose, bundle, onSaved }: { open: boolean; onClose: () => void; bundle: VisitBundle; onSaved: () => Promise<void> }) {
-  const { toast } = useFeedback();
-  const v = bundle.visit;
-  const [f, setF] = useState({
-    patient_name: v.patient_name,
-    age_years: v.age_years?.toString() ?? "",
-    age_months: v.age_months?.toString() ?? "",
-    age_days: v.age_days?.toString() ?? "",
-    sex: v.sex,
-    mobile: v.mobile ?? "",
-    email: v.email ?? "",
-    doctor_name: v.doctor_name ?? "",
-    clinical_notes: v.clinical_notes ?? "",
-  });
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (f.patient_name.trim().length < 2) return toast({ tone: "warning", title: "Enter the name" });
-    if (f.mobile && !isValidIndianMobile(f.mobile)) return toast({ tone: "warning", title: "Check the mobile number" });
-    setBusy(true);
-    try {
-      await updateVisit(v.id, {
-        // Title follows the sex: no title gets Mr. / Mrs., and changing Male <-> Female swaps it.
-        patient_name: withTitle(f.patient_name.trim(), f.sex, titleYears(f.age_years, f.age_months, f.age_days), "opposite"),
-        age_years: f.age_years ? Number(f.age_years) : null,
-        age_months: f.age_months ? Number(f.age_months) : null,
-        age_days: f.age_days ? Number(f.age_days) : null,
-        sex: f.sex,
-        mobile: f.mobile ? normalizeIndianMobile(f.mobile) : null,
-        email: f.email.trim().toLowerCase() || null,
-        doctor_name: f.doctor_name.trim() || null,
-        clinical_notes: f.clinical_notes.trim() || null,
-      });
-      await onSaved();
-      onClose();
-      toast({ tone: "success", title: "Details updated", description: "Normal ranges follow the new age and sex when results are next saved." });
-    } catch (e) {
-      toast({ tone: "danger", title: "Couldn't update", description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const set = (k: keyof typeof f, val: string) => setF((x) => ({ ...x, [k]: val }));
-  return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      title="Edit details"
-      subtitle={v.lab_no}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={busy} onClick={() => void save()}>
-            Save
-          </Button>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <Field id="ed-name" label="Name">
-          <Input id="ed-name" value={f.patient_name} onChange={(e) => set("patient_name", e.target.value)} />
-        </Field>
-        <div className="grid grid-cols-3 gap-2">
-          <Field id="ed-y" label="Years">
-            <Input id="ed-y" inputMode="numeric" value={f.age_years} onChange={(e) => set("age_years", e.target.value.replace(/\D/g, ""))} />
-          </Field>
-          <Field id="ed-m" label="Months">
-            <Input id="ed-m" inputMode="numeric" value={f.age_months} onChange={(e) => set("age_months", e.target.value.replace(/\D/g, ""))} />
-          </Field>
-          <Field id="ed-d" label="Days">
-            <Input id="ed-d" inputMode="numeric" value={f.age_days} onChange={(e) => set("age_days", e.target.value.replace(/\D/g, ""))} />
-          </Field>
-        </div>
-        <Field id="ed-sex" label="Sex">
-          <Select id="ed-sex" value={f.sex} onChange={(e) => set("sex", e.target.value)}>
-            <option value="female">Female</option>
-            <option value="male">Male</option>
-            <option value="other">Other</option>
-          </Select>
-        </Field>
-        <Field id="ed-mobile" label="Mobile">
-          <Input id="ed-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
-        </Field>
-        <Field id="ed-email" label="Email" optional>
-          <Input id="ed-email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
-        </Field>
-        <Field id="ed-doc" label="Referred by" optional>
-          <Input id="ed-doc" value={f.doctor_name} onChange={(e) => set("doctor_name", e.target.value)} />
-        </Field>
-        <Field id="ed-notes" label="Clinical notes" optional>
-          <Textarea id="ed-notes" rows={3} value={f.clinical_notes} onChange={(e) => set("clinical_notes", e.target.value)} />
-        </Field>
-      </div>
-    </Drawer>
   );
 }
 

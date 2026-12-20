@@ -326,3 +326,13 @@ deleted.
 The four Widal lines (`WID_TO`, `WID_TH`, `WID_AH`, `WID_BH`) are picked from
 Nil, 1:60, 1:120, 1:240 instead of Nil, 1:20 … 1:640. Results already entered
 keep their value. Normal ranges are unchanged. No rows are deleted.
+
+## 20261220120000_lab_number_at_creation.sql (lab number on New order)
+
+New order shows the lab number the order will get and lets staff choose another
+free one. `lab_peek_lab_no()` reads the next number without using it up,
+`lab_lab_no_problem()` says why a typed number can't be used, and
+`lab_register_visit_as()` makes the order with it, both saved together or not
+at all. The number it would have had stays free for the next order. Needs
+20261211180000. Until it is applied, New order says the number is given when
+you save, as before. No rows are changed.
