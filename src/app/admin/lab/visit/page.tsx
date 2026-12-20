@@ -3,7 +3,7 @@
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Ban, PhoneCall, FileCheck2, FileText, History, Pencil, Printer, RotateCcw, Save, Send, TestTube2, Trash2, Wallet } from "lucide-react";
-import { Alert, Badge, Button, Card, Drawer, Field, Input, Segmented, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
+import { Alert, Badge, Button, Card, Drawer, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR, Textarea, useFeedback } from "@/components/ds";
 import {
   addPayment,
   bigChange,
@@ -591,15 +591,26 @@ function VisitInner() {
         </div>
       </div>
 
-      <Segmented
-        label="Section"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "results", label: "Results" },
-          { value: "bill", label: bundle.balance > 0 ? `Bill (due ${rupees(bundle.balance)})` : "Bill" },
-        ]}
-      />
+      <div role="group" aria-label="Order section" className="flex flex-wrap gap-2">
+        <Button
+          variant={tab === "results" ? "primary" : "secondary"}
+          aria-pressed={tab === "results"}
+          onClick={() => setTab("results")}
+          icon={<TestTube2 aria-hidden="true" />}
+          className="min-w-28"
+        >
+          Results
+        </Button>
+        <Button
+          variant={tab === "bill" ? "primary" : "secondary"}
+          aria-pressed={tab === "bill"}
+          onClick={() => setTab("bill")}
+          icon={<Wallet aria-hidden="true" />}
+          className="min-w-28"
+        >
+          {bundle.balance > 0 ? `Bill (due ${rupees(bundle.balance)})` : "Bill"}
+        </Button>
+      </div>
 
       {tab === "results" ? (
         <>
@@ -1019,15 +1030,6 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
               <TD className="font-semibold">Total</TD>
               <TD className="text-right text-lg font-semibold tabular">{rupees(Number(inv.total_inr))}</TD>
             </TR>
-            {bundle.payments.map((p) => (
-              <TR key={p.id}>
-                <TD className="text-sm text-fg-muted">
-                  {Number(p.amount_inr) < 0 ? "Refund" : "Paid"} · {PAYMENT_MODES.find((m) => m.value === p.mode)?.label}
-                  {p.reference ? ` · ${p.reference}` : ""} · {new Date(p.received_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}
-                </TD>
-                <TD className="text-right tabular text-sm">{rupees(Number(p.amount_inr))}</TD>
-              </TR>
-            ))}
             <TR>
               <TD className="font-semibold">{bundle.balance < 0 ? "To give back" : "Balance"}</TD>
               <TD className={`text-right text-lg font-semibold tabular ${bundle.balance ? "text-danger" : "text-success"}`}>{rupees(Math.abs(bundle.balance))}</TD>
