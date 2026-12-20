@@ -66,3 +66,16 @@ export function formatDateIST(iso: string | null | undefined) {
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleDateString("en-IN", { timeZone: IST, day: "numeric", month: "short", year: "numeric" });
 }
+
+export function lastDayOfMonth(month: string) {
+  const [year, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Both dates are inclusive in the UI. The database upper bound is exclusive. */
+export function indiaWindow(from: string, to: string) {
+  return {
+    start: new Date(from + "T00:00:00+05:30").toISOString(),
+    end: new Date(shiftDay(to, 1) + "T00:00:00+05:30").toISOString(),
+  };
+}

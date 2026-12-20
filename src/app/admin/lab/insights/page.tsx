@@ -1,10 +1,11 @@
 "use client";
 
+import { DatePair } from "@/components/lab/PeriodPicker";
 import { formatDateOnly, formatDayRange, istDay } from "@/lib/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Download, RefreshCw } from "lucide-react";
-import { Alert, Button, Card, Input, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
+import { Alert, Button, Card, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
 import { explain, LabError } from "@/lib/lab/api";
 import { loadInventory, stockStatus, type InvStock } from "@/lib/lab/inventory";
 import { rupees } from "@/lib/lab/logic";
@@ -142,28 +143,20 @@ export default function InsightsPage() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="overflow-x-auto">
-          <Segmented<Range>
-            label="Period"
-            value={range}
-            onChange={setRange}
-            options={[
-              { value: "today", label: "Today" },
-              { value: "month", label: "This month" },
-              { value: "last_month", label: "Last month" },
-              { value: "year", label: "This year" },
-              { value: "custom", label: "Custom" },
-            ]}
-          />
-        </div>
-        {range === "custom" ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Input type="date" aria-label="From" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} className="w-40" />
-            <span className="text-sm text-fg-subtle">to</span>
-            <Input type="date" aria-label="To" value={custom.to} min={custom.from} max={todayIST()} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} className="w-40" />
-          </div>
-        ) : null}
+      <div className="flex flex-wrap items-end gap-3">
+        <Segmented<Range>
+          label="Period"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: "today", label: "Today" },
+            { value: "month", label: "This month" },
+            { value: "last_month", label: "Last month" },
+            { value: "year", label: "This year" },
+            { value: "custom", label: "Custom" },
+          ]}
+        />
+        {range === "custom" && <DatePair dates={custom} onChange={setCustom} />}
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -243,7 +236,7 @@ export default function InsightsPage() {
               )}
             </Card>
             <Card padded={false} className="overflow-hidden">
-              <div className="flex items-baseline justify-between border-b border-line px-5 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3">
                 <h2 className="font-semibold text-fg">Reagent use this month</h2>
                 <Link href="/admin/lab/inventory" className="text-sm font-medium text-accent hover:underline">
                   Inventory

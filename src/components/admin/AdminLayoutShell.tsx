@@ -108,7 +108,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
       { href: "/admin/lab/insights", label: "Analytics", icon: BarChart3 },
       { href: "/admin/lab/inventory", label: "Inventory", icon: Boxes },
       { href: "/admin/lab/doctors", label: "Doctors", icon: Stethoscope },
-      { href: "/admin/lab/daybook", label: "Finance: day book", icon: NotebookText },
+      { href: "/admin/lab/daybook", label: "Finance", icon: NotebookText },
     ],
   },
   {

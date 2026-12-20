@@ -14,16 +14,17 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Download, FileText, HandCoins, Pencil, Percent, Printer, Stethoscope, Trash2 } from "lucide-react";
-import { Alert, Badge, Button, Card, EmptyState, Input, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
+import { Alert, Badge, Button, Card, EmptyState, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { DoctorDrawer } from "@/components/lab/DoctorDrawer";
 import { DoctorPaymentForm } from "@/components/lab/DoctorPaymentForm";
 import { explain } from "@/lib/lab/api";
 import { buildDoctorStatementPdf } from "@/lib/lab/doctorStatementPdf";
-import { conOf, cutOf, day, doctorPeriod, grossOf, invOf, loadDoctorMoney, loadPaidOnBills, modeLabel, monthEnd, netOf, periodWords, testsOf, type DoctorMoney, type Order, type Payout } from "@/lib/lab/doctorMoney";
+import { conOf, cutOf, day, doctorPeriod, grossOf, invOf, loadDoctorMoney, loadPaidOnBills, modeLabel, netOf, periodWords, testsOf, type DoctorMoney, type Order, type Payout } from "@/lib/lab/doctorMoney";
 import { rupees } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
-import { todayIST } from "@/lib/staff";
+import { PeriodPicker, initialPeriod, type Period } from "@/components/lab/PeriodPicker";
+import { formatDayRange, istDay } from "@/lib/format";
 
 export default function DoctorPage() {
   return (
@@ -34,22 +35,26 @@ export default function DoctorPage() {
 }
 
 function DoctorView() {
-  const id = useSearchParams().get("id") ?? "";
+  const params = useSearchParams();
+  const id = params.get("id") ?? "";
   const { canEdit } = useStaff();
   const { toast, confirm } = useFeedback();
   const [money, setMoney] = useState<DoctorMoney | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<"details" | "cut" | null>(null);
   const [paying, setPaying] = useState(false);
-  // The statement covers From to To (both included). Picking a month sets the whole month.
-  const [range, setRange] = useState(() => {
-    const m = todayIST().slice(0, 7);
-    return { from: `${m}-01`, to: monthEnd(m) };
+  const [range, setRange] = useState<Period>(() => {
+    const from = params.get("from"), to = params.get("to"), mode = params.get("mode");
+    const valid = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+    if (from && to && valid(from) && valid(to) && from <= to && to <= istDay() &&
+      (mode === "month" || mode === "range" || mode === "day")) return { from, to, mode };
+    return initialPeriod("month");
   });
   const { from, to } = range;
   const key = `${from}..${to}`;
   const words = periodWords(from, to);
   // What patients have paid on each bill, for the dates it was loaded for.
+  const [billError, setBillError] = useState("");
   const [paidOnBills, setPaidOnBills] = useState<{ key: string; paid: Record<string, number> } | null>(null);
   const loadSeq = useRef(0);
   const billSeq = useRef(0);
@@ -77,22 +82,18 @@ function DoctorView() {
     const ids = period.orders.map((o) => invOf(o)?.id).filter(Boolean) as string[];
     void loadPaidOnBills(ids).then((r) => {
       if (seq !== billSeq.current) return;
-      if (r.error) setError(r.error);
-      else setPaidOnBills({ key, paid: r.paid });
+      if (r.error) setBillError(r.error);
+      else {
+        setBillError("");
+        setPaidOnBills({ key, paid: r.paid });
+      }
     });
   }, [period, key]);
 
-  const ready = Boolean(period && paidOnBills?.key === key);
-  const blocked = !money || money.ratesError;
+  const ready = Boolean(period && !billError && paidOnBills?.key === key);
+  const blocked = !money || money.ratesError || money.setupNeeded || !!error;
   const paidOf = (o: Order) => (paidOnBills?.key === key ? paidOnBills.paid[invOf(o)?.id ?? ""] : undefined) ?? 0;
   const cut = (o: Order) => (money ? cutOf(o, money) : { fee: 0, auto: true });
-
-  const pickMonth = (m: string) => {
-    const mm = m || todayIST().slice(0, 7);
-    setRange({ from: `${mm}-01`, to: monthEnd(mm) });
-  };
-  const pickFrom = (d: string) => d && setRange((r) => ({ from: d, to: d > r.to ? d : r.to }));
-  const pickTo = (d: string) => d && setRange((r) => ({ from: d < r.from ? d : r.from, to: d }));
 
   const setFee = async (o: Order, value: string) => {
     const v = value.trim() === "" ? null : Math.max(0, Number(value) || 0);
@@ -255,9 +256,9 @@ function DoctorView() {
               <Card>
                 <p className="text-sm text-fg-muted">Owed to {doctor.name} now</p>
                 <p className={`mt-1 text-3xl font-semibold tabular ${owedNow > 0 ? "text-danger" : owedNow < 0 ? "text-success" : "text-fg"}`}>
-                  {!money ? "…" : owedNow > 0 ? rupees(owedNow) : owedNow < 0 ? `${rupees(-owedNow)} paid ahead` : "Nothing owed"}
+                  {blocked ? "Unavailable" : owedNow > 0 ? rupees(owedNow) : owedNow < 0 ? `${rupees(-owedNow)} paid ahead` : "Nothing owed"}
                 </p>
-                <p className="mt-1 text-xs text-fg-subtle">Their cut on every order so far, less every payment made to them.</p>
+                <p className="mt-1 text-xs text-fg-subtle">All dates · Total referral fees less payments.</p>
                 {canEdit ? (
                   <Button className="mt-4" block icon={<HandCoins />} disabled={blocked || money?.setupNeeded} onClick={() => setPaying(true)}>
                     Record payment
@@ -308,7 +309,7 @@ function DoctorView() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-fg">Orders and statement</h2>
-                  <p className="text-xs text-fg-subtle">Orders {doctor.name} sent {words.fullMonth ? `in ${words.text}` : from === to ? `on ${words.text}` : `from ${day(from)} to ${day(to)}`}.</p>
+                  <p className="text-xs text-fg-subtle">{formatDayRange(from, to)} · {period?.orders.length ?? 0} {period?.orders.length === 1 ? "order" : "orders"} · {period ? rupees(period.billed) : "—"} billed</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" icon={<Printer />} disabled={!ready || blocked} onClick={() => void statementPdf(true)}>
@@ -322,41 +323,28 @@ function DoctorView() {
                   </Button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
-                  Month
-                  <Input type="month" value={words.fullMonth ? from.slice(0, 7) : ""} max={todayIST().slice(0, 7)} onChange={(e) => pickMonth(e.target.value)} className="w-44" />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
-                  From
-                  <Input type="date" value={from} max={todayIST()} onChange={(e) => pickFrom(e.target.value)} className="w-40" />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-fg-subtle">
-                  To
-                  <Input type="date" value={to} min={from} onChange={(e) => pickTo(e.target.value)} className="w-40" />
-                </label>
-              </div>
+              <PeriodPicker value={range} onChange={setRange} />
             </div>
 
-            {period ? (
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-b border-line px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
+            {period && !blocked && (
+              <dl className="grid grid-cols-2 gap-3 border-b border-line bg-surface-muted/60 px-5 py-4 sm:grid-cols-4">
                 {[
-                  { label: "Orders", value: String(period.orders.length) },
-                  { label: "Billed", value: rupees(period.billed) },
-                  { label: `Cut for ${words.short}`, value: rupees(period.earned) },
-                  { label: "Owed from before", value: period.carried < 0 ? `- ${rupees(-period.carried)}` : rupees(period.carried) },
-                  { label: `Paid ${words.inPeriod}`, value: rupees(period.paid) },
-                  { label: `Balance on ${day(to)}`, value: period.due < 0 ? `${rupees(-period.due)} ahead` : rupees(period.due), strong: true },
+                  { label: "Opening balance", amount: period.carried },
+                  { label: "+ Referral fees", amount: period.earned },
+                  { label: "− Payments", amount: period.paid },
+                  { label: "= Closing balance", amount: period.due, strong: true },
                 ].map((t) => (
-                  <div key={t.label}>
-                    <dt className="text-xs text-fg-subtle">{t.label}</dt>
-                    <dd className={`mt-0.5 tabular ${t.strong ? "text-lg font-semibold text-fg" : "text-base font-medium text-fg"}`}>{t.value}</dd>
+                  <div key={t.label} className={t.strong ? "text-teal-800" : ""}>
+                    <dt className="text-xs font-medium">{t.label}</dt>
+                    <dd className="mt-1 text-lg font-semibold tabular [overflow-wrap:anywhere]">
+                      {t.amount < 0 ? `−${rupees(-t.amount)}` : rupees(t.amount)}
+                    </dd>
                   </div>
                 ))}
               </dl>
-            ) : null}
+            )}
 
-            {!ready ? (
+            {billError ? <Alert tone="danger">{billError}</Alert> : !ready ? (
               <div className="p-6">
                 <Skeleton className="h-32 w-full" />
               </div>
@@ -370,10 +358,10 @@ function DoctorView() {
                         <TH>Date</TH>
                         <TH>Patient</TH>
                         <TH>Tests</TH>
-                        <TH className="text-right" title="Total charges">TC</TH>
-                        <TH className="text-right" title="Concession">CON</TH>
-                        <TH className="text-right" title="Paid by patient">ADV</TH>
-                        <TH className="text-right" title="Balance with patient">BAL</TH>
+                        <TH className="text-right" title="Total charges">Charges</TH>
+                        <TH className="text-right" title="Concession">Discount</TH>
+                        <TH className="text-right" title="Paid by patient">Patient paid</TH>
+                        <TH className="text-right" title="Balance with patient">Patient due</TH>
                         <TH className="text-right" title="Doctor's cut">Cut</TH>
                       </tr>
                     </THead>
@@ -451,7 +439,7 @@ function DoctorView() {
 
           <Card padded={false} className="overflow-hidden">
             <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-              <h2 className="font-semibold text-fg">Payments to {doctor.name}</h2>
+              <h2 className="font-semibold text-fg">Payments to {doctor.name} <span className="text-xs font-normal text-fg-subtle">· All dates</span></h2>
               {canEdit && !paying ? (
                 <Button size="sm" variant="secondary" icon={<HandCoins />} disabled={blocked || money?.setupNeeded} onClick={() => setPaying(true)}>
                   Record payment

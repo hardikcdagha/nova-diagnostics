@@ -523,3 +523,96 @@
     }
   }
 }
+
+.staff-shell .doctor-balance {
+  background: linear-gradient(115deg, #102b45, #104c56);
+  border-color: #164457;
+  color: white;
+}
+
+@container (max-width: 52rem) {
+  .staff-shell .doctor-table :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+}
+
+@container (max-width: 39rem) {
+  .staff-shell .doctor-table thead { position: absolute; clip-path: inset(50%); }
+  .staff-shell .doctor-table, .staff-shell .doctor-table tbody { display: block; }
+  .staff-shell .doctor-table tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem 0.5rem;
+    padding: 1rem;
+  }
+  .staff-shell .doctor-table td {
+    padding: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .staff-shell .doctor-table td:first-child { grid-column: span 3; }
+  .staff-shell .doctor-table td:nth-child(6) { grid-row: 1; grid-column: 4; text-align: right; }
+  .staff-shell .doctor-table td:last-child { display: none; }
+  .staff-shell .doctor-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--color-fg-subtle);
+    font-size: 0.75rem;
+    margin-bottom: 0.125rem;
+    font-weight: 500;
+  }
+}
+
+@media screen {
+  .staff-shell .finance-tile:first-child {
+    background: linear-gradient(115deg, #102b45, #104c56);
+    border-color: #164457;
+  }
+  .staff-shell .finance-tile:first-child p { color: white; }
+  .staff-shell .finance-tile:first-child p:last-child { color: #d5f3f1; }
+  @media (max-width: 480px) {
+    .staff-shell .finance-tile { padding: 0.875rem; }
+    .staff-shell .finance-tile p:first-child { min-height: 2.5rem; }
+  }
+  @container (max-width: 39rem) {
+    .staff-shell :is(.finance-payments, .finance-bills) thead { position: absolute; clip-path: inset(50%); }
+    .staff-shell :is(.finance-payments, .finance-bills),
+    .staff-shell :is(.finance-payments, .finance-bills) tbody { display: block; }
+    .staff-shell :is(.finance-payments, .finance-bills) tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.5rem;
+      padding: 1rem;
+    }
+    .staff-shell :is(.finance-payments, .finance-bills) td { padding: 0; overflow-wrap: anywhere; }
+    .staff-shell .finance-payments td:first-child { grid-column: span 2; color: var(--color-fg-subtle); }
+    .staff-shell .finance-payments td:nth-child(3) { grid-column: span 2; font-weight: 600; }
+    .staff-shell .finance-payments td:nth-child(4) { grid-column: span 2; color: var(--color-fg-muted); }
+    .staff-shell .finance-payments td:last-child { grid-area: 2 / 3; font-weight: 600; }
+    .staff-shell .finance-payments td:nth-child(2) { text-align: right; }
+    .staff-shell .finance-bills td:first-child { grid-column: span 2; }
+    .staff-shell .finance-bills td:nth-child(2) { text-align: right; font-weight: 600; }
+    .staff-shell .finance-bills td:nth-child(3) { text-align: left; }
+    .staff-shell .finance-bills td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      color: var(--color-fg-subtle);
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+  }
+}
+
+@media print {
+  body.print-receipt #print-area :is(.finance-payments, .finance-bills) tr,
+  body.print-receipt #print-area .finance-tile { break-inside: avoid; }
+  body.print-receipt #print-area:has(.finance-tile) :is(.table-scroll, [data-card]) {
+    overflow: visible;
+    box-shadow: none;
+  }
+  body.print-receipt #print-area:has(.finance-tile) :is(th, td) {
+    padding: 5pt;
+    font-size: 9pt;
+    overflow-wrap: anywhere;
+  }
+}

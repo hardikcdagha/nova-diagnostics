@@ -6,6 +6,7 @@
  * balance for any dates.
  */
 
+import { lastDayOfMonth } from "@/lib/format";
 import { explain, loadDoctorTestRates } from "@/lib/lab/api";
 import { referralFee, type DoctorTestPct } from "@/lib/lab/referral";
 import type { LabDoctor } from "@/lib/lab/types";
@@ -34,10 +35,6 @@ export const MODES = [
 ];
 export const modeLabel = (m: string) => MODES.find((x) => x.value === m)?.label ?? m;
 
-export const monthEnd = (m: string) => {
-  const [y, mo] = m.split("-").map(Number);
-  return `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
-};
 export const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const invOf = (o: Order) => (Array.isArray(o.lab_invoices) ? o.lab_invoices[0] : o.lab_invoices) ?? null;
 export const netOf = (o: Order) => Number(invOf(o)?.total_inr ?? 0);
@@ -47,13 +44,13 @@ export const testsOf = (o: Order) => o.lab_visit_tests.filter((t) => t.status !=
 
 /** Words for a period: "December 2026" for a whole month, else the dates. */
 export function periodWords(from: string, to: string) {
-  const fullMonth = from.endsWith("-01") && to === monthEnd(from.slice(0, 7));
+  const fullMonth = from.endsWith("-01") && to === lastDayOfMonth(from.slice(0, 7));
   const text = fullMonth ? new Date(`${from}T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : from === to ? day(from) : `${day(from)} to ${day(to)}`;
   return {
     fullMonth,
     text,
     short: fullMonth ? text.split(" ")[0] : "these dates",
-    inPeriod: fullMonth ? "this month" : from === to ? "on this day" : "between these dates",
+    inPeriod: fullMonth ? `in ${text}` : from === to ? "on this day" : "between these dates",
   };
 }
 
@@ -107,8 +104,11 @@ export async function loadDoctorMoney(doctorId?: string): Promise<{ data: Doctor
       if (after) q = q.gt("id", after);
       return q;
     });
-  let doctorsQ = db.from("lab_doctors").select("*").order("name");
-  if (doctorId) doctorsQ = doctorsQ.eq("id", doctorId);
+  const doctorsQ = allPages<LabDoctor>((after) => {
+    let q = db.from("lab_doctors").select("*").order("id").limit(1000);
+    if (doctorId) q = q.eq("id", doctorId);
+    return after ? q.gt("id", after) : q;
+  });
   const [d, withFee, p, t, own] = await Promise.all([
     doctorsQ,
     visits(`${cols}, referral_fee_inr`),
@@ -118,7 +118,10 @@ export async function loadDoctorMoney(doctorId?: string): Promise<{ data: Doctor
       if (after) q = q.gt("id", after);
       return q;
     }),
-    db.from("lab_tests").select("id, name, referral_pct"),
+    allPages<{ id: string; name: string; referral_pct: number | null }>((after) => {
+      const q = db.from("lab_tests").select("id, name, referral_pct").order("id").limit(1000);
+      return after ? q.gt("id", after) : q;
+    }),
     loadDoctorTestRates(doctorId),
   ]);
   // Before the referral-fee migration: cuts come from the doctor's % and payments can't be kept yet.
@@ -147,7 +150,10 @@ export async function loadPaidOnBills(invoiceIds: string[]): Promise<{ paid: Rec
   for (let i = 0; i < invoiceIds.length; i += 200) {
     const r = await db.from("lab_invoice_balances").select("invoice_id, paid_inr").in("invoice_id", invoiceIds.slice(i, i + 200));
     if (r.error) return { paid: {}, error: explain(r.error, "Couldn't load what patients have paid.") };
-    for (const x of (r.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>) paid[x.invoice_id] = Number(x.paid_inr);
+    for (const x of (r.data ?? []) as Array<{ invoice_id: string; paid_inr: number }>) if (x.paid_inr != null) paid[x.invoice_id] = Number(x.paid_inr);
+  }
+  if (invoiceIds.some((id) => !Number.isFinite(paid[id]))) {
+    return { paid: {}, error: "Some patient payments are unavailable. Reload before exporting a statement." };
   }
   return { paid, error: null };
 }
