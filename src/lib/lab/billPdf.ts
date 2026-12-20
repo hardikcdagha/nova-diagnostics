@@ -136,6 +136,8 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
   const total = Number(inv.total_inr);
   const discount = Number(inv.discount_inr);
   const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+  // Paid more than the bill, and the extra not given back yet.
+  const refundDue = Math.max(0, Math.round((paid - total) * 100) / 100);
   const sex = v.sex ? `${v.sex[0].toUpperCase()}${v.sex.slice(1)}` : "";
   const age = v.age_years != null && !v.age_months && !v.age_days ? `${v.age_years} ${v.age_years === 1 ? "Year" : "Years"}` : formatAge(v.age_years, v.age_months, v.age_days);
 
@@ -173,7 +175,7 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
       ["Bill No.", inv.bill_no],
       ["Sample ID", v.lab_no],
       ["Bill Date", fmtDate(inv.created_at)],
-      ["Payment", balance > 0 ? `Balance due Rs. ${money(balance)}` : "Paid in full"],
+      ["Payment", balance > 0 ? `Balance due Rs. ${money(balance)}` : refundDue > 0 ? `Refund due Rs. ${money(refundDue)}` : "Paid in full"],
     ];
     const rowH = 16;
     const h = 14 + left.length * rowH;
@@ -236,7 +238,8 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
   y -= 2;
   row("Total", `Rs. ${money(total)}`, true, 11);
   row("Paid", money(paid));
-  row(balance > 0 ? "Balance Due" : "Balance", `Rs. ${money(balance)}`, true, 10);
+  if (refundDue > 0) row("Refund Due", `Rs. ${money(refundDue)}`, true, 10);
+  else row(balance > 0 ? "Balance Due" : "Balance", `Rs. ${money(balance)}`, true, 10);
   const totalsBottom = y;
 
   let wy = totalsTop;
