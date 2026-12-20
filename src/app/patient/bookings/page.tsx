@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { CalendarCheck, CalendarClock, MessageCircle } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Skeleton } from "@/components/ds";
+import { Alert, Badge, Button, Card, EmptyState, Skeleton } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { usePatientSession } from "@/components/patient/usePatientSession";
 import { patientSupabase as db } from "@/lib/supabase/patientClient";
@@ -43,8 +43,12 @@ export default function BookingsPage() {
   const { user } = usePatientSession();
   const [rows, setRows] = useState<Booking[] | null>(null);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     if (!user) return;
+    let live = true;
     void (async () => {
       const { data, error } = await db
         .from("home_collection_requests")
@@ -52,9 +56,12 @@ export default function BookingsPage() {
         .eq("account_user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(50);
-      setRows(error ? [] : ((data ?? []) as Booking[]));
+      if (!live) return;
+      setFailed(!!error);
+      if (!error) setRows((data ?? []) as Booking[]);
     })();
-  }, [user]);
+    return () => { live = false; };
+  }, [user, attempt]);
 
   const upcoming = (rows ?? []).filter((b) => !["Completed", "Cancelled", "No Response", "Sample Collected"].includes(b.status));
   const past = (rows ?? []).filter((b) => !upcoming.includes(b));
@@ -65,12 +72,17 @@ export default function BookingsPage() {
       title="Bookings"
       description="Home collections you've booked while signed in."
       actions={
-        <Button size="sm" href="/book/" icon={<CalendarCheck />}>
+        <Button className="lg:hidden" size="sm" href="/book/" icon={<CalendarCheck />}>
           Book a test
         </Button>
       }
     >
-      {!rows ? (
+      {failed ? (
+        <Alert tone="warning">
+          We couldn’t load your bookings.
+          <Button className="ml-2" size="sm" variant="secondary" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Try again</Button>
+        </Alert>
+      ) : !rows ? (
         <Skeleton className="h-48 w-full" />
       ) : rows.length === 0 ? (
         <Card padded={false}>
@@ -78,7 +90,6 @@ export default function BookingsPage() {
             icon={<CalendarClock />}
             title="No bookings yet"
             description="Book a home collection while signed in and it will show here, with its status."
-            action={<Button href="/book/">Book a test</Button>}
           />
         </Card>
       ) : (

@@ -21,7 +21,7 @@ export function FormSuccess({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.focus();
-    ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    ref.current?.scrollIntoView({ block: "center" });
   }, []);
 
   return (
@@ -36,7 +36,7 @@ export function FormSuccess({
       </span>
       <h2 className="mt-5 font-display text-display-md font-medium text-fg">{title}</h2>
       <div className="mx-auto mt-3 max-w-md text-[0.9375rem] leading-7 text-fg-muted">{children}</div>
-      <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Button href={getWhatsappUrl()} variant="secondary" icon={<MessageCircle />}>
           WhatsApp the lab
         </Button>
@@ -44,7 +44,7 @@ export function FormSuccess({
           {siteConfig.displayPhone}
         </Button>
       </div>
-      <button type="button" onClick={onReset} className="mt-6 text-sm font-medium text-accent underline-offset-4 hover:underline">
+      <button type="button" onClick={onReset} className="mt-3 min-h-11 text-sm font-medium text-accent underline-offset-4 hover:underline">
         {resetLabel}
       </button>
     </div>

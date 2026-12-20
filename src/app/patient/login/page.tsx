@@ -10,7 +10,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, FileSearch, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { ArrowRight, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { Alert, Button, Field, Input, Segmented, describedBy } from "@/components/ds";
 import { AuthLayout } from "@/components/patient/AuthLayout";
 import { siteConfig } from "@/config/site";
@@ -25,6 +25,8 @@ export default function PatientLoginPage() {
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"link" | "password">("link");
   const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [emailError, setEmailError] = useState("");
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -50,12 +52,15 @@ export default function PatientLoginPage() {
   const handlePassword = async () => {
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError("Enter the email address you gave the lab.");
+      setPasswordError("");
+      setError("");
+      setEmailError("Enter the email address you gave the lab.");
       document.getElementById("patient-email")?.focus();
       return;
     }
     if (!password) {
-      setError("Enter your password.");
+      setError("");
+      setPasswordError("Enter your password.");
       document.getElementById("patient-password")?.focus();
       return;
     }
@@ -85,7 +90,9 @@ export default function PatientLoginPage() {
     if (mode === "password") return handlePassword();
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError("Enter the email address you gave the lab.");
+      setPasswordError("");
+      setError("");
+      setEmailError("Enter the email address you gave the lab.");
       document.getElementById("patient-email")?.focus();
       return;
     }
@@ -161,6 +168,8 @@ export default function PatientLoginPage() {
               value={mode}
               onChange={(m) => {
                 setMode(m);
+                setEmailError("");
+                setPasswordError("");
                 setError("");
               }}
               options={[
@@ -168,31 +177,35 @@ export default function PatientLoginPage() {
                 { value: "password", label: "Password" },
               ]}
             />
-            <Field id="patient-email" label="Email address" error={error || undefined}>
+            <Field id="patient-email" label="Email address" error={emailError || undefined}>
               <Input
                 id="patient-email"
                 type="email"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
+                  setEmailError("");
                   setError("");
                 }}
                 placeholder="you@example.com"
                 autoComplete="email"
                 inputMode="email"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy("patient-email", { error })}
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={describedBy("patient-email", { error: emailError })}
               />
             </Field>
             {mode === "password" ? (
-              <Field id="patient-password" label="Password">
+              <Field id="patient-password" label="Password" error={passwordError || undefined}>
                 <Input
                   id="patient-password"
                   type="password"
                   autoComplete="current-password"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={describedBy("patient-password", { error: passwordError })}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
+                    setPasswordError("");
                     setError("");
                   }}
                 />
@@ -209,29 +222,11 @@ export default function PatientLoginPage() {
             </p>
           </form>
 
-          {error && !error.startsWith("Enter") ? (
+          {error ? (
             <Alert tone="info" className="mt-5">
-              If this keeps happening, WhatsApp or call the lab and we&apos;ll send your report directly.
+              {error}
             </Alert>
           ) : null}
-
-          <div className="mt-8 flex items-center gap-3 text-xs uppercase tracking-[0.12em] text-fg-subtle">
-            <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-          </div>
-
-          <Link
-            href="/reports"
-            className="group mt-6 flex items-center justify-between gap-4 rounded-lg border border-line-strong bg-surface px-4 py-3.5 transition-colors hover:border-ink-300"
-          >
-            <span className="flex items-center gap-3">
-              <FileSearch className="size-5 text-fg-muted" aria-hidden="true" />
-              <span>
-                <span className="block font-medium text-fg">Open one report without signing in</span>
-                <span className="block text-sm text-fg-subtle">With the report number and your mobile</span>
-              </span>
-            </span>
-            <ArrowRight className="size-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </Link>
 
           <p className="mt-8 text-sm text-fg-muted">
             Need help? <a href={getWhatsappUrl("Hello Nova Diagnostics, I need help signing in to see my reports.")} className="font-semibold text-accent hover:underline">WhatsApp the lab</a> or call{" "}

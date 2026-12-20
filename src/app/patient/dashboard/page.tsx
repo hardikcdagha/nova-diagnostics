@@ -186,11 +186,11 @@ export default function PatientDashboardPage() {
             title="No reports here yet"
             description="Reports appear here once the lab links them to this email. If the lab sent you a report link, open it directly, or find a report by its number."
             action={
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-wrap justify-center gap-2">
                 <Button href="/reports" variant="secondary" icon={<FileSearch />}>
                   Find by report number
                 </Button>
-                <Button href="/book/">Book a test</Button>
+                <Button className="lg:hidden" href="/book/">Book a test</Button>
               </div>
             }
           />

@@ -128,7 +128,7 @@ function ResultsInner() {
         )
       }
     >
-      <a href="/patient/dashboard/" className="-mt-2 inline-flex items-center gap-1.5 self-start text-sm font-medium text-accent hover:underline">
+      <a href="/patient/dashboard/" className="-mt-2 inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium text-accent hover:underline">
         <ArrowLeft className="size-4" aria-hidden="true" /> All reports
       </a>
 
@@ -197,7 +197,7 @@ function ResultsInner() {
                   <div className="flex items-center gap-3 sm:justify-end">
                     <Sparkline points={trend} />
                     {trend.length >= 2 || r.interpretation ? (
-                      <button type="button" onClick={() => setDetail(r)} className="text-sm font-semibold text-accent hover:underline">
+                      <button type="button" onClick={() => setDetail(r)} aria-label={`${trend.length >= 2 ? "Trend for" : "About"} ${r.name}`} className="min-h-11 min-w-11 text-sm font-semibold text-accent hover:underline">
                         {trend.length >= 2 ? "Trend" : "About"}
                       </button>
                     ) : null}

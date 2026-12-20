@@ -2,7 +2,8 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { Send } from "lucide-react";
-import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { PatientSelect } from "@/components/forms/PatientSelect";
+import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { bookingReasons, siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
 import { FormSuccess } from "./FormSuccess";
@@ -143,13 +144,7 @@ export function ContactForm() {
         />
       </Field>
       <Field id={ids.reason} label="How can we help?">
-        <Select id={ids.reason} value={form.reason} onChange={(e) => update("reason", e.target.value)}>
-          {bookingReasons.map((reason) => (
-            <option key={reason} value={reason}>
-              {reason}
-            </option>
-          ))}
-        </Select>
+        <PatientSelect id={ids.reason} value={form.reason} onChange={value => update("reason", value)} options={bookingReasons} />
       </Field>
       <Field id={ids.message} label="Message" optional hint="Test names, preferred date or time, or anything else we should know.">
         <Textarea

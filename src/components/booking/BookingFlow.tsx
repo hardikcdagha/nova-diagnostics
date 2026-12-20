@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { useVisit } from "@/components/VisitSelection";
+import { matchesCatalogue } from "@/lib/catalogueSearch";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, CalendarCheck, Check, CheckCircle2, FileUp, MessageCircle, Phone, Search, X } from "lucide-react";
-import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { ArrowLeft, ArrowRight, CalendarCheck, Check, CheckCircle2, MessageCircle, Phone, Search, X } from "lucide-react";
+import { PatientSelect } from "@/components/forms/PatientSelect";
+import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { FileDrop } from "@/components/forms/FileDrop";
 import { bookingDaysAhead, collectionWindows, servicePincodes, siteConfig } from "@/config/site";
 import { packages } from "@/data/packages";
@@ -33,8 +35,7 @@ function istParts(d = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
 
-function nextDays(n: number) {
-  const { date } = istParts();
+function nextDays(n: number, date: string) {
   const base = new Date(`${date}T00:00:00Z`);
   return Array.from({ length: n }, (_, i) => {
     const d = new Date(base.getTime() + i * 86_400_000);
@@ -75,8 +76,9 @@ type Address = { pincode: string; house: string; building: string; locality: str
 
 export function BookingFlow() {
   const [step, setStep] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<Mode>("items");
-  const [selected, setSelected] = useState<string[]>([]);
+  const { selected, setSelected } = useVisit();
   const [query, setQuery] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
@@ -89,7 +91,7 @@ export function BookingFlow() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const [done, setDone] = useState(false);
+  const [submittedTests, setSubmittedTests] = useState("");
   const [now, setNow] = useState(() => istParts());
   const clear = (key: string) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
   // Signed-in patients: link the booking to their account and offer their family.
@@ -157,16 +159,16 @@ export function BookingFlow() {
     const many = (params.get("items") ?? "").split(",").map((x) => x.trim()).filter((x) => bySlug.has(x));
     const pin = params.get("pincode");
     void Promise.resolve().then(() => {
-      if (many.length) setSelected([...new Set(many)]);
-      else if (item && bySlug.has(item)) setSelected([item]);
+      const incoming = many.length ? many : item && bySlug.has(item) ? [item] : [];
+      if (incoming.length) setSelected(previous => [...new Set([...previous, ...incoming])]);
       if (pin && /^\d{6}$/.test(pin)) setAddress((a) => ({ ...a, pincode: pin }));
       setNow(istParts());
     });
-  }, []);
+  }, [setSelected]);
 
-  const days = useMemo(() => nextDays(bookingDaysAhead), []);
+  const days = useMemo(() => nextDays(bookingDaysAhead, now.date), [now.date]);
   const area = servicePincodes[address.pincode];
-  const items = selected.map((s) => bySlug.get(s)!).filter(Boolean);
+  const items = mode === "items" ? selected.map((s) => bySlug.get(s)!).filter(Boolean) : [];
   const fastingItems = items.filter((i) => !/^no$/i.test(i.fasting.trim()));
   const allPriced = items.length > 0 && items.every((i) => hasPrice(i.price));
 
@@ -174,10 +176,11 @@ export function BookingFlow() {
     const q = query.trim().toLowerCase();
     const pool = CATALOGUE.filter((i) => !selected.includes(i.slug));
     if (!q) return pool.filter((i) => i.kind === "package").slice(0, 4).concat(pool.filter((i) => siteConfig.popularTests.includes(i.slug)).slice(0, 4));
-    return pool.filter((i) => `${i.name} ${i.meta}`.toLowerCase().includes(q)).slice(0, 8);
+    return pool.filter(i => matchesCatalogue(q, i.slug, i.name, i.meta));
   }, [query, selected]);
 
-  const slotAvailable = (w: string) => date !== now.date || windowStart(w) > now.minutes + 90;
+  const slotAvailable = (w: string, current = now) =>
+    date > current.date || (date === current.date && windowStart(w) > current.minutes + 90);
 
   /* ---------- Validation per step ---------- */
 
@@ -203,9 +206,11 @@ export function BookingFlow() {
       if (patient.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim())) e.email = "Check the email address, or leave it blank.";
     }
     if (s === 3) {
+      const current = istParts();
+      setNow(current);
       if (!date) e.date = "Choose a date.";
       if (!slot) e.slot = "Choose a time window.";
-      else if (!slotAvailable(slot)) e.slot = "That window has passed. Choose a later one.";
+      else if (date && !slotAvailable(slot, current)) e.slot = "That window has passed. Choose a later one.";
     }
     if (s === 4 && !consent) e.consent = "Please tick this box so the lab can contact you about this booking.";
     setErrors(e);
@@ -214,15 +219,23 @@ export function BookingFlow() {
     return !first;
   };
 
+  const edit = (index: number) => {
+    setEditing(true);
+    setStep(index);
+    setErrors({});
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
   const next = () => {
     if (!validate(step)) return;
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setStep(editing ? STEPS.length - 1 : step + 1);
+    setEditing(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
   const back = () => {
     setErrors({});
+    setEditing(false);
     setStep((s) => Math.max(s - 1, 0));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
 
   /* ---------- Submit ---------- */
@@ -231,6 +244,13 @@ export function BookingFlow() {
     mode === "items" ? items.map((i) => i.name).join(", ") : mode === "prescription" ? "As per attached prescription" : "Not sure yet. Please call to advise";
 
   const submit = async () => {
+    // A slot can expire while the patient is on the review screen.
+    if (!validate(3)) {
+      setEditing(true);
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
     if (!validate(4)) return;
     setSubmitting(true);
     setSubmitError("");
@@ -292,8 +312,9 @@ export function BookingFlow() {
         if (prescriptionFilePath) await supabase.storage.from("home-collection-prescriptions").remove([prescriptionFilePath]);
         throw insertError;
       }
-      setDone(true);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (mode === "items") setSelected([]);
+      setSubmittedTests(whatLabel);
+      window.scrollTo({ top: 0, behavior: "auto" });
     } catch {
       setSubmitError(`We couldn't send your booking. Please try again, or call ${siteConfig.displayPhone}.`);
     } finally {
@@ -305,7 +326,7 @@ export function BookingFlow() {
 
   /* ---------- Done ---------- */
 
-  if (done) {
+  if (submittedTests) {
     const waText = `Hello Nova Diagnostics, I just booked a home collection for ${patient.name.trim()} on ${dayLabel?.weekday} ${dayLabel?.day}, ${slot}.`;
     return (
       <Shell>
@@ -323,16 +344,12 @@ export function BookingFlow() {
               {dayLabel?.weekday} {dayLabel?.day}, {slot}
             </Row>
             <Row label="Where">{area}</Row>
-            <Row label="Tests">{whatLabel}</Row>
+            <Row label="Tests">{submittedTests}</Row>
           </dl>
-          {fastingItems.length ? (
-            <Alert tone="warning" className="mt-4 w-full text-left">
-              Remember to fast for 10 to 12 hours before the collection. Water is fine.
-            </Alert>
-          ) : null}
-          <div className="mt-6 flex w-full flex-col gap-3 sm:flex-row">
+
+          <div className="mt-6 grid w-full min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Button href={getWhatsappUrl(waText)} variant="secondary" block icon={<MessageCircle />}>
-              Message us on WhatsApp
+              WhatsApp the lab
             </Button>
             <Button href="/" block>
               Back to home
@@ -375,7 +392,7 @@ export function BookingFlow() {
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-xs sm:p-8">
           {step === 0 ? (
-            <StepTitle title="What would you like to test?" text="Add tests or packages, send your prescription, or let us advise you." />
+            <StepTitle title="Book a home collection" text="Choose tests, upload a prescription or ask for help." />
           ) : step === 1 ? (
             <StepTitle title="Where should we collect?" text="Home collection in Vashi and nearby areas." />
           ) : step === 2 ? (
@@ -454,7 +471,7 @@ export function BookingFlow() {
                         type="search"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search to add, e.g. thyroid, CBC, vitamin D"
+                        placeholder="Search tests and packages"
                         aria-invalid={errors.items ? true : undefined}
                         aria-describedby={errors.items ? "bk-items-error" : undefined}
                         className="min-h-12 w-full rounded-lg border border-line-input bg-surface pl-11 pr-3 text-[0.9375rem] text-fg outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
@@ -474,13 +491,14 @@ export function BookingFlow() {
                               type="button"
                               onClick={() => {
                                 setSelected((s) => [...s, i.slug]);
+                                setQuery("");
                                 setErrors((e) => ({ ...e, items: "" }));
                               }}
                               className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-4 py-3 text-left transition-colors hover:border-line-strong hover:bg-surface"
                             >
                               <span className="min-w-0">
-                                <span className="block truncate font-medium text-fg">{i.name}</span>
-                                <span className="block truncate text-sm text-fg-subtle">{i.meta}</span>
+                                <span className="block wrap-anywhere font-medium text-fg">{i.name}</span>
+                                <span className="block wrap-anywhere text-sm text-fg-subtle">{i.meta}</span>
                               </span>
                               <span className="shrink-0 text-sm font-semibold text-accent">Add</span>
                             </button>
@@ -592,23 +610,15 @@ export function BookingFlow() {
                 <div className="grid gap-5 sm:grid-cols-2">
                   <TextField clear={clear} id="age" label="Age (years)" inputMode="numeric" value={patient.age} error={errors.age} onChange={(v) => setPatient((p) => ({ ...p, age: v.replace(/\D/g, "").slice(0, 3) }))} />
                   <Field id="bk-sex" label="Sex" required error={errors.sex}>
-                    <Select
-                      id="bk-sex"
-                      value={patient.sex}
-                      onChange={(e) => {
-                        setPatient((p) => ({ ...p, sex: e.target.value }));
-                        setErrors((x) => ({ ...x, sex: "" }));
+                    <PatientSelect
+                      id="bk-sex" value={patient.sex} options={["Female", "Male", "Other"]} aria-required
+                      onChange={sex => {
+                        setPatient(p => ({ ...p, sex }));
+                        clear("sex");
                       }}
                       aria-invalid={errors.sex ? true : undefined}
                       aria-describedby={describedBy("bk-sex", { error: errors.sex })}
-                    >
-                      <option value="" disabled>
-                        Choose
-                      </option>
-                      <option>Female</option>
-                      <option>Male</option>
-                      <option>Other</option>
-                    </Select>
+                    />
                   </Field>
                   <TextField clear={clear} id="mobile" label="Mobile number" inputMode="tel" placeholder="98765 43210" value={patient.mobile} error={errors.mobile} onChange={(v) => setPatient((p) => ({ ...p, mobile: v }))} autoComplete="tel-national" />
                   <TextField clear={clear} id="email" label="Email" optional type="email" value={patient.email} error={errors.email} hint="For your confirmation and report." onChange={(v) => setPatient((p) => ({ ...p, email: v }))} autoComplete="email" />
@@ -689,17 +699,17 @@ export function BookingFlow() {
             {step === 4 ? (
               <>
                 <dl className="divide-y divide-line rounded-xl border border-line text-sm">
-                  <Row label="Tests" action={() => setStep(0)}>
+                  <Row label="Tests" action={() => edit(0)}>
                     {whatLabel}
                   </Row>
-                  <Row label="Address" action={() => setStep(1)}>
+                  <Row label="Address" action={() => edit(1)}>
                     {[address.house, address.building, address.locality, address.landmark && `near ${address.landmark}`, `${area} ${address.pincode}`].filter(Boolean).join(", ")}
                   </Row>
-                  <Row label="Patient" action={() => setStep(2)}>
+                  <Row label="Patient" action={() => edit(2)}>
                     {patient.name}, {patient.age} y, {patient.sex} · {normalizeIndianMobile(patient.mobile)}
                     {patient.email ? ` · ${patient.email}` : ""}
                   </Row>
-                  <Row label="When" action={() => setStep(3)}>
+                  <Row label="When" action={() => edit(3)}>
                     {dayLabel?.weekday} {dayLabel?.day}, {slot}
                   </Row>
                   <Row label="Payment">Pay at collection{allPriced ? "" : ". The lab confirms the price when it calls."}</Row>
@@ -741,7 +751,7 @@ export function BookingFlow() {
             )}
             {step < STEPS.length - 1 ? (
               <Button size="lg" trailingIcon={<ArrowRight />} onClick={next}>
-                Continue
+                {editing ? "Return to review" : "Continue"}
               </Button>
             ) : (
               <Button size="lg" icon={<CalendarCheck />} loading={submitting} onClick={() => void submit()}>
@@ -791,9 +801,6 @@ export function BookingFlow() {
               <Button href={getCallUrl()} variant="secondary" size="sm" icon={<Phone />}>
                 {siteConfig.displayPhone}
               </Button>
-              <Link href="/upload-prescription/" className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
-                <FileUp className="size-4" aria-hidden="true" /> Just send a prescription
-              </Link>
             </div>
           </div>
         </aside>
@@ -823,16 +830,17 @@ function StepTitle({ title, text }: { title: string; text: string }) {
 
 function Row({ label, children, action }: { label: string; children: ReactNode; action?: () => void }) {
   return (
-    <div className="grid grid-cols-[6rem_1fr_auto] items-start gap-3 px-4 py-3">
+    <div className="grid items-baseline gap-x-3 gap-y-0.5 px-4 py-3 sm:grid-cols-[6rem_minmax(0,1fr)]">
       <dt className="text-fg-subtle">{label}</dt>
-      <dd className="min-w-0 break-words text-fg">{children}</dd>
-      {action ? (
-        <button type="button" onClick={action} aria-label={`Edit ${label.toLowerCase()}`} className="text-sm font-semibold text-accent hover:underline">
-          Edit
-        </button>
-      ) : (
-        <span />
-      )}
+      <dd className="flex min-w-0 items-baseline justify-between gap-2 text-fg">
+        <span className="min-w-0 wrap-anywhere">{children}</span>
+        {action && (
+          <button type="button" onClick={action} aria-label={`Edit ${label.toLowerCase()}`}
+            className="-my-2 min-h-11 min-w-11 shrink-0 text-sm font-semibold text-accent hover:underline">
+            Edit
+          </button>
+        )}
+      </dd>
     </div>
   );
 }

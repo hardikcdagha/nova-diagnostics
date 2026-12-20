@@ -2,7 +2,8 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { CalendarCheck } from "lucide-react";
-import { Alert, Button, Checkbox, Field, Input, Select, Textarea, describedBy } from "@/components/ds";
+import { PatientSelect } from "@/components/forms/PatientSelect";
+import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { siteConfig } from "@/config/site";
 import { isValidIndianMobile } from "@/lib/utils";
 import { FileDrop } from "./FileDrop";
@@ -88,6 +89,7 @@ export function HomeCollectionForm() {
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) found.email = "Enter a valid email address, or leave it blank.";
     if (!form.area.trim()) found.area = "Enter your area so we can plan the visit.";
     if (form.preferredDate && minDate && form.preferredDate < minDate) found.preferredDate = "Choose today or a later date.";
+    if (errors.file) found.file = errors.file;
     if (!form.consent) found.consent = "Please tick this box so the lab can contact you.";
     if (!check(found, ["name", "mobile", "email", "area", "preferredDate", "file", "consent"])) return;
 
@@ -195,19 +197,11 @@ export function HomeCollectionForm() {
           id={ids.area}
           value={form.area}
           onChange={(e) => update("area", e.target.value)}
-          list="hc-areas"
           placeholder="e.g. Sector 17, Vashi"
           autoComplete="address-level3"
           aria-invalid={errors.area ? true : undefined}
           aria-describedby={describedBy(ids.area, { error: errors.area })}
         />
-        <datalist id="hc-areas">
-          {siteConfig.serviceAreas
-            .filter((a) => !a.startsWith("Nearby"))
-            .map((a) => (
-              <option key={a} value={a} />
-            ))}
-        </datalist>
       </Field>
 
       <div className="grid gap-5 sm:grid-cols-2">
@@ -223,12 +217,8 @@ export function HomeCollectionForm() {
           />
         </Field>
         <Field id={ids.preferredTime} label="Preferred time">
-          <Select id={ids.preferredTime} value={form.preferredTime} onChange={(e) => update("preferredTime", e.target.value)}>
-            <option>Morning</option>
-            <option>Afternoon</option>
-            <option>Evening</option>
-            <option>As available</option>
-          </Select>
+          <PatientSelect id={ids.preferredTime} value={form.preferredTime} onChange={value => update("preferredTime", value)}
+            options={["Morning", "Afternoon", "Evening", "As available"]} />
         </Field>
       </div>
 
@@ -242,19 +232,27 @@ export function HomeCollectionForm() {
         />
       </Field>
 
-      <Field id={ids.file} label="Prescription" optional error={errors.file}>
-        <FileDrop
-          id={ids.file}
-          file={file}
-          onChange={(f) => {
-            setFile(f);
-            clear("file");
-          }}
-          error={errors.file}
-          onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
-          maxBytes={MAX_FILE_BYTES}
-        />
-      </Field>
+      <details className="nova-notes" open={errors.file ? true : undefined}>
+        <summary>{file ? "View attached prescription" : "Attach a prescription (optional)"}</summary>
+        <Field id={ids.file} label="Prescription" optional error={errors.file}>
+          <FileDrop
+            id={ids.file}
+            file={file}
+            onChange={(f) => {
+              setFile(f);
+              clear("file");
+            }}
+            error={errors.file}
+            onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
+            maxBytes={MAX_FILE_BYTES}
+          />
+        </Field>
+        {errors.file && (
+          <button type="button" className="min-h-11 text-sm font-semibold text-accent" onClick={() => clear("file")}>
+            Continue without a file
+          </button>
+        )}
+      </details>
 
       <Field id={ids.notes} label="Notes for the collector" optional>
         <Textarea

@@ -1,10 +1,10 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { Send } from "lucide-react";
+import { MessageCircle, Send, ShieldCheck } from "lucide-react";
 import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { siteConfig } from "@/config/site";
-import { cn, isValidIndianMobile } from "@/lib/utils";
+import { cn, getWhatsappUrl, isValidIndianMobile } from "@/lib/utils";
 import { FileDrop } from "./FileDrop";
 import { FormSuccess } from "./FormSuccess";
 import { useFieldErrors } from "./useFieldErrors";
@@ -17,6 +17,7 @@ type FormState = {
   mobile: string;
   email: string;
   contactMethod: string;
+  home: boolean;
   notes: string;
   consent: boolean;
 };
@@ -28,6 +29,7 @@ const initialState: FormState = {
   mobile: "",
   email: "",
   contactMethod: "WhatsApp",
+  home: false,
   notes: "",
   consent: false,
 };
@@ -52,6 +54,7 @@ export function PrescriptionUploadForm() {
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
+    if (key === "contactMethod") clear("email");
     if (key in ids) clear(key as FieldKey);
   }
 
@@ -89,7 +92,7 @@ export function PrescriptionUploadForm() {
         email: form.email.trim().toLowerCase() || null,
         preferred_service: form.contactMethod,
         prescription_file_path: uploadData.path,
-        notes: form.notes.trim() || null,
+        notes: [form.home && "Please contact me about home collection.", form.notes.trim()].filter(Boolean).join("\n") || null,
       });
 
       if (insertError) {
@@ -119,118 +122,130 @@ export function PrescriptionUploadForm() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-xs sm:p-8">
-      <Field id={ids.file} label="Prescription" error={errors.file} required>
-        <FileDrop
-          id={ids.file}
-          file={file}
-          onChange={(f) => {
-            setFile(f);
-            clear("file");
-          }}
-          error={errors.file}
-          onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
-          maxBytes={MAX_FILE_BYTES}
-        />
-      </Field>
+    <form onSubmit={submit} noValidate className="nova-rx-form">
+      <div className="nova-rx-document">
+        <Field id={ids.file} label="Prescription file" error={errors.file} required>
+          <FileDrop
+            id={ids.file}
+            file={file}
+            onChange={(f) => {
+              setFile(f);
+              clear("file");
+            }}
+            error={errors.file}
+            onError={(message) => setErrors((prev) => ({ ...prev, file: message || undefined }))}
+            maxBytes={MAX_FILE_BYTES}
+          />
+        </Field>
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field id={ids.name} label="Full name" error={errors.name} required>
-          <Input
-            id={ids.name}
-            value={form.name}
-            onChange={(e) => update("name", e.target.value)}
-            autoComplete="name"
-            aria-invalid={errors.name ? true : undefined}
-            aria-describedby={describedBy(ids.name, { error: errors.name })}
-          />
-        </Field>
-        <Field id={ids.mobile} label="Mobile number" error={errors.mobile} required>
-          <Input
-            id={ids.mobile}
-            value={form.mobile}
-            onChange={(e) => update("mobile", e.target.value)}
-            placeholder="98765 43210"
-            autoComplete="tel-national"
-            inputMode="tel"
-            aria-invalid={errors.mobile ? true : undefined}
-            aria-describedby={describedBy(ids.mobile, { error: errors.mobile })}
-          />
-        </Field>
+        <p className="nova-rx-note"><ShieldCheck size={18} aria-hidden />The lab uses your file to identify tests and arrange your booking.</p>
+        <a className="nova-rx-support" href={getWhatsappUrl("Hello Nova Diagnostics, I need help with my prescription.")} target="_blank" rel="noopener noreferrer">
+          <MessageCircle size={17} aria-hidden />Ask for help on WhatsApp
+        </a>
       </div>
-
-      <fieldset>
-        <legend className="text-sm font-medium text-fg">How should we contact you?</legend>
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          {CONTACT_METHODS.map((method) => {
-            const active = form.contactMethod === method;
-            return (
-              <label
-                key={method}
-                className={cn(
-                  "flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
-                  active ? "border-primary bg-primary text-fg-inverse" : "border-line-strong bg-surface text-fg-muted hover:border-ink-300",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="rx-contact"
-                  value={method}
-                  checked={active}
-                  onChange={() => update("contactMethod", method)}
-                  className="sr-only"
-                />
-                {method === "Phone call" ? "Call" : method}
-              </label>
-            );
-          })}
+      <div className="nova-rx-details">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field id={ids.name} label="Full name" error={errors.name} required>
+            <Input
+              id={ids.name}
+              value={form.name}
+              onChange={(e) => update("name", e.target.value)}
+              autoComplete="name"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={describedBy(ids.name, { error: errors.name })}
+            />
+          </Field>
+          <Field id={ids.mobile} label="Mobile number" error={errors.mobile} required>
+            <Input
+              id={ids.mobile}
+              value={form.mobile}
+              onChange={(e) => update("mobile", e.target.value)}
+              placeholder="98765 43210"
+              autoComplete="tel-national"
+              inputMode="tel"
+              aria-invalid={errors.mobile ? true : undefined}
+              aria-describedby={describedBy(ids.mobile, { error: errors.mobile })}
+            />
+          </Field>
         </div>
-      </fieldset>
 
-      <Field id={ids.email} label="Email" optional={form.contactMethod !== "Email"} required={form.contactMethod === "Email"} error={errors.email}>
-        <Input
-          id={ids.email}
-          type="email"
-          value={form.email}
-          onChange={(e) => update("email", e.target.value)}
-          placeholder="you@example.com"
-          autoComplete="email"
-          inputMode="email"
-          aria-invalid={errors.email ? true : undefined}
-          aria-describedby={describedBy(ids.email, { error: errors.email })}
-        />
-      </Field>
+        <fieldset>
+          <legend className="text-sm font-medium text-fg">How should we contact you?</legend>
+          <div className="nova-method">
+            {CONTACT_METHODS.map((method) => {
+              const active = form.contactMethod === method;
+              return (
+                <label
+                  key={method}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center justify-center text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
+                    active ? "bg-primary text-fg-inverse" : "text-fg-muted",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="rx-contact"
+                    value={method}
+                    checked={active}
+                    onChange={() => update("contactMethod", method)}
+                    className="sr-only"
+                  />
+                  {method === "Phone call" ? "Call" : method}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <Field id={ids.notes} label="Notes" optional>
-        <Textarea
-          id={ids.notes}
-          value={form.notes}
-          onChange={(e) => update("notes", e.target.value)}
-          placeholder="Want home collection? Any questions about the tests?"
-          rows={3}
-        />
-      </Field>
+        <Field id={ids.email} label="Email" optional={form.contactMethod !== "Email"} required={form.contactMethod === "Email"} error={errors.email}>
+          <Input
+            id={ids.email}
+            type="email"
+            value={form.email}
+            onChange={(e) => update("email", e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            inputMode="email"
+            aria-invalid={errors.email ? true : undefined}
+            aria-describedby={describedBy(ids.email, { error: errors.email })}
+          />
+        </Field>
 
-      <div>
-        <Checkbox
-          id={ids.consent}
-          checked={form.consent}
-          onChange={(e) => update("consent", e.target.checked)}
-          aria-invalid={errors.consent ? true : undefined}
-          aria-describedby={errors.consent ? `${ids.consent}-error` : undefined}
-          label="Nova Diagnostics may review my prescription and contact me about tests and booking."
-        />
-        {errors.consent ? (
-          <p id={`${ids.consent}-error`} className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
-            {errors.consent}
-          </p>
-        ) : null}
+        <Checkbox id="rx-home" checked={form.home} onChange={event => update("home", event.target.checked)}
+          label="I’d like to arrange home collection" />
+        <details className="nova-notes">
+          <summary>Add a note for the lab</summary>
+          <Textarea
+            id={ids.notes}
+            value={form.notes}
+            onChange={(e) => update("notes", e.target.value)}
+            aria-label="Note for the lab"
+            placeholder="Questions or requests (optional)"
+            rows={3}
+          />
+        </details>
+
+        <div>
+          <Checkbox
+            id={ids.consent}
+            checked={form.consent}
+            onChange={(e) => update("consent", e.target.checked)}
+            aria-invalid={errors.consent ? true : undefined}
+            aria-describedby={errors.consent ? `${ids.consent}-error` : undefined}
+            label="Nova Diagnostics may review my prescription and contact me about tests and booking."
+          />
+          {errors.consent ? (
+            <p id={`${ids.consent}-error`} className="mt-1.5 pl-[1.875rem] text-sm font-medium text-danger">
+              {errors.consent}
+            </p>
+          ) : null}
+        </div>
+
+        {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
+        <Button type="submit" size="lg" block loading={submitting} icon={<Send />}>
+          {submitting ? "Uploading…" : "Send prescription"}
+        </Button>
       </div>
-
-      {submitError ? <Alert tone="danger">{submitError}</Alert> : null}
-      <Button type="submit" size="lg" block loading={submitting} icon={<Send />}>
-        {submitting ? "Uploading…" : "Send prescription"}
-      </Button>
     </form>
   );
 }

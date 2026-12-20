@@ -30,10 +30,10 @@ export function LegalDocument({
           <nav aria-label="On this page" className="hidden lg:block">
             <div className="sticky top-24">
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-fg-subtle">On this page</p>
-              <ol className="mt-4 flex flex-col gap-2.5 border-l border-line">
+              <ol className="mt-4 flex flex-col gap-1 border-l border-line">
                 {sections.map((s) => (
                   <li key={s.title}>
-                    <a href={`#${slug(s.title)}`} className="-ml-px block border-l border-transparent pl-4 text-sm text-fg-muted hover:border-fg hover:text-fg">
+                    <a href={`#${slug(s.title)}`} className="-ml-px flex min-h-8 items-center border-l border-transparent pl-4 text-sm text-fg-muted hover:border-fg hover:text-fg">
                       {s.title}
                     </a>
                   </li>

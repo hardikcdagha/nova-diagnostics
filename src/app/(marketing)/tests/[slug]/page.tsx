@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { CalendarCheck, Check, Clock, Droplets, Home, IndianRupee, MessageCircle, Phone, Utensils } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { FactList, PageHeader } from "@/components/marketing/PageHeader";
+import { PackageDetails } from "@/components/marketing/PackageDetails";
+import { getPackageBySlug } from "@/data/packages";
 import { TestCard } from "@/components/TestCard";
 import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
@@ -20,6 +22,12 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
+  const healthPackage = getPackageBySlug(slug);
+  if (healthPackage) return {
+    title: `${healthPackage.name} Package in Vashi`,
+    description: healthPackage.description,
+    alternates: { canonical: `/packages/${slug}` },
+  };
   const test = getTestBySlug(slug);
 
   if (!test) {
@@ -39,6 +47,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function TestDetailPage({ params }: PageProps) {
   const { slug } = await params;
+  // The booking catalogue treats a shared slug as a package.
+  const healthPackage = getPackageBySlug(slug);
+  if (healthPackage) return <PackageDetails healthPackage={healthPackage} />;
   const test = getTestBySlug(slug);
 
   if (!test) {
@@ -139,17 +150,11 @@ export default async function TestDetailPage({ params }: PageProps) {
 
           <div className="lg:sticky lg:top-24 lg:self-start">
             <div className="rounded-lg border border-line bg-canvas p-6">
-              <h2 className="text-lg font-semibold text-fg">Book {test.name}</h2>
+              <h2 className="text-lg font-semibold text-fg">Need help booking?</h2>
               <p className="mt-2 text-sm leading-6 text-fg-muted">
                 Tell us when suits you. The team confirms the slot, price and preparation by phone or WhatsApp.
               </p>
               <div className="mt-5 grid gap-3">
-                <Button href={bookHref} block icon={<CalendarCheck />}>
-                  Book this test
-                </Button>
-                <Button href={whatsappHref} variant="secondary" block icon={<MessageCircle />}>
-                  WhatsApp
-                </Button>
                 <Button href={getCallUrl()} variant="ghost" block icon={<Phone />}>
                   {siteConfig.displayPhone}
                 </Button>
@@ -159,7 +164,7 @@ export default async function TestDetailPage({ params }: PageProps) {
                 className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm font-medium text-fg-muted hover:text-accent"
               >
                 <Home className="size-4 text-accent" aria-hidden="true" />
-                Prefer a home visit? Book home collection
+                Request a call about home collection
               </a>
             </div>
           </div>

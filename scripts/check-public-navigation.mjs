@@ -7,12 +7,18 @@ const base = "https://www.novadiagnosticslab.com";
 const html = file => readFileSync(join("out", file), "utf8");
 const normalize = url => url.pathname.replace(/\/+$/, "") || "/";
 const routes = new Set();
+const destinations = new Set();
 let checked = 0;
 
 for (const file of readdirSync("out", { recursive: true })) {
   if (!file.endsWith("index.html")) continue;
   const page = html(file);
   if (!page.includes('class="nova-public"')) continue;
+  const current = new URL("/" + file.replace(/index\.html$/, ""), base);
+  for (const [, href] of page.matchAll(/<a [^>]*href="([^"]+)"/g)) {
+    const url = new URL(href.replaceAll("&#x27;", "'").replaceAll("&amp;", "&"), current);
+    if (url.origin === base) destinations.add(url.href);
+  }
   const menu = page.match(/<dialog [^>]*id="nova-menu"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert(menu, `Missing navigation in ${file}`);
   const seen = new Map();
@@ -32,12 +38,20 @@ for (const file of readdirSync("out", { recursive: true })) {
 }
 
 assert(checked, "No shared public pages found");
-for (const path of routes) html(join(path, "index.html"));
+// Body links include the test and package prefills as well as same-page anchors.
+for (const href of destinations) {
+  const { pathname, hash } = new URL(href);
+  const target = html(join(pathname, "index.html"));
+  if (hash) assert(target.includes(`id="${decodeURIComponent(hash.slice(1))}"`), `Missing anchor for ${href}`);
+}
 for (const [file, ids] of [
   ["contact/index.html", ["doctors", "book"]],
+  ["home-sample-collection/index.html", ["book", "hc-time"]],
+  ["upload-prescription/index.html", ["upload", "rx-file", "rx-home"]],
+  ["tests/index.html", ["test-category", "directory-query"]],
   ["terms/index.html", ["refunds-and-cancellations"]],
   ["about/index.html", ["medical-leadership"]],
 ]) {
   for (const id of ids) assert(html(file).includes(`id="${id}"`), `${file}: missing #${id}`);
 }
-console.log(`Verified ${routes.size} distinct navigation destinations on ${checked} exported pages.`);
+console.log(`Verified ${routes.size} menu destinations and ${destinations.size} internal links on ${checked} exported pages.`);

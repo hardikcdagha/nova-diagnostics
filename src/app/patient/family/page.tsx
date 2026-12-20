@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2, Users } from "lucide-react";
-import { Alert, Button, Card, Drawer, EmptyState, Field, Input, Select, Skeleton, useFeedback } from "@/components/ds";
+import { PatientSelect } from "@/components/forms/PatientSelect";
+import { Alert, Button, Card, Drawer, EmptyState, Field, Input, Skeleton, useFeedback } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { usePatientSession } from "@/components/patient/usePatientSession";
 import { patientSupabase as db } from "@/lib/supabase/patientClient";
@@ -46,9 +47,10 @@ export default function FamilyPage() {
     const { data, error: err } = await db.from("family_members").select("id, full_name, relation, date_of_birth, sex, mobile").order("created_at");
     if (err) {
       setError(/schema cache|does not exist/i.test(err.message) ? "Family members aren't available yet." : "We couldn't load your family list. Please try again.");
-      setMembers([]);
+      setMembers(null);
       return;
     }
+    setError("");
     setMembers((data ?? []) as Member[]);
   }, []);
 
@@ -79,13 +81,17 @@ export default function FamilyPage() {
       title="Family"
       description="People you book tests for. Pick them in one tap when booking."
       actions={
-        <Button size="sm" icon={<Plus />} onClick={() => setEdit("new")} disabled={!user}>
+        <Button size="sm" icon={<Plus />} onClick={() => setEdit("new")} disabled={!user || !!error}>
           Add person
         </Button>
       }
     >
-      {error ? <Alert tone="warning">{error}</Alert> : null}
-      {!members ? (
+      {error ? (
+        <Alert tone="warning">
+          {error}
+          <Button size="sm" className="ml-2" variant="secondary" onClick={() => void load()}>Try again</Button>
+        </Alert>
+      ) : !members ? (
         <Skeleton className="h-48 w-full" />
       ) : members.length === 0 ? (
         <Card padded={false}>
@@ -93,11 +99,6 @@ export default function FamilyPage() {
             icon={<Users />}
             title="No family members yet"
             description="Add your parents, spouse or children to book for them faster."
-            action={
-              <Button icon={<Plus />} onClick={() => setEdit("new")}>
-                Add a family member
-              </Button>
-            }
           />
         </Card>
       ) : (
@@ -196,21 +197,11 @@ function MemberDrawer({ userId, member, onClose, onSaved }: { userId: string; me
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field id="fm-rel" label="Relation">
-            <Select id="fm-rel" value={f.relation} onChange={(e) => set("relation", e.target.value)}>
-              {RELATIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
+            <PatientSelect id="fm-rel" value={f.relation} onChange={value => set("relation", value)} options={RELATIONS} />
           </Field>
           <Field id="fm-sex" label="Sex" hint="Normal ranges depend on it.">
-            <Select id="fm-sex" value={f.sex} onChange={(e) => set("sex", e.target.value)} aria-describedby="fm-sex-hint">
-              <option value="">Choose</option>
-              <option value="female">Female</option>
-              <option value="male">Male</option>
-              <option value="other">Other</option>
-            </Select>
+            <PatientSelect id="fm-sex" value={f.sex} onChange={value => set("sex", value)} aria-describedby="fm-sex-hint"
+              options={["Female", "Male", "Other"].map(label => ({ value: label.toLowerCase(), label }))} clearable />
           </Field>
         </div>
         <Field id="fm-dob" label="Date of birth" optional hint="Used to fill in the age when booking.">

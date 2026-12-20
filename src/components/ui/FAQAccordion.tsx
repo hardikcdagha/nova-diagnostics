@@ -1,8 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Plus } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Minus, Plus } from "lucide-react";
 
 export type FAQItem = {
   question: string;
@@ -32,13 +31,8 @@ export function FAQAccordion({ items }: { items: FAQItem[] }) {
                 aria-controls={panelId}
               >
                 <span>{item.question}</span>
-                <Plus
-                  className={cn(
-                    "size-5 shrink-0 text-fg-subtle transition-transform duration-200",
-                    isOpen && "rotate-45 text-accent",
-                  )}
-                  aria-hidden="true"
-                />
+                {isOpen ? <Minus className="size-5 shrink-0 text-accent" aria-hidden /> :
+                  <Plus className="size-5 shrink-0 text-fg-subtle" aria-hidden />}
               </button>
             </h3>
             <div
