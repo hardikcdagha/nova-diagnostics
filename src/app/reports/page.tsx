@@ -61,7 +61,7 @@ export default function ReportLookupPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
+    <div className={result ? "mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16" : "nova-lookup"}>
       {result ? (
         <>
           <ReportCard title="Report found" patientName={result.patientName} testName={result.testName} reportNumber={result.reportNumber} reportDate={result.reportDate}>
@@ -85,7 +85,7 @@ export default function ReportLookupPage() {
       ) : (
         <>
           <div className="text-center">
-            <h1 className="font-display text-display-lg font-medium text-fg">Find your report</h1>
+            <h1 className="font-display text-display-lg font-medium text-fg">Find my report</h1>
             <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
               Enter the report number from your receipt or message, and the mobile number you gave the lab.
             </p>

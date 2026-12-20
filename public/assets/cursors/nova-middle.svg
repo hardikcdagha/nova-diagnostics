@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Nova · Middle graduation</title>
+  <g transform="translate(2 2) rotate(45)" stroke-linejoin="round" stroke-linecap="round" fill="#FAF1E6">
+    <g stroke="#FAF1E6" stroke-width="3.09">
+      <path d="M0 0H6"/>
+      <path d="M5.45 -1.14L8.65 -2.28V2.28L5.45 1.14Z"/>
+      <rect x="8.45" y="-4.34" width="14.2" height="8.68" rx="1.95"/>
+      <rect x="22.05" y="-1.525" width="10.3" height="3.05" rx=".65"/>
+      <path d="M22.62 -6.2V6.2"/>
+      <rect x="31" y="-4.27" width="2.4" height="8.54" rx=".97"/>
+    </g>
+    <g stroke="#2A1921" stroke-width="1.36">
+      <path d="M0 0H6" stroke-width="1.36"/>
+      <path d="M5.45 -1.14L8.65 -2.28V2.28L5.45 1.14Z"/>
+      <rect x="22.05" y="-1.525" width="10.3" height="3.05" rx=".65"/>
+      <rect x="31" y="-4.27" width="2.4" height="8.54" rx=".97"/>
+      <rect x="8.45" y="-4.34" width="14.2" height="8.68" rx="1.95"/>
+      <path d="M22.62 -6.2V6.2"/>
+    </g>
+    <path d="M11 -2.79H21" stroke="#FFFFFF" stroke-width="1.22"/>
+    <path d="M11.9 -4.12V-1.58M15.5 -4.12V-.56M19.1 -4.12V-1.58" stroke="#2A1921" stroke-width="1.14"/>
+    <rect x="14.34" y=".39" width="2.32" height="2.39" rx=".76" fill="#F4B69F" stroke="#88554C" stroke-width=".54"/>
+  </g>
+</svg>

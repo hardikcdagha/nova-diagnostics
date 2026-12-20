@@ -27,7 +27,7 @@ export function Breadcrumbs({
           return (
             <li key={`${item.label}-${i}`} className="inline-flex items-center gap-1.5">
               {i > 0 ? <ChevronRight className="size-3.5 opacity-60" aria-hidden="true" /> : null}
-              {item.href && !last ? (
+              {item.href === "/" && !last ? <a href={item.href}>{item.label}</a> : item.href && !last ? (
                 <Link href={item.href} className={cn("hover:underline", isDark ? "hover:text-white" : "hover:text-fg")}>
                   {item.label}
                 </Link>

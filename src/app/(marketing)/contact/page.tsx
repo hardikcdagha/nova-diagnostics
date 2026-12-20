@@ -59,7 +59,7 @@ export default function ContactPage() {
       />
 
       <Section>
-        <Container className="grid gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
+        <Container className="grid grid-cols-1 gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
           <div id="book" className="scroll-mt-24">
             <h2 className="font-display text-display-md font-medium text-fg">Send a booking request</h2>
             <p className="mb-6 mt-2 text-[0.9375rem] leading-7 text-fg-muted">
@@ -85,7 +85,7 @@ export default function ContactPage() {
               </a>
             ) : null}
             <div className="rounded-lg border border-line bg-surface p-5 shadow-xs">
-              <h2 className="text-sm font-semibold text-fg">Leadership contacts</h2>
+              <h2 className="text-sm font-semibold text-fg" id="doctors">Doctor enquiries</h2>
               <p className="mt-1 text-sm leading-6 text-fg-muted">
                 For medical or professional matters. Please use the main lab number for bookings.
               </p>

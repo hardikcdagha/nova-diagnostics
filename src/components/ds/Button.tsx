@@ -99,7 +99,7 @@ export function Button(props: ButtonProps) {
 
   if (typeof rest.href === "string") {
     const { href, external, ...anchorProps } = rest as Omit<ButtonAsLink, keyof CommonProps>;
-    const isExternal = external || /^(https?:|tel:|mailto:|sms:)/.test(href);
+    const isExternal = href === "/" || external || /^(https?:|tel:|mailto:|sms:)/.test(href);
     if (!isExternal) {
       return (
         <Link href={href} className={classes} {...anchorProps}>

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowRight, FileText, FlaskConical, Home, Phone } from "lucide-react";
 import { Button } from "@/components/ds";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
+import { PublicFrame } from "@/components/layout/PublicFrame";
 import { siteConfig } from "@/config/site";
 import { getCallUrl } from "@/lib/utils";
 
@@ -19,9 +18,7 @@ const links = [
 
 export default function NotFound() {
   return (
-    <>
-      <Header />
-      <main id="main" data-surface="marketing" className="bg-surface">
+    <PublicFrame>
         <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-4 py-20 text-center sm:py-28">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Page not found</p>
           <h1 className="mt-4 text-balance font-display text-display-lg font-medium text-fg">We couldn&apos;t find that page</h1>
@@ -50,8 +47,6 @@ export default function NotFound() {
             </Button>
           </div>
         </div>
-      </main>
-      <Footer />
-    </>
+    </PublicFrame>
   );
 }
