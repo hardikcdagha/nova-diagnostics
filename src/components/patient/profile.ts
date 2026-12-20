@@ -31,13 +31,33 @@ export function today() {
 }
 export function ageAt(birth: string, date = today()) {
   if (!birth || birth > date) return "";
-  return String(Number(date.slice(0, 4)) - Number(birth.slice(0, 4)) - (date.slice(5) < birth.slice(5) ? 1 : 0));
+  return String(
+    Number(date.slice(0, 4)) - Number(birth.slice(0, 4)) - (date.slice(5) < birth.slice(5) ? 1 : 0),
+  );
 }
 export const titleSex = (v: string | null) => (v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : "");
-const first = (...values: unknown[]) => String(values.find((v) => typeof v === "string" && v.trim()) || "").trim();
+const first = (...values: unknown[]) =>
+  String(values.find((v) => typeof v === "string" && v.trim()) || "").trim();
+type LinkedDefaults = {
+  state: "linked" | "unlinked" | "unverified" | "reverify" | "conflict" | "unmatched";
+  details?: {
+    person: string;
+    phone: string | null;
+    dob: string | null;
+    sex: string | null;
+    years: number | null;
+    observed: string | null;
+    address: string | null;
+  };
+};
+
 export async function loadDetails(user: User) {
-  const [saved, legacy, family, addresses] = await Promise.all([
-    db.from("patient_details").select("full_name,mobile,birth_date,sex").eq("owner_id", user.id).maybeSingle(),
+  const [saved, legacy, family, addresses, verified] = await Promise.all([
+    db
+      .from("patient_details")
+      .select("full_name,mobile,birth_date,sex")
+      .eq("owner_id", user.id)
+      .maybeSingle(),
     db.from("profiles").select("full_name,phone").eq("id", user.id).maybeSingle(),
     db
       .from("family_members")
@@ -49,22 +69,34 @@ export async function loadDetails(user: User) {
       .select("id,label,house,building,locality,landmark,pincode")
       .eq("owner_id", user.id)
       .order("label"),
+    db.rpc("nova_my_profile", { operation: "read" }),
   ]);
   const meta = user.user_metadata || {};
   const members = (family.data ?? []) as Family[];
   const people = members.filter((m) => m.relation === "self");
   const me = people.length === 1 ? people[0] : null;
   const d = saved.data;
-  // Never infer account ownership from name, a report, an email match or booking history.
+  // Only the verified RPC may supply clinical defaults. Never guess from a
+  // shared email, family member, last booking, or the order of reports.
+  const response = verified.data as LinkedDefaults | null;
+  const linkState = verified.error || !response ? ("error" as const) : response.state;
+  const record = linkState === "linked" ? response?.details : undefined;
+  const savedName = first(d?.full_name);
+  const birth = first(d?.birth_date, record?.dob);
   return {
-    name: d ? (d.full_name as string) : first(meta.full_name, legacy.data?.full_name, me?.full_name, meta.name),
+    name:
+      savedName || record?.person || first(meta.full_name, legacy.data?.full_name, me?.full_name, meta.name),
     phone: normalizeIndianMobile(
-      d
-        ? d.mobile || ""
+      d || record
+        ? first(d?.mobile, record?.phone)
         : first(meta.phone, meta.mobile_unverified, legacy.data?.phone, me?.mobile, user.phone, meta.mobile),
     ),
-    dob: d ? first(d.birth_date) : first(me?.date_of_birth, meta.date_of_birth, meta.dob),
-    sex: titleSex(d ? first(d.sex) : first(me?.sex, meta.sex, meta.gender)),
+    dob: d || record ? birth : first(me?.date_of_birth, meta.date_of_birth, meta.dob),
+    sex: titleSex(d || record ? first(d?.sex, record?.sex) : first(me?.sex, meta.sex, meta.gender)),
+    linkState,
+    recordedAge: !birth && record?.years != null ? String(record.years) : "",
+    recordedDay: record?.observed || "",
+    recordedAddress: record?.address || "",
     family: members.filter((m) => m !== me),
     addresses: (addresses.data ?? []) as (Address & { id: string })[],
     failed: !!(saved.error || family.error || addresses.error || (!d && legacy.error)),

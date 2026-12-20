@@ -19,6 +19,7 @@ import { todayIST, whatsappLink } from "@/lib/staff";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { ProfileCode } from "@/components/admin/ProfileCode";
 import { openPage } from "@/lib/lab/openPage";
 
 type Visit = {
@@ -58,6 +59,15 @@ type Person = {
   record: PatientRecord | null;
   last: string;
 };
+
+function verificationSource(person:Person) {
+  const visit=person.visits.find(v=>v.status!=="cancelled"&&personKey(v.patient_name,v.mobile)===person.key);
+  if (visit) return {kind:"visit" as const, id:visit.id,name:visit.patient_name,email:visit.email};
+  const record=person.record;
+  if(record&&personKey(record.full_name,record.mobile)===person.key) return {kind:"record" as const,id:record.id,name:record.full_name,email:record.email};
+  const report=person.reports.find(r=>r.status==="ready"&&personKey(r.patient_name,r.patient_mobile)===person.key);
+  return report && {kind:"report" as const,id:report.id,name:report.patient_name,email:report.patient_email};
+}
 
 const STAGE = {
   pending: { label: "Results pending", tone: "warning" as const },
@@ -222,6 +232,7 @@ export default function PatientsPage() {
 
   const byLabNo = people.filter((p) => p.visits.some((v) => matchesLabNo(v.lab_no, query)));
   const person = people.find((p) => p.key === selected) ?? (byLabNo.length === 1 ? byLabNo[0] : people.length === 1 ? people[0] : null);
+  const source = person && verificationSource(person);
   // Any staff member. Nova Lab orders hold bills and payments, so a patient with orders can't be deleted.
   const deletePerson = async (p: Person) => {
     if (p.visits.length) {
@@ -373,6 +384,9 @@ export default function PatientsPage() {
                     ) : null}
                   </div>
                 </div>
+                {canEdit && !editing && source && (
+                  <ProfileCode key={source.id} source={source} />
+                )}
               </Card>
 
               {editing ? (

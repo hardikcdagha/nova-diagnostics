@@ -5,6 +5,7 @@ import { ageAt, today } from "@/components/patient/profile";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, LogOut, Mail, MonitorSmartphone, UserRound } from "lucide-react";
 import { Alert, Button, Card, Field, Input, Skeleton, describedBy, useFeedback } from "@/components/ds";
+import { VerifyProfile } from "@/components/patient/VerifyProfile";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { usePatientSession, type PatientUser } from "@/components/patient/usePatientSession";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
@@ -19,7 +20,7 @@ export default function PatientProfilePage() {
     <AccountFrame user={user} title="Profile and security" description="Your name, contact details and how you sign in.">
       {user ? (
         <>
-          {user.failed?<Alert tone="warning">Your saved profile could not load. <button onClick={()=>void refresh()}>Retry</button></Alert>:<DetailsCard key={user.id} user={user} onSaved={refresh} />}
+          {user.failed?<Alert tone="warning">Your saved profile could not load. <button onClick={()=>void refresh()}>Retry</button></Alert>:<DetailsCard key={user.id + user.linkState} user={user} onSaved={refresh} />}
           <EmailCard user={user} />
           <PasswordCard user={user} onSaved={refresh} />
           <SessionsCard user={user} />
@@ -89,6 +90,7 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
 
   return (
     <Section icon={<UserRound />} title="Your details" description="Used to greet you and to contact you about bookings.">
+      <VerifyProfile state={user.linkState} email={user.email} onChange={onSaved} editing={dirty} />
       <form onSubmit={(e) => void save(e)} noValidate className="flex flex-col gap-5">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field id="pf-name" label="Full name" required error={errors.name}>
@@ -119,7 +121,7 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
               aria-describedby={describedBy("pf-phone", { hint: !errors.phone, error: errors.phone })}
             />
           </Field>
-          <Field id="pf-dob" label="Date of birth" optional hint={ageAt(dob) ? `Age today · ${ageAt(dob)} years. Updated for your appointment date.` : "Used to calculate your age on the appointment date."}>
+          <Field id="pf-dob" label="Date of birth" optional hint={ageAt(dob) ? `Age today · ${ageAt(dob)} years. Updated for your appointment date.` : user.recordedAge ? `Last recorded age · ${user.recordedAge} years. Add a birth date to calculate age automatically.` : "Used to calculate your age on the appointment date."}>
             <Input id="pf-dob" type="date" autoComplete="bday" max={today()} value={dob} onChange={e=>setDob(e.target.value)}/>
           </Field>
           <Field id="pf-sex" label="Sex" optional>

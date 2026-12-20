@@ -13,6 +13,7 @@ import { matchesCatalogue } from "@/lib/catalogueSearch";
 import { overlaps } from "@/lib/overlaps";
 import { patientSupabase as db } from "@/lib/supabase/patientClient";
 import { ageAt, blankAddress, loadDetails, titleSex, type Details } from "@/components/patient/profile";
+import { VerifyProfile } from "../patient/VerifyProfile";
 import { useBookingCatalogue } from "./Catalogue";
 import { CartLines, CartAction } from "./Cart";
 import { Quote } from "./Quote";
@@ -33,6 +34,9 @@ type Draft = {
   person: string;
   edits: Partial<Entry>;
   address: typeof blankAddress;
+  recordAddress?: string;
+  recordPin?: string;
+  manualAddress?: boolean;
   visit: VisitMode;
   slot: Slot | null;
   notes: string;
@@ -106,24 +110,46 @@ function Checkout({ cat }: { cat: Catalogue }) {
   );
   const warnings = overlaps(quote.tests);
   const step =
-    signature !== reviewed || !quote.total || revised || (warnings.length && approved !== signature) ? 0 : d.step;
+    signature !== reviewed || !quote.total || revised || (warnings.length && approved !== signature)
+      ? 0
+      : d.step;
   const member = profile?.family.find((m) => m.id === d.person);
   const me = d.person === "me";
   const dob = me ? profile?.dob : member?.date_of_birth;
   const p: Entry = {
     name: (me ? profile?.name : member?.full_name) || "",
-    age: ageAt(dob || "", d.slot?.day),
+    age: ageAt(dob || "", d.slot?.day) || (me ? profile?.recordedAge || "" : ""),
     sex: (me ? profile?.sex : titleSex(member?.sex || "")) || "",
     mobile: (me ? profile?.phone : member?.mobile) || "",
     email: me ? profile?.email || "" : "",
     ...d.edits,
   };
-  const addr = d.address;
+  // Staff addresses are free text. Keep the original text intact and ask
+  // only for the missing PIN. Never use it for someone else's collection.
+  const recorded =
+    me &&
+    profile?.recordedAddress &&
+    !d.manualAddress &&
+    !d.address.house &&
+    !d.address.locality &&
+    !d.address.building
+      ? profile.recordedAddress
+      : "";
+  const addressText = d.recordAddress ?? recorded;
+  const embeddedPins: string[] = addressText.match(/\b[1-9]\d{5}\b/g) || [];
+  const addr = recorded
+    ? {
+        ...d.address,
+        pincode: d.recordPin ?? (d.address.pincode || (embeddedPins.length === 1 ? embeddedPins[0] : "")),
+      }
+    : d.address;
   const full = lab
     ? siteConfig.address
-    : [addr.house, addr.building, addr.locality, addr.landmark, servicePincodes[addr.pincode], addr.pincode]
-        .filter(Boolean)
-        .join(", ");
+    : recorded
+      ? addressText.trim() + (embeddedPins.includes(addr.pincode) ? "" : ", " + addr.pincode)
+      : [addr.house, addr.building, addr.locality, addr.landmark, servicePincodes[addr.pincode], addr.pincode]
+          .filter(Boolean)
+          .join(", ");
   const missing = [
     p.name.trim().length < 2 && "full name",
     !isValidIndianMobile(p.mobile) && "mobile number",
@@ -140,7 +166,13 @@ function Checkout({ cat }: { cat: Catalogue }) {
     (me || d.person === "other" || member)
   );
   const addressOk =
-    lab || !!(servicePincodes[addr.pincode] && addr.house.trim() && addr.building.trim() && addr.locality.trim());
+    lab ||
+    !!(
+      servicePincodes[addr.pincode] &&
+      (recorded
+        ? addressText.trim().length >= 10 && embeddedPins.every((pin) => pin === addr.pincode)
+        : addr.house.trim() && addr.building.trim() && addr.locality.trim())
+    );
   const ok =
     step === 0
       ? !!quote.total && (!warnings.length || acknowledged === signature)
@@ -164,7 +196,8 @@ function Checkout({ cat }: { cat: Catalogue }) {
       } = await db.auth.getUser();
       if (user?.id !== owner) throw Error();
       const data = await loadDetails(user);
-      if (live) setProfile({ ...data, email: user.email || "" });
+      if (live && (await db.auth.getSession()).data.session?.user.id === owner)
+        setProfile({ ...data, email: user.email || "" });
     })().catch(() => {
       if (live) setProfileError(true);
     });
@@ -195,6 +228,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
         slot: null,
         visit: pin || mode === "home" ? "home" : mode === "lab" ? "lab" : old.visit,
         address: { ...old.address, pincode: pin || old.address.pincode },
+        recordPin: pin || old.recordPin,
       }));
       for (const slug of requested) {
         const item = cat.bySlug.get(slug);
@@ -230,7 +264,15 @@ function Checkout({ cat }: { cat: Catalogue }) {
   function switchTo(person: string) {
     if (d.person === person) return;
     authorize(false);
-    change({ person, edits: {}, address: blankAddress, notes: "" });
+    change({
+      person,
+      edits: {},
+      address: blankAddress,
+      recordPin: undefined,
+      recordAddress: undefined,
+      manualAddress: false,
+      notes: "",
+    });
   }
   async function go(n: number, slot: Slot | null = null, path = "") {
     if (busy || retry) return;
@@ -322,7 +364,9 @@ function Checkout({ cat }: { cat: Catalogue }) {
       await cart.save((old) => (old.selected.join(",") === signature ? { selected: [], prices: {} } : old));
     } catch {
       setRetry(true);
-      say("Connection interrupted. Retry with this same reference to check for a booking before creating one.");
+      say(
+        "Connection interrupted. Retry with this same reference to check for a booking before creating one.",
+      );
     } finally {
       submitted.current = false;
       wait(false);
@@ -470,8 +514,8 @@ function Checkout({ cat }: { cat: Catalogue }) {
                 </div>
                 {!owner && (
                   <p>
-                    <Link href="/patient/login/?next=/book/">Sign in</Link> for saved details and online changes,
-                    or continue as a guest.
+                    <Link href="/patient/login/?next=/book/">Sign in</Link> for saved details and online
+                    changes, or continue as a guest.
                   </p>
                 )}
               </>
@@ -499,10 +543,43 @@ function Checkout({ cat }: { cat: Catalogue }) {
                     {pending ? (
                       <p role="status">Loading saved details…</p>
                     ) : profileError || profile?.failed ? (
-                      <p role="alert">Some details couldn’t load. Check the fields below or refresh to retry.</p>
-                    ) : me && missing.length > 0 ? (
-                      <p>Complete your {missing.join(", ")} here or save them in your profile for next time.</p>
+                      <p role="alert">
+                        Some details couldn’t load. Check the fields below or refresh to retry.
+                      </p>
+                    ) : me && missing.length > 0 && profile?.linkState === "linked" ? (
+                      <p>
+                        Complete your {missing.join(", ")} here or save them in your profile for next time.
+                      </p>
                     ) : null}
+                    {me && profile && !profile.failed && (
+                      <VerifyProfile
+                        state={profile.linkState}
+                        email={profile.email}
+                        checkout
+                        onChange={async () => {
+                          const {
+                            data: { user },
+                          } = await db.auth.getUser();
+                          if (!user || user.id !== owner) throw Error("Account changed");
+                          const refreshed = await loadDetails(user);
+                          if ((await db.auth.getSession()).data.session?.user.id !== owner)
+                            throw Error("Account changed");
+                          setProfile({ ...refreshed, email: user.email || "" });
+                          if (refreshed.linkState === "linked") {
+                            set((old) =>
+                              old.person !== "me"
+                                ? old
+                                : {
+                                    ...old,
+                                    edits: Object.fromEntries(
+                                      Object.entries(old.edits).filter(([, v]) => v?.trim()),
+                                    ),
+                                  },
+                            );
+                          }
+                        }}
+                      />
+                    )}
                     {d.person !== "other" && !me && !pending && !member && (
                       <p role="alert">This family member is no longer saved. Choose another patient.</p>
                     )}
@@ -524,6 +601,15 @@ function Checkout({ cat }: { cat: Catalogue }) {
                     />
                   </Field>
                 </div>
+                {me && profile?.recordedAge && d.edits.age === undefined && (
+                  <small>
+                    Age from your lab record
+                    {profile.recordedDay
+                      ? " · " + when(profile.recordedDay) + " " + profile.recordedDay.slice(0, 4)
+                      : ""}
+                    . Check your age before continuing.
+                  </small>
+                )}
                 {dob && d.edits.age === undefined && (
                   <small>Age is calculated from the saved date of birth for the appointment date.</small>
                 )}
@@ -569,32 +655,92 @@ function Checkout({ cat }: { cat: Catalogue }) {
                     {profile?.addresses.length ? (
                       <div className="choices">
                         {profile.addresses.map((a) => (
-                          <button key={a.id} aria-pressed={addr === a} onClick={() => change({ address: a })}>
+                          <button
+                            key={a.id}
+                            aria-pressed={addr === a}
+                            onClick={() =>
+                              change({
+                                address: a,
+                                manualAddress: true,
+                                recordAddress: undefined,
+                                recordPin: undefined,
+                              })
+                            }
+                          >
                             {a.label} · {a.house}, {a.locality}
                           </button>
                         ))}
                       </div>
                     ) : null}
-                    <div className="checkout-fields">
-                      {(["pincode", "house", "building", "locality", "landmark"] as const).map((k, i) => (
+                    {recorded ? (
+                      <>
                         <Field
-                          key={k}
-                          id={"bk-" + k}
-                          label={
-                            ["Pincode", "Flat or house", "Building or society", "Street or sector", "Landmark"][i]
-                          }
-                          required={k !== "landmark"}
-                          optional={k === "landmark"}
+                          id="bk-record-address"
+                          label="Collection address from your lab record"
+                          required
                         >
-                          <Input
-                            id={"bk-" + k}
-                            inputMode={i === 0 ? "numeric" : undefined}
-                            value={addr[k] || ""}
-                            onChange={(e) => change({ address: { ...addr, [k]: e.target.value } })}
+                          <textarea
+                            id="bk-record-address"
+                            rows={3}
+                            value={addressText}
+                            onChange={(e) => change({ recordAddress: e.target.value })}
                           />
                         </Field>
-                      ))}
-                    </div>
+                        <small>Check the flat, building and street before continuing.</small>
+                        <Field id="bk-pincode" label="Pincode" required>
+                          <Input
+                            id="bk-pincode"
+                            inputMode="numeric"
+                            value={addr.pincode}
+                            onChange={(e) => change({ recordPin: e.target.value })}
+                          />
+                        </Field>
+                        {embeddedPins.some((pin) => pin !== addr.pincode) && (
+                          <p role="alert">Check that the address and pincode match.</p>
+                        )}
+                        <button
+                          type="button"
+                          className="text-accent text-left"
+                          onClick={() =>
+                            change({
+                              manualAddress: true,
+                              recordAddress: undefined,
+                              recordPin: undefined,
+                              address: blankAddress,
+                            })
+                          }
+                        >
+                          Use a different address
+                        </button>
+                      </>
+                    ) : (
+                      <div className="checkout-fields">
+                        {(["pincode", "house", "building", "locality", "landmark"] as const).map((k, i) => (
+                          <Field
+                            key={k}
+                            id={"bk-" + k}
+                            label={
+                              [
+                                "Pincode",
+                                "Flat or house",
+                                "Building or society",
+                                "Street or sector",
+                                "Landmark",
+                              ][i]
+                            }
+                            required={k !== "landmark"}
+                            optional={k === "landmark"}
+                          >
+                            <Input
+                              id={"bk-" + k}
+                              inputMode={i === 0 ? "numeric" : undefined}
+                              value={addr[k] || ""}
+                              onChange={(e) => change({ address: { ...addr, [k]: e.target.value } })}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                    )}
                     {addr.pincode && (
                       <p role="status">
                         {servicePincodes[addr.pincode]
@@ -687,8 +833,8 @@ function Checkout({ cat }: { cat: Catalogue }) {
                     disabled={busy || retry}
                     onChange={(e) => agree(e.target.checked)}
                   />
-                  I’ve checked the patient, tests and amount. I have permission to book and to share these details
-                  with Nova.
+                  I’ve checked the patient, tests and amount. I have permission to book and to share these
+                  details with Nova.
                 </label>
               </>
             )}

@@ -297,6 +297,77 @@ try {
   console.log(
     "PASS weekly IST schedule, noon, Sunday, roll-forward, isolated teams, simultaneous claims, blocks, staff privacy, moves and cancellations.",
   );
+  // Synthetic clinical and Auth rows in this isolated database only.
+  const C = randomUUID(),
+    D = randomUUID(),
+    patient = randomUUID(),
+    report = randomUUID(),
+    visit = randomUUID();
+  await db(`alter table auth.users add column email text,add column phone text,add column phone_confirmed_at timestamptz,add column email_confirmed_at timestamptz,add column deleted_at timestamptz,add column banned_until timestamptz;
+create table public.patients(id uuid primary key default gen_random_uuid(),full_name text,mobile text,email text,gender text,age int,date_of_birth date,created_at timestamptz default now(),updated_at timestamptz,last_seen_at timestamptz);
+create table public.reports(id uuid primary key default gen_random_uuid(),patient_id uuid,patient_name text,patient_email text,patient_mobile text,patient_age smallint,patient_dob date,patient_sex text,patient_address text,report_number text,report_date date,created_at timestamptz default now(),revoked_at timestamptz,expires_at timestamptz,status text default 'ready');
+alter table public.lab_visits add column patient_id uuid,add column patient_name text,add column mobile text,add column email text,add column age_years smallint,add column date_of_birth date,add column sex text,add column visit_date date,add column address text,add column report_id uuid;
+
+    begin; ${migration("_verified_profile_autofill")} commit;
+    insert into auth.users(id,email,email_confirmed_at) values ('${C}','me@example.invalid',now()),('${D}','other@example.invalid',null);
+    insert into public.patients(id,full_name,email,mobile,gender,date_of_birth) values('${patient}','Parent','me@example.invalid','9000000000','male','1985-02-01');
+    insert into reports(id,patient_id,patient_name,patient_email,patient_mobile,report_number,patient_sex) values('${report}','${patient}','Child','ME@example.invalid','9000000000','NOVA-TEST-1','female');
+    insert into lab_visits(id,patient_id,patient_name,report_id,email,mobile,sex,status,date_of_birth,address) values('${visit}','${patient}','Child','${report}','me@example.invalid','9000000000','female','published','2009-06-17','Example Street');`);
+  const check = async (id, args = "") =>
+    JSON.parse(await db(auth(id) + "select nova_my_profile(" + args + ");"));
+  const receiptProof = "'receipt','NOVA-TEST-1','+91 90000 00000'";
+  const issue = "select nova_issue_profile_code('record','" + patient + "','other@example.invalid','Parent')";
+  const asStaff = auth(B) + "set mock.staff='yes';";
+  await assert.rejects(db("set role anon;select nova_my_profile()"), /permission denied/);
+  await assert.rejects(db(auth(C) + issue), /Unavailable/);
+  await assert.rejects(db(auth(C) + "select * from nova_checkout.profile_links"), /permission denied/);
+  await assert.rejects(
+    db(auth(C) + "select nova_checkout.profile_source('record','" + patient + "')"),
+    /permission denied/,
+  );
+  assert.equal((await check(D, receiptProof)).state, "unverified");
+  assert.equal((await check(C)).state, "unlinked");
+  assert.equal((await check(C, "'receipt','NOVA-TEST-1','9000000001'")).state, "unmatched");
+  const linked = await check(C, receiptProof);
+  assert.equal(linked.state, "linked");
+  assert.equal(linked.details.dob, "2009-06-17");
+  assert.equal(linked.details.sex, "female");
+  assert.equal(linked.details.person, "Child");
+  assert.equal(linked.details.address, "Example Street");
+  assert.equal(linked.details.mail, undefined);
+  assert.deepEqual(await check(C), linked);
+  await db("update public.reports set revoked_at=now() where id='" + report + "';");
+  assert.equal((await check(C)).state, "reverify");
+  assert.equal((await check(C, receiptProof)).state, "unmatched");
+  await check(C, "'disconnect'");
+  await db("update auth.users set email_confirmed_at=now() where id='" + D + "';");
+  assert.equal((await check(D, receiptProof)).state, "unmatched");
+  const expired = await db(asStaff + issue);
+  await db("update nova_checkout.profile_codes set expires_at=now()");
+  assert.equal((await check(D, "'staff','" + expired + "'")).state, "unmatched");
+  const pin = await db(asStaff + issue);
+  assert.equal((await check(C, "'staff','" + pin + "'")).state, "unmatched");
+  assert.equal((await check(D, "'staff','" + pin + "'")).details.person, "Parent");
+  assert.equal((await check(D)).details.dob, "1985-02-01");
+  await db("update auth.users set email='changed@example.invalid' where id='" + D + "';");
+  assert.equal((await check(D)).state, "reverify");
+  await check(D, "'disconnect'");
+  await db("update auth.users set email='other@example.invalid' where id='" + D + "';");
+  assert.equal((await check(D, "'staff','" + pin + "'")).state, "unmatched");
+  for (let i = 0; i < 4; i++) await check(D, "'staff','INVALID'");
+  assert.equal((await check(D, "'staff','INVALID'")).state, "limited");
+  await db(`update auth.users set phone='919000000000',phone_confirmed_at=now() where id='${C}';
+   delete from nova_checkout.profile_attempts where owner_id='${C}';`);
+  assert.equal((await check(C)).state, "unlinked");
+  await db(
+    "delete from public.lab_visits where id='" + visit + "';delete from reports where id='" + report + "';",
+  );
+  assert.equal((await check(C)).details.person, "Parent");
+  await check(C, "'disconnect'");
+  assert.equal((await check(C)).state, "unlinked");
+  console.log(
+    "PASS verified contacts, shared families, scoped receipt, staff code, expiry, wrong owner, replay, opt-out, revocation and attempt limits.",
+  );
 } finally {
   docker("rm", "-f", container);
 }
