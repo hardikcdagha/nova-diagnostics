@@ -1410,11 +1410,7 @@ function LabRegisterForm() {
                 id="rg-date"
                 label="Date"
                 error={err("date")}
-                hint={
-                  orderDate && orderDate < todayIST()
-                    ? "The sample date on the report. The report also shows the day it was released."
-                    : "Printed on the report. Choose an earlier date if the sample was taken then."
-                }
+                hint="Printed on the report and shown in Reports and Orders."
               >
                 <Input
                   id="rg-date"

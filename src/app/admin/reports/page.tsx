@@ -129,8 +129,6 @@ async function generateNewToken(reportId: string) {
 /** The lab number of a report made in Nova Lab (stored as <report no>/<lab no>.pdf), or null for an upload. */
 const labNoOf = labNoInPath;
 
-const timeIST = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true });
-
 const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 
 const buildMessage = (r: Report, token: string) =>
@@ -185,14 +183,17 @@ function AdminReportsContent() {
     } else {
       setLoadError(null);
       const list = (data ?? []) as unknown as Report[];
-      setReports(list);
+      const visitDates = new Map<string, string>();
       // Reports made in Nova Lab are stored as <report no>/<lab no>.pdf: find their orders.
       const labNos = [...new Set(list.map((r) => labNoOf(r.file_path)).filter(Boolean) as string[])];
       const map: Record<string, { id: string; amount: number | null; balance: number | null }> = {};
       for (let i = 0; i < labNos.length; i += 200) {
-        const { data: visits } = await supabase.from("lab_visits").select("id, lab_no").in("lab_no", labNos.slice(i, i + 200));
-        const list2 = (visits ?? []) as Array<{ id: string; lab_no: string }>;
-        for (const v of list2) map[v.lab_no] = { id: v.id, amount: null, balance: null };
+        const { data: visits } = await supabase.from("lab_visits").select("id, lab_no, report_id, visit_date").in("lab_no", labNos.slice(i, i + 200));
+        const list2 = (visits ?? []) as Array<{ id: string; lab_no: string; report_id: string | null; visit_date: string }>;
+        for (const v of list2) {
+          map[v.lab_no] = { id: v.id, amount: null, balance: null };
+          if (v.report_id) visitDates.set(v.report_id, v.visit_date);
+        }
         // Bill total and balance for each order.
         const { data: bills } = await supabase.from("lab_invoice_balances").select("visit_id, total_inr, balance_inr").in("visit_id", list2.map((v) => v.id));
         const byVisit = new Map(((bills ?? []) as Array<{ visit_id: string; total_inr: number; balance_inr: number }>).map((b) => [b.visit_id, b]));
@@ -201,6 +202,8 @@ function AdminReportsContent() {
           if (b) map[v.lab_no] = { id: v.id, amount: Number(b.total_inr), balance: Math.max(0, Number(b.balance_inr)) };
         }
       }
+      // Older releases saved the publication day. Only override the current linked report.
+      setReports(list.map((r) => ({ ...r, report_date: visitDates.get(r.id) ?? r.report_date })));
       setOrderByLabNo(map);
     }
     // Orders whose report isn't released yet, so they can be finished later.
@@ -273,19 +276,18 @@ function AdminReportsContent() {
   const rows = useMemo<Row[]>(
     () =>
       [
-        ...reports.map((r): Row => ({ kind: "report", id: r.id, at: r.created_at, r })),
-        ...openOrders.map((o): Row => ({ kind: "order", id: `order:${o.id}`, at: o.created_at, o })),
+        ...reports.map((r): Row => ({ kind: "report", id: r.id, at: r.report_date || istDay(r.created_at), r })),
+        ...openOrders.map((o): Row => ({ kind: "order", id: `order:${o.id}`, at: o.visit_date, o })),
       ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)),
     [reports, openOrders],
   );
 
   const inRange = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const since = range === "all" ? null : `${shiftDay(todayIST(), range === "7" ? -6 : range === "30" ? -29 : 0)}T00:00:00+05:30`;
-    const sinceMs = since ? new Date(since).getTime() : null;
+    const since = range === "all" ? null : shiftDay(todayIST(), range === "7" ? -6 : range === "30" ? -29 : 0);
     const isWanted = (row: Row) => matchesLabNo(row.kind === "report" ? labNoOf(row.r.file_path) : row.o.lab_no, q);
     const found = rows.filter((row) => {
-      if (sinceMs && new Date(row.at).getTime() < sinceMs) return false;
+      if (since && row.at < since) return false;
       if (!q || isWanted(row)) return true;
       const text =
         row.kind === "report"
@@ -625,7 +627,6 @@ function AdminReportsContent() {
                           <TD className="whitespace-nowrap text-xs text-fg-subtle">Not released</TD>
                           <TD className="whitespace-nowrap text-fg-muted">
                             {formatDateOnly(o.visit_date)}
-                            <p className="text-xs text-fg-subtle">{timeIST(o.created_at)}</p>
                           </TD>
                           <TD className="tabular whitespace-nowrap text-right text-fg-muted">{bill ? rupees(bill.amount) : "-"}</TD>
                           <TD className={cn("tabular whitespace-nowrap text-right", bill?.balance ? "font-semibold text-danger" : "text-fg-subtle")}>{bill ? rupees(bill.balance) : "-"}</TD>
@@ -661,8 +662,7 @@ function AdminReportsContent() {
                           {r.status === "revoked" ? <p className="text-xs font-medium text-danger">Link revoked</p> : null}
                         </TD>
                         <TD className="whitespace-nowrap text-fg-muted">
-                          {formatDateOnly(r.report_date)}
-                          <p className="text-xs text-fg-subtle">{timeIST(r.created_at)}</p>
+                          {formatDateOnly(r.report_date || istDay(r.created_at))}
                         </TD>
                         <TD className="tabular whitespace-nowrap text-right text-fg-muted">{order?.amount != null ? rupees(order.amount) : "-"}</TD>
                         <TD className={cn("tabular whitespace-nowrap text-right", order?.balance ? "font-semibold text-danger" : "text-fg-subtle")}>
@@ -695,7 +695,7 @@ function AdminReportsContent() {
                           </Badge>
                           <span>
                             {o.lab_results.length ? `${resultsDone(o)} results · ` : ""}
-                            {formatDateOnly(o.visit_date)} {timeIST(o.created_at)}
+                            {formatDateOnly(o.visit_date)}
                             {bill ? ` · ${rupees(bill.amount)}` : ""}
                             {bill?.balance ? ` · due ${rupees(bill.balance)}` : ""}
                           </span>
@@ -720,7 +720,7 @@ function AdminReportsContent() {
                           {PROGRESS.complete.label}
                         </Badge>
                         <span>
-                          {r.report_number} · {formatDateOnly(r.report_date)} {timeIST(r.created_at)}
+                          {r.report_number} · {formatDateOnly(r.report_date || istDay(r.created_at))}
                           {order?.amount != null ? ` · ${rupees(order.amount)}` : ""}
                           {order?.balance ? ` · due ${rupees(order.balance)}` : ""}
                           {duplicates.has(r.id) ? " · possible duplicate" : ""}

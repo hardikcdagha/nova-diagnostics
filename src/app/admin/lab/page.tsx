@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDateOnly } from "@/lib/format";
+
 import { useCallback, useEffect, useRef, useMemo, useState } from "react";
 
 import { FlaskConical, RefreshCw, Search, UserPlus } from "lucide-react";
@@ -29,10 +31,6 @@ function stageOf(row: Pick<WorklistRow, "status" | "lab_results">): Stage {
   if (rs.length === 0 || rs.some((r) => r.status === "pending")) return "pending";
   if (rs.some((r) => r.status !== "verified")) return "verify";
   return "publish";
-}
-
-function timeIST(iso: string) {
-  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
 
 export default function LabWorklistPage() {
@@ -195,7 +193,7 @@ export default function LabWorklistPage() {
                 <TH>Tests</TH>
                 <TH>Stage</TH>
                 <TH className="text-right">Balance</TH>
-                <TH className="text-right">Time</TH>
+                <TH className="text-right">Date</TH>
               </tr>
             </THead>
             <TBody>
@@ -235,7 +233,7 @@ export default function LabWorklistPage() {
                       ) : null}
                     </TD>
                     <TD className={`text-right tabular ${typeof bal === "number" ? "font-semibold text-danger" : "text-fg-subtle"}`}>{typeof bal === "number" ? rupees(bal) : bal}</TD>
-                    <TD className="whitespace-nowrap text-right text-sm text-fg-subtle">{query ? `${row.visit_date} ` : ""}{timeIST(row.created_at)}</TD>
+                    <TD className="whitespace-nowrap text-right text-sm text-fg-subtle">{formatDateOnly(row.visit_date)}</TD>
                   </TR>
                 );
               })}

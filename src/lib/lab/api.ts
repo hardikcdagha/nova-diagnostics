@@ -563,7 +563,7 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
       patient_mobile: mobile,
       patient_email: v.email,
       test_name: testLabel,
-      report_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+      report_date: v.visit_date,
       file_path: filePath,
       token_hash: hash,
       token: raw,

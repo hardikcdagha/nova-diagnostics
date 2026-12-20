@@ -193,7 +193,7 @@ function SendInner() {
       const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ patientEmail: to, patientName: name, reportNumber: report.report_number, reportUrl: reportUrl(token), testName: report.test_name || undefined, reportDate: report.report_date || undefined }),
+        body: JSON.stringify({ patientEmail: to, patientName: name, reportNumber: report.report_number, reportUrl: reportUrl(token), testName: report.test_name || undefined, reportDate: v.visit_date }),
       });
       const json = await res.json().catch(() => ({}));
       if (!json.success) {
@@ -221,7 +221,7 @@ function SendInner() {
     );
   };
   const mobile = v.mobile ? normalizeIndianMobile(v.mobile) : "";
-  const reportDate = report?.report_date ? formatDateOnly(report.report_date) : null;
+  const reportDate = formatDateOnly(v.visit_date);
   const canSendWa = Boolean(waConnected && report && token && (v.mobile ? !staffNo : typedNo));
 
   return (

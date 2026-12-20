@@ -5,7 +5,7 @@
  * collect, with Record collection, labels and rejection (recollection) notes.
  */
 
-import { shiftDay } from "@/lib/format";
+import { formatDateOnly, shiftDay } from "@/lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, RotateCcw, ScanLine, TestTube2 } from "lucide-react";
@@ -39,7 +39,6 @@ type Row = {
 };
 type View = "waiting" | "collected";
 
-const time = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default function CollectionPage() {
   const { toast, confirm } = useFeedback();
@@ -180,7 +179,7 @@ export default function CollectionPage() {
                 <TH>Lab no.</TH>
                 <TH>Patient</TH>
                 <TH>Containers</TH>
-                <TH>{view === "waiting" ? "Registered" : "Collected"}</TH>
+                <TH>Date</TH>
                 <TH className="text-right">Actions</TH>
               </tr>
             </THead>
@@ -207,7 +206,7 @@ export default function CollectionPage() {
                     {tubes(r).join(", ")}
                     <span className="block text-xs text-fg-subtle">{r.lab_visit_tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ")}</span>
                   </TD>
-                  <TD className="whitespace-nowrap text-sm text-fg-muted">{time(view === "waiting" ? r.created_at : (r.collected_at ?? r.created_at))}</TD>
+                  <TD className="whitespace-nowrap text-sm text-fg-muted">{formatDateOnly(r.visit_date)}</TD>
                   <TD className="text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <SampleLabelsButton visit={r} tests={r.lab_visit_tests} />

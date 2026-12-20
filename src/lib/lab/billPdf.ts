@@ -2,12 +2,11 @@
  * The patient's bill / receipt as an A4 PDF, in the same style as the
  * reports: Nova letterhead (or none, for the clinic's pre-printed paper),
  * patient and bill details, the tests with their prices, discount, total,
- * amount in words, payments received and the balance.
+ * amount in words and the balance.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { formatAge } from "./logic";
 import { titleYears, withTitle } from "./titles";
-import { PAYMENT_MODES } from "./types";
 import type { VisitBundle } from "./api";
 import { HEADER_BOTTOM_OFFSET, drawLetterheadFooter, drawLetterheadHeader, drawRoundedBox } from "@/lib/pdf/brand";
 
@@ -60,13 +59,12 @@ export function rupeesInWords(amount: number) {
   return `Rupees ${inWords(rupees)}${paise ? ` and ${below100(paise)} Paise` : ""} Only`;
 }
 
-function fmtDate(iso: string, withTime = false) {
+function fmtDate(iso: string) {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "short",
     year: "numeric",
-    ...(withTime ? { hour: "numeric", minute: "2-digit", hour12: true } : {}),
   }).format(new Date(iso));
 }
 
@@ -175,7 +173,6 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
       ["Bill No.", inv.bill_no],
       ["Sample ID", v.lab_no],
       ["Bill Date", fmtDate(inv.created_at)],
-      ["Payment", balance > 0 ? `Balance due Rs. ${money(balance)}` : refundDue > 0 ? `Refund due Rs. ${money(refundDue)}` : "Paid in full"],
     ];
     const rowH = 16;
     const h = 14 + left.length * rowH;
@@ -195,7 +192,7 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
       const yy = boxTop - 18 - i * rowH;
       text(label, rx, yy, 8, regular, MUTED);
       text(":", rv - 9, yy, 8, regular, MUTED);
-      text(fit(i === 0 || i === 3 ? bold : regular, value, 9.5, RIGHT - rv - 8), rv, yy, 9.5, i === 0 || i === 3 ? bold : regular);
+      text(fit(i === 0 ? bold : regular, value, 9.5, RIGHT - rv - 8), rv, yy, 9.5, i === 0 ? bold : regular);
     });
     y = boxTop - h - 14;
     if (inv.bill_to === "account" && inv.account_name) {
@@ -224,7 +221,7 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
   y -= 8;
 
   // Totals on the right, amount in words on the left.
-  if (y - 130 < FLOOR) newPage(true);
+  if (y - 80 < FLOOR) newPage(true);
   const labelX = RIGHT - 210;
   const totalsTop = y;
   const row = (label: string, value: string, strong = false, size = 9.5) => {
@@ -237,10 +234,8 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
   hline(y + 11, 0.5, RULE_STRONG, labelX, RIGHT);
   y -= 2;
   row("Total", `Rs. ${money(total)}`, true, 11);
-  row("Paid", money(paid));
-  if (refundDue > 0) row("Refund Due", `Rs. ${money(refundDue)}`, true, 10);
+  if (refundDue > 0) row("To give back", `Rs. ${money(refundDue)}`, true, 10);
   else row(balance > 0 ? "Balance Due" : "Balance", `Rs. ${money(balance)}`, true, 10);
-  const totalsBottom = y;
 
   let wy = totalsTop;
   text("Amount in words", M + 8, wy, 8, bold, TEXT2);
@@ -249,29 +244,6 @@ export async function buildBillPdf(bundle: VisitBundle, opts: { letterhead?: boo
     text(ln, M + 8, wy, 9, regular, INK);
     wy -= 12;
   }
-  y = Math.min(totalsBottom, wy) - 18;
-
-  // Payments received.
-  if (y - 40 - bundle.payments.length * 15 < FLOOR) newPage(true);
-  text("PAYMENTS RECEIVED", M + 8, y, 8, bold, TEXT2);
-  y -= 6;
-  hline(y, 0.5, RULE_STRONG);
-  y -= 14;
-  if (!bundle.payments.length) {
-    text("No payment received yet.", M + 8, y, 9, italic, MUTED);
-    y -= 15;
-  } else {
-    for (const p of bundle.payments) {
-      if (y < FLOOR) newPage(true);
-      const amt = Number(p.amount_inr);
-      text(fmtDate(p.received_at, true), M + 8, y, 9, regular, TEXT2);
-      text(`${amt < 0 ? "Refund, " : ""}${PAYMENT_MODES.find((m) => m.value === p.mode)?.label ?? p.mode}`, M + 170, y, 9);
-      if (p.reference) text(fit(regular, `Ref: ${p.reference}`, 9, COL_AMT - 90 - (M + 270)), M + 270, y, 9, regular, TEXT2);
-      textRight(money(amt), COL_AMT, y, 9);
-      y -= 15;
-    }
-  }
-
   // Every page: signatory, note and footer.
   pages.forEach((pg, i) => {
     page = pg;

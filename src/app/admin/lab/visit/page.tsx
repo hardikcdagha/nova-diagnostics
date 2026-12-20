@@ -22,6 +22,7 @@ import {
   type VisitBundle,
 } from "@/lib/lab/api";
 import { ageInDays, DIFFERENTIAL_CODES, differentialMessage, differentialTotal, evaluateFormula, flagFor, flagLabel, formatAge, formatNumber, formulaContext, hidesReference, parseNumeric, pickRange, rangeText, rupees, type Flag } from "@/lib/lab/logic";
+import { formatDateOnly } from "@/lib/format";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { buildBillPdf } from "@/lib/lab/billPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
@@ -140,6 +141,18 @@ function VisitInner() {
   const [comments, setComments] = useState<Record<string, string>>({});
   // Every staff role publishes directly (no review step); only admins may delete an order.
   const { canEdit } = useStaff();
+  // Offer a corrected release for a date-only change, without editing any result.
+  const reportId = bundle?.visit.report_id;
+  const [release, setRelease] = useState<{ id: string; report_date: string | null } | null>(null);
+  useEffect(() => {
+    if (!reportId || !canEdit) return;
+    let active = true;
+    void staffSupabase.from("reports").select("id, report_date").eq("id", reportId).maybeSingle().then(({ data }) => {
+      if (active && data) setRelease(data);
+    });
+    return () => { active = false; };
+  }, [reportId, canEdit]);
+  const dateChanged = canEdit && release && release.id === reportId && release.report_date !== bundle?.visit.visit_date;
   const [busy, setBusy] = useState<"" | "save" | "verify" | "publish" | "reopen" | "edit">("");
   const [centreName, setCentreName] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -546,11 +559,7 @@ function VisitInner() {
                 {status.label}
               </Badge>
               {v.priority === "urgent" ? <Badge tone="danger">Urgent</Badge> : null}
-              {v.status === "published" && v.published_at ? (
-                <span className="text-sm text-fg-subtle">
-                  on {new Date(v.published_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
-                </span>
-              ) : null}
+              <span className="text-sm text-fg-muted">Date · {formatDateOnly(v.visit_date)}</span>
             </div>
             <p className="mt-1 text-lg font-medium text-fg">{v.patient_name}</p>
             <p className="text-sm text-fg-subtle">
@@ -647,7 +656,7 @@ function VisitInner() {
             <ul className="flex flex-wrap divide-x divide-line text-sm">
               <li className="flex items-center gap-2 px-4 py-2.5">
                 <TestTube2 className="size-4 text-fg-subtle" aria-hidden="true" />
-                {v.collected_at ? `Collected ${new Date(v.collected_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : <b className="text-warning">Sample not collected yet</b>}
+                {v.collected_at ? "Sample collected" : <b className="text-warning">Sample not collected yet</b>}
               </li>
               {groups.map(({ test, sections }) => {
                 const all = sections.flatMap((x) => x.rows).filter((x) => x.p.result_type !== "calculated");
@@ -734,7 +743,7 @@ function VisitInner() {
                 <Button variant="secondary" size="lg" icon={<Save />} loading={busy === "save"} disabled={!dirtyCount} onClick={() => void save()}>
                   Save
                 </Button>
-                {v.status === "published" && !dirtyCount && !toVerify.length ? null : (
+                {v.status === "published" && !dirtyCount && !toVerify.length && !dateChanged ? null : (
                   <Button size="lg" variant="accent" icon={<FileCheck2 />} loading={busy === "publish"} disabled={!filled.length} onClick={() => void publish()}>
                     {v.status === "published" ? "Publish corrected" : "Publish report"}
                   </Button>

@@ -349,7 +349,7 @@ async function rebuildReport(visitId: string, signatures: Awaited<ReturnType<typ
   // Only if nobody has published, revoked or deleted it meanwhile.
   const saved = await db
     .from("reports")
-    .update({ file_path: path, test_name: label.length > 120 ? `${label.slice(0, 117)}...` : label })
+    .update({ file_path: path, report_date: v.visit_date, test_name: label.length > 120 ? `${label.slice(0, 117)}...` : label })
     .eq("id", report.id)
     .eq("file_path", report.file_path)
     .eq("status", "ready")
