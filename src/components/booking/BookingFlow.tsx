@@ -2,29 +2,18 @@
 
 import { useVisit } from "@/components/VisitSelection";
 import { matchesCatalogue } from "@/lib/catalogueSearch";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, CalendarCheck, Check, CheckCircle2, MessageCircle, Phone, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Building2, Home, ArrowLeft, ArrowRight, CalendarCheck, Check, CheckCircle2, MessageCircle, Phone, Search, X } from "lucide-react";
 import { PatientSelect } from "@/components/forms/PatientSelect";
 import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
 import { FileDrop } from "@/components/forms/FileDrop";
 import { bookingDaysAhead, collectionWindows, servicePincodes, siteConfig } from "@/config/site";
-import { packages } from "@/data/packages";
-import { tests } from "@/data/tests";
-import { cn, fastingLabel, getCallUrl, getWhatsappUrl, hasPrice, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
+import { estimate, inr, offer, type BookingQuote, type VisitMode } from "@/lib/booking";
+import { rateRequired, useBookingCatalogue } from "./Catalogue";
+import { Quote } from "./Quote";
+import { cn, fastingLabel, getCallUrl, getWhatsappUrl, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
-/* ---------- Catalogue ---------- */
-
-type Item = { slug: string; name: string; kind: "test" | "package"; fasting: string; price: string; meta: string };
-
-const packageSlugs = new Set(packages.map((p) => p.slug));
-// A package and a test can share a slug (full-body-checkup); the package wins.
-const CATALOGUE: Item[] = [
-  ...packages.map((p) => ({ slug: p.slug, name: p.name, kind: "package" as const, fasting: p.fasting, price: p.price, meta: `${p.includedTests.length} test groups` })),
-  ...tests.filter((t) => !packageSlugs.has(t.slug)).map((t) => ({ slug: t.slug, name: t.name, kind: "test" as const, fasting: t.fasting, price: t.price, meta: `${t.category} · ${t.sampleType}` })),
-];
-const bySlug = new Map(CATALOGUE.map((i) => [i.slug, i]));
-
-const STEPS = ["Tests", "Address", "Patient", "Date and time", "Review"] as const;
+const STEPS = ["Tests", "Visit", "Patient", "Date and time", "Review"] as const;
 type Mode = "items" | "prescription" | "unsure";
 
 /* ---------- Dates in India time ---------- */
@@ -75,6 +64,11 @@ type Account = { userId: string; email: string; name: string; phone: string; fam
 type Address = { pincode: string; house: string; building: string; locality: string; landmark: string };
 
 export function BookingFlow() {
+  const { items: catalogue, bySlug, ready, error: pricesFailed, refresh } = useBookingCatalogue();
+  const [visit, setVisit] = useState<VisitMode>("lab");
+  const lab = visit === "lab";
+  const requestId = useRef<string | null>(null);
+  const [receipt, setReceipt] = useState<BookingQuote | null>(null);
   const [step, setStep] = useState(0);
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState<Mode>("items");
@@ -130,7 +124,7 @@ export function BookingFlow() {
     if (!account) return;
     if (key === "me") {
       setFamilyId(null);
-      setPatient((p) => ({ ...p, name: account.name || p.name, mobile: account.phone || p.mobile, email: account.email || p.email }));
+      setPatient((p) => ({ ...p, name: account.name, age: "", sex: "", mobile: account.phone, email: account.email }));
       return;
     }
     if (key === "other") {
@@ -151,33 +145,40 @@ export function BookingFlow() {
     });
   };
 
+  const prefilled = useRef(false);
   // Prefill from links: /book/?item=cbc or ?pincode=400703
   useEffect(() => {
+    if (prefilled.current) return;
+    prefilled.current = true;
     const params = new URLSearchParams(window.location.search);
     const item = params.get("item");
     // Several at once, e.g. from the prescription reader: ?items=cbc,lipid-profile
-    const many = (params.get("items") ?? "").split(",").map((x) => x.trim()).filter((x) => bySlug.has(x));
+    const many = (params.get("items") ?? "").split(",").map((x) => x.trim()).filter((x) => bySlug.has(x) || rateRequired(x));
     const pin = params.get("pincode");
+    const home = pin || params.get("visit") === "home";
     void Promise.resolve().then(() => {
-      const incoming = many.length ? many : item && bySlug.has(item) ? [item] : [];
+      const incoming = many.length ? many : item && (bySlug.has(item) || rateRequired(item)) ? [item] : [];
+      if (home) setVisit("home");
       if (incoming.length) setSelected(previous => [...new Set([...previous, ...incoming])]);
       if (pin && /^\d{6}$/.test(pin)) setAddress((a) => ({ ...a, pincode: pin }));
       setNow(istParts());
     });
-  }, [setSelected]);
+  }, [setSelected, bySlug]);
 
   const days = useMemo(() => nextDays(bookingDaysAhead, now.date), [now.date]);
   const area = servicePincodes[address.pincode];
   const items = mode === "items" ? selected.map((s) => bySlug.get(s)!).filter(Boolean) : [];
-  const fastingItems = items.filter((i) => !/^no$/i.test(i.fasting.trim()));
-  const allPriced = items.length > 0 && items.every((i) => hasPrice(i.price));
+  const fastingItems = items.filter(i => /^yes$|fasting required/i.test(i.fasting));
+  const missing = mode === "items" ? selected.filter(slug => !bySlug.has(slug) || (rateRequired(slug) && !bySlug.get(slug)?.rate)) : [];
+  const quote = estimate(items.map(i => i.rate), visit);
+  const fullAddress = lab ? siteConfig.address : [address.house, address.building, address.locality, address.landmark ? "Landmark: " + address.landmark : "", area && area + " " + address.pincode].filter(Boolean).map(s => s!.trim()).join(", ");
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const pool = CATALOGUE.filter((i) => !selected.includes(i.slug));
-    if (!q) return pool.filter((i) => i.kind === "package").slice(0, 4).concat(pool.filter((i) => siteConfig.popularTests.includes(i.slug)).slice(0, 4));
-    return pool.filter(i => matchesCatalogue(q, i.slug, i.name, i.meta));
-  }, [query, selected]);
+    const pool = catalogue.filter((i) => !selected.includes(i.slug));
+    if (!q) return pool.filter(i => siteConfig.popularTests.includes(i.slug)).slice(0, 6);
+    return pool.filter(i => matchesCatalogue(q, i.slug, i.name, i.meta, i.rate?.code ?? "", i.rate?.name ?? ""));
+  }, [query, selected, catalogue]);
 
   const slotAvailable = (w: string, current = now) =>
     date > current.date || (date === current.date && windowStart(w) > current.minutes + 90);
@@ -188,9 +189,10 @@ export function BookingFlow() {
     const e: Record<string, string> = {};
     if (s === 0) {
       if (mode === "items" && selected.length === 0) e.items = "Add at least one test or package, or choose another option below.";
+      if (mode === "items" && missing.length) e.items = "Check the test prices before continuing.";
       if (mode === "prescription" && !file) e.file = fileError || "Add a photo or PDF of the prescription.";
     }
-    if (s === 1) {
+    if (s === 1 && !lab) {
       if (!/^\d{6}$/.test(address.pincode)) e.pincode = "Enter your 6-digit pincode.";
       else if (!area) e.pincode = "We don't collect at this pincode yet.";
       if (!address.house.trim()) e.house = "Enter the flat or house number.";
@@ -221,6 +223,7 @@ export function BookingFlow() {
 
   const edit = (index: number) => {
     setEditing(true);
+    setConsent(false);
     setStep(index);
     setErrors({});
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -234,6 +237,7 @@ export function BookingFlow() {
   const back = () => {
     setErrors({});
     setEditing(false);
+    setConsent(false);
     setStep((s) => Math.max(s - 1, 0));
     window.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -244,6 +248,8 @@ export function BookingFlow() {
     mode === "items" ? items.map((i) => i.name).join(", ") : mode === "prescription" ? "As per attached prescription" : "Not sure yet. Please call to advise";
 
   const submit = async () => {
+    if (submitting) return;
+    if (missing.length) { edit(0); return; }
     // A slot can expire while the patient is on the review screen.
     if (!validate(3)) {
       setEditing(true);
@@ -255,7 +261,13 @@ export function BookingFlow() {
     setSubmitting(true);
     setSubmitError("");
     try {
-      const { supabase } = await import("@/lib/supabase/client");
+      const { patientSupabase: supabase } = await import("@/lib/supabase/patientClient");
+      const session = (await supabase.auth.getSession()).data.session;
+      if (session?.user.id !== account?.userId) {
+        setSubmitError("Your sign-in changed. Please reopen booking to confirm the account.");
+        return;
+      }
+      requestId.current ??= crypto.randomUUID();
       const mobile = normalizeIndianMobile(patient.mobile);
       let prescriptionFilePath: string | null = null;
       if (mode === "prescription" && file) {
@@ -266,10 +278,6 @@ export function BookingFlow() {
         if (error) throw error;
         prescriptionFilePath = data.path;
       }
-      const fullAddress = [address.house, address.building, address.locality, address.landmark ? `Landmark: ${address.landmark}` : "", `${area} ${address.pincode}`]
-        .map((x) => x.trim())
-        .filter(Boolean)
-        .join(", ");
       const noteLines = [
         `Patient: ${patient.age} y, ${patient.sex}.`,
         fastingItems.length ? `Fasting needed for: ${fastingItems.map((i) => i.name).join(", ")}.` : "",
@@ -278,10 +286,12 @@ export function BookingFlow() {
       ].filter(Boolean);
 
       const row = {
+        id: requestId.current,
+        visit_mode: visit,
         full_name: patient.name.trim(),
         mobile,
         email: patient.email.trim().toLowerCase() || null,
-        area_location: `${address.locality.trim()}, ${area} (${address.pincode})`,
+        area_location: lab ? "Nova Diagnostics, Vashi" : `${address.locality.trim()}, ${area} (${address.pincode})`,
         full_address: fullAddress,
         preferred_date: date,
         preferred_time_slot: slot,
@@ -289,29 +299,41 @@ export function BookingFlow() {
         fasting_preference: fastingItems.length ? `Fasting required (${fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")})` : null,
         notes: noteLines.join("\n"),
         prescription_file_path: prescriptionFilePath,
-        pincode: address.pincode,
+        pincode: lab ? null : address.pincode,
         patient_age: Number(patient.age),
         patient_sex: patient.sex.toLowerCase(),
-        items: mode === "items" ? items.map((i) => ({ slug: i.slug, kind: i.kind, name: i.name })) : [],
+        items: mode === "items" ? items.map((i) => ({ slug: i.slug, kind: i.kind, name: i.name, code: i.rate?.code, price_inr: i.rate?.price_inr })) : [],
         booking_source: account ? "website_account" : "website",
       };
-      let insertError: { code?: string; message: string } | null = null;
-      if (account) {
-        // Linked to the account (the database only allows linking to your own account and family).
-        const { patientSupabase } = await import("@/lib/supabase/patientClient");
-        const linked = await patientSupabase.from("home_collection_requests").insert({ ...row, account_user_id: account.userId, family_member_id: familyId });
-        insertError = linked.error;
-        if (insertError) console.warn("[Booking] linked insert failed, sending unlinked:", insertError.message);
+      // A retry uses the same UUID, even when the previous response was lost.
+      // Never silently change a signed-in patient's request into a guest one.
+      const { error } = await supabase.from("home_collection_requests").insert({
+        ...row, account_user_id: account?.userId ?? null, family_member_id: familyId,
+      });
+      if (error) {
+        if (error.message.includes("BOOKING_PRICE_CHANGED")) {
+          setConsent(false);
+          setEditing(false);
+          setStep(0);
+          refresh();
+          setErrors({ items: "A lab price or test changed. Please check your updated selection." });
+          window.scrollTo(0, 0);
+          return;
+        }
+        if (error.message.includes("Choose a new visit date")) {
+          setNow(istParts());
+          setSlot("");
+          edit(3);
+          setErrors({ slot: "Please select a new time window." });
+          return;
+        }
+        if (error.code === "23505") {
+          setSubmitError("This request may already be with Nova. Check your bookings or call the lab before trying again.");
+          return;
+        }
+        throw error;
       }
-      if (!account || insertError) {
-        const res = await supabase.from("home_collection_requests").insert(row);
-        insertError = res.error;
-      }
-      if (insertError) {
-        console.error("[Booking] insert failed:", insertError.code, insertError.message);
-        if (prescriptionFilePath) await supabase.storage.from("home-collection-prescriptions").remove([prescriptionFilePath]);
-        throw insertError;
-      }
+      setReceipt(quote);
       if (mode === "items") setSelected([]);
       setSubmittedTests(whatLabel);
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -327,7 +349,7 @@ export function BookingFlow() {
   /* ---------- Done ---------- */
 
   if (submittedTests) {
-    const waText = `Hello Nova Diagnostics, I just booked a home collection for ${patient.name.trim()} on ${dayLabel?.weekday} ${dayLabel?.day}, ${slot}.`;
+    const waText = `Hello Nova Diagnostics, I requested a ${lab ? "lab visit" : "home collection"} on ${dayLabel?.weekday} ${dayLabel?.day}, ${slot}.`;
     return (
       <Shell>
         <div role="status" className="mx-auto flex max-w-xl flex-col items-center rounded-2xl border border-success-line bg-surface p-8 text-center shadow-sm sm:p-10">
@@ -343,10 +365,12 @@ export function BookingFlow() {
             <Row label="When">
               {dayLabel?.weekday} {dayLabel?.day}, {slot}
             </Row>
-            <Row label="Where">{area}</Row>
+            <Row label="Visit">{lab ? "Nova Diagnostics, Vashi" : "Home collection · " + area}</Row>
             <Row label="Tests">{submittedTests}</Row>
           </dl>
 
+          {receipt && <div className="mt-5 w-full text-left"><Quote quote={receipt} visit={visit} lines /></div>}
+          {account && <Button className="mt-5" href="/patient/bookings/">View my bookings</Button>}
           <div className="mt-6 grid w-full min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Button href={getWhatsappUrl(waText)} variant="secondary" block icon={<MessageCircle />}>
               WhatsApp the lab
@@ -392,9 +416,9 @@ export function BookingFlow() {
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-xs sm:p-8">
           {step === 0 ? (
-            <StepTitle title="Book a home collection" text="Choose tests, upload a prescription or ask for help." />
+            <StepTitle title="Book a test" text="Choose your tests first. Then visit our Vashi lab or request free home collection." />
           ) : step === 1 ? (
-            <StepTitle title="Where should we collect?" text="Home collection in Vashi and nearby areas." />
+            <StepTitle title="Choose your visit" text="Compare both options for the same tests. Pay when your sample is collected." />
           ) : step === 2 ? (
             <StepTitle title="Who is the test for?" text="Age and sex are needed to read results against the right normal ranges." />
           ) : step === 3 ? (
@@ -436,6 +460,10 @@ export function BookingFlow() {
 
                 {mode === "items" ? (
                   <div className="flex flex-col gap-4">
+                    <p className="text-sm text-accent">{offer}</p>
+                    {pricesFailed ? <Alert tone="warning">Prices could not load. <button className="font-semibold underline" onClick={refresh}>Retry prices</button></Alert>
+                      : !ready ? <p role="status">Checking lab prices…</p>
+                      : missing.length > 0 && <Alert tone="warning">A selected test is no longer available. <button className="underline" onClick={() => setSelected(selected.filter(s => !missing.includes(s)))}>Remove unavailable tests</button></Alert>}
                     {items.length ? (
                       <ul className="flex flex-col divide-y divide-line rounded-xl border border-line" aria-label="Selected">
                         {items.map((i) => (
@@ -447,7 +475,7 @@ export function BookingFlow() {
                               </span>
                             </span>
                             <span className="flex items-center gap-3">
-                              {hasPrice(i.price) ? <span className="tabular font-semibold text-fg">{i.price}</span> : null}
+                              {i.rate ? <span className="tabular-nums font-semibold text-fg">{inr(i.rate.price_inr)}</span> : <span className="text-sm">Ask Nova</span>}
                               <button
                                 type="button"
                                 onClick={() => setSelected((s) => s.filter((x) => x !== i.slug))}
@@ -487,10 +515,10 @@ export function BookingFlow() {
                       <ul className="mt-2 grid gap-2 sm:grid-cols-2">
                         {results.map((i) => (
                           <li key={i.slug}>
-                            <button
+                            <button disabled={rateRequired(i.slug) && !i.rate}
                               type="button"
                               onClick={() => {
-                                setSelected((s) => [...s, i.slug]);
+                                setSelected((s) => s.includes(i.slug) ? s : [...s, i.slug]);
                                 setQuery("");
                                 setErrors((e) => ({ ...e, items: "" }));
                               }}
@@ -500,7 +528,7 @@ export function BookingFlow() {
                                 <span className="block wrap-anywhere font-medium text-fg">{i.name}</span>
                                 <span className="block wrap-anywhere text-sm text-fg-subtle">{i.meta}</span>
                               </span>
-                              <span className="shrink-0 text-sm font-semibold text-accent">Add</span>
+                              <span className="shrink-0 text-right text-sm font-semibold text-accent"><span className="block text-fg">{i.rate ? inr(i.rate.price_inr) : "Ask Nova"}</span>+ Add</span>
                             </button>
                           </li>
                         ))}
@@ -526,13 +554,33 @@ export function BookingFlow() {
                     />
                   </Field>
                 ) : (
-                  <Alert tone="info">No problem. Carry on with your address and time, and the lab team will call to suggest the right tests and confirm the price.</Alert>
+                  <Alert tone="info">Choose your visit and preferred time. The lab team will call to discuss your request and confirm pricing.</Alert>
                 )}
               </>
             ) : null}
 
             {step === 1 ? (
               <>
+                <fieldset className="grid gap-3 sm:grid-cols-2">
+                  <legend className="sr-only">Visit type</legend>
+                  {(["lab", "home"] as const).map(option => {
+                    const amount = estimate(items.map(i => i.rate), option);
+                    const Icon = option === "lab" ? Building2 : Home;
+                    return <label key={option} className={cn("flex min-w-0 cursor-pointer flex-col gap-2 rounded-2xl border p-4 focus-within:ring-2 focus-within:ring-primary",
+                      visit === option ? "border-primary bg-surface-muted" : "border-line-strong bg-canvas")}>
+                      <span className="flex items-center gap-2 font-semibold"><Icon size={19} className="text-accent" aria-hidden />
+                        {option === "lab" ? "Visit the lab" : "Home collection"}
+                        <input className="ml-auto size-4 shrink-0 accent-primary" type="radio" name="visit" value={option} checked={visit === option}
+                          onChange={() => { setVisit(option); setErrors({}); setConsent(false); }} />
+                      </span>
+                      {amount.total !== null && <strong className="text-2xl tabular-nums">{inr(amount.total)}</strong>}
+                      <span className="text-sm text-fg-muted">{option === "home" ? "Free collection in covered areas. No minimum." :
+                        amount.discount ? "Save " + inr(amount.discount) + " with the online offer." : offer}</span>
+                    </label>;
+                  })}
+                </fieldset>
+                {lab ? <div className="border-t border-line pt-5"><p className="font-semibold">Nova Diagnostics, Vashi</p>
+                  <p className="mt-1 text-sm leading-6 text-fg-muted">{siteConfig.address}</p></div> : <>
                 <div className="grid gap-5 sm:grid-cols-[12rem_1fr] sm:items-start">
                   <Field id="bk-pincode" label="Pincode" required error={errors.pincode}>
                     <Input
@@ -573,6 +621,7 @@ export function BookingFlow() {
                   <TextField clear={clear} id="locality" label="Street, sector or area" value={address.locality} error={errors.locality} onChange={(v) => setAddress((a) => ({ ...a, locality: v }))} autoComplete="address-line2" />
                   <TextField clear={clear} id="landmark" label="Landmark" optional value={address.landmark} onChange={(v) => setAddress((a) => ({ ...a, landmark: v }))} />
                 </div>
+                </>}
               </>
             ) : null}
 
@@ -690,7 +739,7 @@ export function BookingFlow() {
                 </div>
                 {fastingItems.length ? (
                   <Alert tone="warning" title="Fasting needed">
-                    {fastingItems.map((i) => i.name).join(", ")} {fastingItems.length === 1 ? "needs" : "need"} fasting ({fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")}). Water is fine. A morning window is easiest.
+                    {fastingItems.map((i) => i.name).join(", ")} {fastingItems.length === 1 ? "needs" : "need"} fasting ({fastingItems.map((i) => fastingLabel(i.fasting)).join("; ")}). Confirm preparation with Nova before your visit.
                   </Alert>
                 ) : null}
               </>
@@ -702,8 +751,8 @@ export function BookingFlow() {
                   <Row label="Tests" action={() => edit(0)}>
                     {whatLabel}
                   </Row>
-                  <Row label="Address" action={() => edit(1)}>
-                    {[address.house, address.building, address.locality, address.landmark && `near ${address.landmark}`, `${area} ${address.pincode}`].filter(Boolean).join(", ")}
+                  <Row label="Visit" action={() => edit(1)}>
+                    {lab ? "Lab visit" : "Free home collection"} · {fullAddress}
                   </Row>
                   <Row label="Patient" action={() => edit(2)}>
                     {patient.name}, {patient.age} y, {patient.sex} · {normalizeIndianMobile(patient.mobile)}
@@ -712,8 +761,10 @@ export function BookingFlow() {
                   <Row label="When" action={() => edit(3)}>
                     {dayLabel?.weekday} {dayLabel?.day}, {slot}
                   </Row>
-                  <Row label="Payment">Pay at collection{allPriced ? "" : ". The lab confirms the price when it calls."}</Row>
                 </dl>
+                <div className="rounded-xl border border-line bg-canvas p-4"><Quote quote={quote} visit={visit} lines />
+                  {quote.total === null && <p className="mt-2 text-sm text-fg-muted">Nova will confirm any unpriced items before your visit.</p>}
+                </div>
                 <Field id="bk-notes" label="Anything we should know?" optional>
                   <Textarea id="bk-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Building access, preferred language, elderly patient, etc." />
                 </Field>
@@ -769,7 +820,7 @@ export function BookingFlow() {
                 <dt className="text-fg-subtle">Tests</dt>
                 <dd className="text-fg">{mode === "items" ? (items.length ? items.map((i) => i.name).join(", ") : "None added yet") : whatLabel}</dd>
               </div>
-              {area ? (
+              {!lab && area ? (
                 <div>
                   <dt className="text-fg-subtle">Area</dt>
                   <dd className="text-fg">
@@ -785,11 +836,15 @@ export function BookingFlow() {
                   </dd>
                 </div>
               ) : null}
-              <div>
-                <dt className="text-fg-subtle">Home collection</dt>
-                <dd className="text-fg">Pay at collection</dd>
-              </div>
             </dl>
+            <div className="mt-4 border-t border-line pt-4" aria-live="polite">
+              {step === 0 ? quote.total !== null ? <dl className="grid gap-2 text-sm tabular-nums">
+                <div className="flex justify-between"><dt>Visit the lab</dt><dd className="font-semibold">{inr(estimate(quote.tests,"lab").total!)}</dd></div>
+                <div className="flex justify-between"><dt>Free home collection</dt><dd className="font-semibold">{inr(quote.subtotal)}</dd></div>
+              </dl> : <p className="text-sm text-fg-muted">{items.length ? "Nova will confirm unpriced items." : "Free home collection or visit the lab."}</p>
+              : <><p className="mb-3 font-semibold">{lab ? "Visit the lab" : "Home collection"}</p>
+                {step !== 4 && <Quote quote={quote} visit={visit} />}</>}
+            </div>
           </div>
           <div className="rounded-2xl border border-line bg-canvas p-5 text-sm">
             <p className="font-semibold text-fg">Prefer to talk?</p>

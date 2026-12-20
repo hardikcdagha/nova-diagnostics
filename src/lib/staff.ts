@@ -23,8 +23,8 @@ type QueueConfig = {
 export const QUEUES: Record<QueueKind, QueueConfig> = {
   home: {
     table: "home_collection_requests",
-    title: "Home collections",
-    singular: "home collection",
+    title: "Test bookings",
+    singular: "booking",
     path: "/admin/home-collections",
     statuses: ["New", "Viewed", "Called", "Confirmed", "Sample Collected", "Completed", "Cancelled", "No Response"],
     done: ["Completed", "Cancelled", "No Response"],

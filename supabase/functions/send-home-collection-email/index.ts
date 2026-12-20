@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
     // ── 3. Fetch home collection request ──────────────────────────────────
     const { data: hcr, error: fetchErr } = await supabase
       .from("home_collection_requests")
-      .select("id, full_name, email, mobile, confirmed_date, confirmed_time_slot, confirmed_address, confirmed_test_package, fasting_instructions, patient_instructions")
+      .select("id, full_name, email, mobile, visit_mode, booking_quote, test_package_required, confirmed_date, confirmed_time_slot, confirmed_address, confirmed_test_package, fasting_instructions, patient_instructions")
       .eq("id", requestId)
       .maybeSingle();
 
@@ -101,16 +101,28 @@ Deno.serve(async (req) => {
     const name = hcr.full_name ?? "Patient";
     const date = fmtDate(hcr.confirmed_date);
     const time = hcr.confirmed_time_slot ?? "—";
+    const lab = hcr.visit_mode === "lab";
+    const appointment = lab ? "Lab Visit" : "Home Collection";
+    const arrival = lab ? "Please arrive at the lab" : "Please be available at the given address";
     const address = hcr.confirmed_address ?? "—";
     const tests = hcr.confirmed_test_package ?? "—";
     const fasting = hcr.fasting_instructions ?? null;
     const instructions = hcr.patient_instructions ?? null;
 
+    const quote = hcr.booking_quote;
+    const sameTests = tests === hcr.test_package_required;
+    const money = (amount: number) => amount.toLocaleString("en-IN", {
+      style: "currency", currency: "INR", minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    });
     const detailsRows = [
       { label: "Date", value: date },
       { label: "Time Slot", value: time },
-      { label: "Collection Address", value: address },
+      { label: lab ? "Lab Address" : "Collection Address", value: address },
       { label: "Tests / Package", value: tests },
+      ...(sameTests && typeof quote?.total === "number" ? [{
+        label: lab ? "Estimate at the lab" : "Estimate at collection",
+        value: money(quote.total) + (quote.discount ? " (includes " + money(quote.discount) + " off)" : lab ? "" : " (free home collection)"),
+      }] : []),
       ...(fasting ? [{ label: "Fasting Instructions", value: fasting }] : []),
       ...(instructions ? [{ label: "Additional Instructions", value: instructions }] : []),
     ];
@@ -134,18 +146,18 @@ Deno.serve(async (req) => {
         <tr>
           <td style="background:#061A33;border-radius:12px 12px 0 0;padding:28px 36px;">
             <p style="margin:0;color:#67e8f9;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">Nova Diagnostics</p>
-            <h1 style="margin:8px 0 0;color:#ffffff;font-size:22px;font-weight:600;">Home Collection Appointment</h1>
+            <h1 style="margin:8px 0 0;color:#ffffff;font-size:22px;font-weight:600;">${appointment} Appointment</h1>
           </td>
         </tr>
         <tr>
           <td style="background:#ffffff;padding:32px 36px;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;">
             <p style="margin:0 0 20px;color:#1e293b;font-size:15px;">Dear <strong>${escapeHtml(name)}</strong>,</p>
-            <p style="margin:0 0 24px;color:#475569;font-size:15px;">Your home sample collection appointment has been confirmed. Please find the details below:</p>
+            <p style="margin:0 0 24px;color:#475569;font-size:15px;">Your ${appointment.toLowerCase()} appointment has been confirmed. Please find the details below:</p>
             <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:28px;border-collapse:collapse;">
               ${detailsHtml}
             </table>
             <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:14px 20px;margin-bottom:28px;">
-              <p style="margin:0;color:#92400e;font-size:13px;">&#9200; Please be available at the given address <strong>10 minutes before</strong> your scheduled time slot.</p>
+              <p style="margin:0;color:#92400e;font-size:13px;">&#9200; ${arrival} <strong>10 minutes before</strong> your scheduled time slot.</p>
             </div>
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:0 0 24px;">
             <p style="margin:0;color:#64748b;font-size:13px;">For any changes or assistance, please contact us at <strong>+91 8433706778</strong> (Call / WhatsApp).</p>
@@ -164,7 +176,7 @@ Deno.serve(async (req) => {
 </html>`;
 
     const textBody =
-      `Dear ${name},\n\nYour home sample collection appointment has been confirmed.\n\n${detailsText}\n\nPlease be available at the given address 10 minutes before your scheduled time.\n\nFor assistance, contact +91 8433706778.\n\nRegards,\nNova Diagnostics`;
+      `Dear ${name},\n\nYour ${appointment.toLowerCase()} appointment has been confirmed.\n\n${detailsText}\n\n${arrival} 10 minutes before your scheduled time.\n\nFor assistance, contact +91 8433706778.\n\nRegards,\nNova Diagnostics`;
 
     // ── 6. Send via Resend ─────────────────────────────────────────────────
     const sendRes = await fetch("https://api.resend.com/emails", {
@@ -176,7 +188,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         from: "Nova Diagnostics <contact@novadiagnosticslab.com>",
         to: [hcr.email],
-        subject: "Your Home Collection Appointment — Nova Diagnostics",
+        subject: `Your ${appointment} Appointment — Nova Diagnostics`,
         html: htmlBody,
         text: textBody,
       }),

@@ -25,7 +25,7 @@ const terms = [
   },
   {
     title: "Prices",
-    body: "Prices may change and should be confirmed with the lab before sample collection or visit.",
+    body: "Online lab bookings receive 5% off priced tests totalling ₹500 or more, up to ₹100 per booking. Home collection is free in covered areas with no minimum and does not receive the lab discount. Nova confirms availability, preparation and any unpriced items. Pay at the lab or at collection. If tests change, confirm the revised total before collection.",
   },
   {
     title: "Home collection",

@@ -4,7 +4,7 @@ import { BookingFlow } from "@/components/booking/BookingFlow";
 export const metadata: Metadata = {
   title: "Book a test",
   description:
-    "Book a blood test or health package with home sample collection in Vashi and nearby Navi Mumbai. Choose your tests, address, date and time.",
+    "Check test prices, book a visit at Nova Diagnostics in Vashi or request free home collection in covered areas.",
   alternates: { canonical: "/book" },
 };
 

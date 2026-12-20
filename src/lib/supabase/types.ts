@@ -1,3 +1,4 @@
+import type { BookingQuote, VisitMode } from "@/lib/booking";
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
 
 export interface Database {
@@ -104,6 +105,8 @@ export interface Database {
       };
       home_collection_requests: {
         Row: {
+          visit_mode?: VisitMode | null;
+          booking_quote?: BookingQuote | null;
           id: string;
           full_name: string;
           mobile: string;

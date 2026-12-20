@@ -1,3 +1,4 @@
+import { VisitSelection } from "@/components/VisitSelection";
 import type { Metadata, Viewport } from "next";
 import { Inter, Newsreader } from "next/font/google";
 import { siteConfig } from "@/config/site";
@@ -48,7 +49,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-IN" className={`${inter.variable} ${newsreader.variable}`}>
-      <body>{children}</body>
+      <body><VisitSelection>{children}</VisitSelection></body>
     </html>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useVisit } from "@/components/VisitSelection";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -42,6 +44,7 @@ export function AccountFrame({
   const [expanded, setExpanded] = useState(false);
   const pathname = usePathname() ?? "";
   const { confirm } = useFeedback();
+  const { setSelected, setCompare, setFilters } = useVisit();
   const here = (href: string) => {
     const path = pathname.replace(/\/$/, "");
     const target = href.replace(/\/$/, "");
@@ -51,6 +54,9 @@ export function AccountFrame({
   const signOut = async () => {
     const ok = await confirm({ title: "Sign out?", description: "You can sign back in any time with your email.", confirmLabel: "Sign out" });
     if (!ok) return;
+    setSelected([]);
+    setCompare([]);
+    setFilters({});
     await supabase.auth.signOut({ scope: "local" });
   };
 
@@ -113,7 +119,7 @@ export function AccountFrame({
 
         <div className="hidden rounded-lg border border-line bg-surface p-4 lg:block">
           <p className="text-sm font-semibold text-fg">Need a test?</p>
-          <p className="mt-1 text-sm text-fg-subtle">Home collection in Vashi and nearby.</p>
+          <p className="mt-1 text-sm text-fg-subtle">See prices and choose a lab visit or free home collection.</p>
           <Button href="/book/" size="sm" className="mt-3" block icon={<CalendarCheck />}>
             Book a test
           </Button>

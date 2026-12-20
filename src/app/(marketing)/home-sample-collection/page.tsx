@@ -44,11 +44,12 @@ export default function HomeSampleCollectionPage() {
       <Breadcrumbs items={[{ label: "Home collection" }]} />
       <h1>Home collection</h1>
       <p className="max-w-2xl text-fg-muted">
-        Tell us where and when you’d like a visit. Nova will confirm availability, price and preparation before sending a collector.
+        Home collection is free in covered areas, with no minimum spend. Nova confirms your tests, preparation and time before the visit.
       </p>
+      <Button className="mt-5" href="/book/?visit=home">Choose tests and see prices</Button>
       <div className="nova-contact-grid">
         <section id="book" className="min-w-0 scroll-mt-24">
-          <h2 className="mb-5">Request a visit</h2>
+          <h2 className="mb-5">Request a callback instead</h2>
           <HomeCollectionForm />
         </section>
         <section className="min-w-0">

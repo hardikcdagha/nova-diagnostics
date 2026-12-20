@@ -56,7 +56,7 @@ function slotMinutes(slot: string | null) {
 }
 
 const KIND_META: Record<QueueKind, { label: string; icon: typeof Home }> = {
-  home: { label: "Home collection", icon: Home },
+  home: { label: "Test booking", icon: Home },
   prescription: { label: "Prescription", icon: ScrollText },
   enquiry: { label: "Enquiry", icon: ClipboardList },
 };

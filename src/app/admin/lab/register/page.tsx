@@ -1,5 +1,7 @@
 "use client";
 
+import { labSavings, type BookingQuote } from "@/lib/booking";
+
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -177,6 +179,8 @@ function LabRegisterForm() {
   const [nameTyped, setNameTyped] = useState(false);
   const [nameActive, setNameActive] = useState(-1);
   const [priceListId, setPriceListId] = useState("");
+  const [onlineLab, setOnlineLab] = useState(false);
+  const [bookingWarning, setBookingWarning] = useState("");
   const [homeId, setHomeId] = useState<string | null>(null);
   // An earlier date for the order and its report; null is today, so a form left open overnight never keeps yesterday's date.
   const [orderDate, setOrderDate] = useState<string | null>(null);
@@ -407,28 +411,51 @@ function LabRegisterForm() {
     };
   }, [editId]);
 
-  // Start from a home-collection booking: /admin/lab/register/?home=<id>
+  // The original inbox URL handles both kinds of booking: /admin/lab/register/?home=<id>
   useEffect(() => {
     const id = search.get("home");
-    if (!id) return;
+    if (!id || !master || editId) return;
+    let active = true;
     void (async () => {
       const { data } = await staffSupabase.from("home_collection_requests").select("*").eq("id", id).maybeSingle();
-      if (!data) return;
+      if (!active) return;
+      if (!data || ["Cancelled", "Completed", "No Response"].includes(data.status)) {
+        setLoadError("This booking is unavailable or closed. Please check Test bookings.");
+        return;
+      }
       const r = data as Record<string, unknown>;
+      const lab = r.visit_mode === "lab";
       setHomeId(id);
+      setOnlineLab(lab);
+      const quote = r.booking_quote as BookingQuote | null;
+      const changed = r.confirmed_test_package && r.confirmed_test_package !== r.test_package_required;
+      if (quote && !changed) {
+        const lines: Picked[] = [];
+        for (const line of quote.tests) {
+          const test = master.tests.find(t => t.code === line.code && t.is_active);
+          if (test) lines.push({ test, price: line.price_inr,
+            ...(Number(test.price_inr) !== line.price_inr ? { typed: String(line.price_inr) } : {}) });
+        }
+        setPicked(lines);
+        if (lines.length !== quote.tests.length || quote.total === null)
+          setBookingWarning("Some tests need review. Confirm the final selection and total with the patient.");
+        else if (lines.some(line => line.typed))
+          setBookingWarning("Current rates differ. The original booking prices are shown. Confirm before billing.");
+      } else if (changed) setBookingWarning("Confirmed tests changed. Select them manually and confirm the revised bill.");
       setP((x) => ({
         ...x,
         name: String(r.full_name ?? ""),
         mobile: String(r.mobile ?? ""),
         email: String(r.email ?? ""),
-        address: String(r.confirmed_address ?? r.full_address ?? r.area_location ?? ""),
+        address: lab ? "" : String(r.confirmed_address ?? r.full_address ?? r.area_location ?? ""),
         years: r.patient_age != null ? String(r.patient_age) : x.years,
         sex: (["female", "male", "other"].includes(String(r.patient_sex)) ? r.patient_sex : x.sex) as Sex | "",
-        notes: r.test_package_required ? `Booked: ${String(r.test_package_required)}` : x.notes,
+        notes: r.confirmed_test_package || r.test_package_required ? `Booked: ${String(r.confirmed_test_package || r.test_package_required)}` : x.notes,
       }));
       clearPrefillUrl();
     })();
-  }, [search]);
+    return () => { active = false; };
+  }, [search, master, editId]);
 
   // One standard rate per test, set on the Test prices page.
   const priceFor = (t: LabTest) => Number(t.price_inr);
@@ -491,7 +518,7 @@ function LabRegisterForm() {
   const resetLinePrice = (id: string) => setPicked((list) => list.map((x) => (x.test.id === id ? { test: x.test, price: priceFor(x.test) } : x)));
 
   const subtotal = picked.reduce((s, x) => s + x.price, 0);
-  const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
+  const disc = onlineLab ? labSavings(subtotal) : Math.min(Math.max(Number(discount) || 0, 0), subtotal);
   const total = subtotal - disc;
   // On an order being edited, money already received stays; only what is typed now is added.
   const paidBefore = editing ? paidOn(editing.bundle) : 0;
@@ -825,7 +852,7 @@ function LabRegisterForm() {
       doctor_name: doctorMatch ? `${doctorMatch.name}${doctorMatch.qualification ? `, ${doctorMatch.qualification}` : ""}` : p.doctor.trim() || null,
       // The form doesn't ask about the sample: every order is the main lab's, routine and collected now.
       centre_id: null,
-      sample_source: homeId ? "home" : "lab",
+      sample_source: homeId && !onlineLab ? "home" : "lab",
       home_collection_id: homeId,
       priority: "routine",
       clinical_notes: p.notes.trim() || null,
@@ -833,7 +860,7 @@ function LabRegisterForm() {
       price_list_id: priceListId || null,
       tests: picked.map((x) => ({ test_id: x.test.id, price_inr: x.price })),
       discount_inr: disc,
-      discount_note: discountNote.trim() || null,
+      discount_note: onlineLab ? (disc ? "Online lab visit" : null) : discountNote.trim() || null,
       bill_to: "patient",
       account_name: null,
       payment: paying > 0 ? { amount_inr: paying, mode, reference: reference.trim() || null } : null,
@@ -953,6 +980,8 @@ function LabRegisterForm() {
     setPayAmount(null);
     setReference("");
     setHomeId(null);
+    setOnlineLab(false);
+    setBookingWarning("");
     setOrderDate(null);
     setErrors({});
   };
@@ -1150,7 +1179,7 @@ function LabRegisterForm() {
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          {homeId ? <Badge tone="info">From a home-collection booking</Badge> : null}
+          {homeId ? <Badge tone="info">{onlineLab ? "Online lab visit" : "Home collection"}</Badge> : null}
           {editedOrder ? (
             <Button type="button" variant="secondary" size="sm" icon={<X />} onClick={() => void cancelEdit()}>
               Cancel
@@ -1445,6 +1474,7 @@ function LabRegisterForm() {
                   {picked.length ? `${picked.length} selected · ${rupees(subtotal)}` : "Tick each test to order. Type to filter the list."}
                 </p>
                 {/* From a home booking: the tests the patient asked for. Saved as the order's notes. */}
+                {bookingWarning && <p role="alert" className="text-sm font-medium text-danger">{bookingWarning}</p>}
                 {homeId && p.notes ? <p className="mt-1 text-sm font-medium text-fg">{p.notes}</p> : null}
               </div>
               <div className="relative sm:w-72">
@@ -1596,6 +1626,7 @@ function LabRegisterForm() {
                 <dd className="tabular">{rupees(subtotal)}</dd>
               </div>
             </dl>
+            {onlineLab ? <p className="mt-3 text-sm text-fg-muted">Online lab discount · ₹{disc} (5% from ₹500, capped at ₹100)</p> : <>
             <div className="mt-3 grid grid-cols-[1fr_auto] items-end gap-2">
               <Field id="rg-discount" label="Discount (₹)" optional>
                 <Input id="rg-discount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ""))} />
@@ -1613,6 +1644,7 @@ function LabRegisterForm() {
                 <Input id="rg-discnote" value={discountNote} onChange={(e) => setDiscountNote(e.target.value)} placeholder="Senior citizen, staff, doctor's request…" />
               </Field>
             ) : null}
+            </>}
             <div className="mt-4 flex items-baseline justify-between border-t border-line pt-4">
               <span className="font-semibold text-fg">Total</span>
               <span className="tabular text-2xl font-semibold text-fg">{rupees(total)}</span>

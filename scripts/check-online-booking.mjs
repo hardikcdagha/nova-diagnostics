@@ -1,0 +1,71 @@
+// Run offline with node scripts/check-online-booking.mjs. No Supabase or email requests.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+
+function compile(path) {
+  const source = readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  return ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+}
+const source = compile("src/lib/booking.ts");
+const { labSavings, estimate, inr } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+for (const [subtotal, expected] of [[0,0],[499.99,0],[500,25],[500.10,25.01],[800,40],[2000,100],[2900,100]]) {
+  assert.equal(labSavings(subtotal), expected);
+}
+assert.equal(inr(42.5), "₹42.50");
+const pair = [{ code: "A", name: "Test A", price_inr: 200 }, { code: "B", name: "Test B", price_inr: 600 }];
+const lab = estimate(pair, "lab");
+const home = estimate(pair, "home");
+assert.equal(lab.total, 760);
+assert.equal(home.total, 800);
+assert.equal(home.collection_fee, 0);
+assert.equal(estimate([pair[0], undefined], "lab").total, null);
+assert.equal(estimate([], "home").total, null);
+
+// Exercise the real handler and capture both message formats without a network.
+let handler, sent, row, staff = true;
+const edge = compile("supabase/functions/send-home-collection-email/index.ts").replace(/^import .*;$/gm, "");
+vm.runInNewContext(edge, {
+  Response,
+  Deno: { serve: fn => { handler = fn; }, env: { get: () => "fixture" } },
+  createClient: () => ({
+    auth: { getUser: async () => ({ data: { user: { id: "test" } } }) },
+    from: table => ({
+      select() { return this; }, update() { return this; }, eq() { return this; },
+      async maybeSingle() { return { data: table === "staff_users" ? staff && { id: "test" } : row }; },
+    }),
+  }),
+  fetch: async (_, opts) => {
+    sent = JSON.parse(opts.body);
+    return Response.json({ id: "mock" });
+  },
+});
+const request = () => new Request("https://example.test", {
+  method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify({ requestId: "local" }),
+});
+for (const mode of ["lab", "home", null]) {
+  row = { full_name: "<Test>", email: "test@example.invalid", visit_mode: mode, confirmed_date: "2026-12-23",
+    confirmed_time_slot: "8:30 to 9:30 am", confirmed_address: "Example", confirmed_test_package: "A, B",
+    test_package_required: "A, B", booking_quote: mode === "lab" ? lab : mode === "home" ? home : null };
+  const isLab = mode === "lab";
+  assert.equal((await handler(request())).status, 200);
+  assert(sent.subject.includes(isLab ? "Lab Visit" : "Home Collection"));
+  assert(sent.html.includes("&lt;Test&gt;"));
+  for (const body of [sent.html, sent.text]) {
+    assert(body.includes(isLab ? "Please arrive at the lab" : "Please be available"));
+    assert(body.includes("23 December 2026"));
+    if (mode) assert(body.includes(isLab ? "₹760" : "₹800"));
+    else assert(!body.includes("₹"));
+  }
+  row.confirmed_test_package = "B";
+  assert.equal((await handler(request())).status, 200);
+  assert(!sent.text.includes("₹") && !sent.html.includes("₹"));
+}
+staff = false;
+sent = null;
+assert.equal((await handler(request())).status, 403);
+assert.equal(sent, null);
+console.log("Booking amounts, lab, home and legacy confirmation messages and staff access passed.");

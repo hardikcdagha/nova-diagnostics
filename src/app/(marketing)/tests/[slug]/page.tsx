@@ -1,3 +1,4 @@
+import { TestPrice } from "@/components/booking/Catalogue";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CalendarCheck, Check, Clock, Droplets, Home, IndianRupee, MessageCircle, Phone, Utensils } from "lucide-react";
@@ -105,7 +106,7 @@ export default async function TestDetailPage({ params }: PageProps) {
             </Button>
           </>
         }
-        aside={<FactList items={facts} />}
+        aside={<div><TestPrice slug={test.slug} /><FactList items={facts} /></div>}
       />
 
       <Section tone="surface">

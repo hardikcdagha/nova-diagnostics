@@ -23,7 +23,7 @@ type ActivityEntry = {
 
 const KIND_META: Record<ActivityKind, { label: string; icon: typeof Activity; href: string }> = {
   report: { label: "Report", icon: FileText, href: "/admin/reports" },
-  home_collection: { label: "Home collection", icon: Home, href: "/admin/home-collections" },
+  home_collection: { label: "Test booking", icon: Home, href: "/admin/home-collections" },
   prescription: { label: "Prescription", icon: ScrollText, href: "/admin/prescription-requests" },
   enquiry: { label: "Enquiry", icon: ClipboardList, href: "/admin/enquiries" },
 };
@@ -31,7 +31,7 @@ const KIND_META: Record<ActivityKind, { label: string; icon: typeof Activity; hr
 const FILTERS: Array<{ key: FilterKind; label: string }> = [
   { key: "all", label: "All" },
   { key: "report", label: "Reports" },
-  { key: "home_collection", label: "Home collections" },
+  { key: "home_collection", label: "Test bookings" },
   { key: "prescription", label: "Prescriptions" },
   { key: "enquiry", label: "Enquiries" },
 ];
@@ -85,7 +85,7 @@ export default function AdminActivityPage() {
           kind: "home_collection" as const,
           title: "Home visit requested",
           person: record.full_name,
-          detail: record.area_location || record.test_package_required || "Home collection request",
+          detail: record.area_location || record.test_package_required || "Test booking",
           status: record.status,
           created_at: record.created_at,
           href: `${KIND_META.home_collection.href}/?id=${record.id}`,

@@ -5,7 +5,8 @@ import { CalendarCheck, Copy, Mail, MessageCircle } from "lucide-react";
 import { Alert, Button, Field, Input, Textarea, describedBy, useFeedback } from "@/components/ds";
 import type { QueueHelpers } from "@/components/admin/RequestQueue";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
-import { siteConfig } from "@/config/site";
+import { inr } from "@/lib/booking";
+import { siteConfig, collectionWindows } from "@/config/site";
 import { formatDateOnly, formatDateTimeIST } from "@/lib/format";
 import { displayName, todayIST, whatsappLink } from "@/lib/staff";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
@@ -13,8 +14,6 @@ import type { HomeCollectionRequest } from "@/lib/supabase/types";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-
-const SLOTS = ["7:00 to 8:00 am", "8:00 to 9:00 am", "9:00 to 10:00 am", "10:00 to 11:00 am", "11:00 am to 12:00 pm", "4:00 to 5:00 pm", "5:00 to 6:00 pm"];
 
 type Appt = {
   confirmed_date: string;
@@ -27,8 +26,8 @@ type Appt = {
 
 function fromRow(row: HomeCollectionRequest): Appt {
   return {
-    confirmed_date: row.confirmed_date ?? "",
-    confirmed_time_slot: row.confirmed_time_slot ?? "",
+    confirmed_date: row.confirmed_date ?? row.preferred_date ?? "",
+    confirmed_time_slot: row.confirmed_time_slot ?? row.preferred_time_slot ?? "",
     confirmed_address: row.confirmed_address ?? row.full_address ?? "",
     confirmed_test_package: row.confirmed_test_package ?? row.test_package_required ?? "",
     fasting_instructions: row.fasting_instructions ?? "",
@@ -60,11 +59,15 @@ export function appointmentAttention(row: HomeCollectionRequest) {
 }
 
 function whatsappText(row: HomeCollectionRequest, a: Appt) {
-  const lines = [`Hello ${displayName(row.full_name)}, your home sample collection with Nova Diagnostics is confirmed.`, ""];
+  const lines = [`Hello ${displayName(row.full_name)}, your ${row.visit_mode === "lab" ? "lab visit" : "home sample collection"} with Nova Diagnostics is confirmed.`, ""];
   if (a.confirmed_date) lines.push(`Date: ${formatDateOnly(a.confirmed_date, { weekday: "long", day: "numeric", month: "long" })}`);
   if (a.confirmed_time_slot) lines.push(`Time: ${a.confirmed_time_slot}`);
   if (a.confirmed_address) lines.push(`Address: ${a.confirmed_address}`);
   if (a.confirmed_test_package) lines.push(`Tests: ${a.confirmed_test_package}`);
+  const quote = row.booking_quote;
+  if (quote?.total != null && a.confirmed_test_package.trim() === row.test_package_required) {
+    lines.push(`Estimated total: ${inr(quote.total)}${quote.discount ? " (includes " + inr(quote.discount) + " off)" : ""}`);
+  }
   if (a.fasting_instructions) lines.push(`Fasting: ${a.fasting_instructions}`);
   if (a.patient_instructions) lines.push(`Note: ${a.patient_instructions}`);
   lines.push("", "Please keep your prescription and ID ready.", "", "Nova Diagnostics", siteConfig.displayPhone);
@@ -206,15 +209,16 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
               aria-describedby={describedBy("appt-confirmed_time_slot", { error: errors.confirmed_time_slot })}
             />
             <datalist id="appt-slots">
-              {SLOTS.map((s) => (
+              {collectionWindows.map((s) => (
                 <option key={s} value={s} />
               ))}
             </datalist>
           </Field>
         </div>
-        <Field id="appt-confirmed_address" label="Collection address" required error={errors.confirmed_address}>
+        <Field id="appt-confirmed_address" label={row.visit_mode === "lab" ? "Lab address" : "Collection address"} required error={errors.confirmed_address}>
           <Textarea
             id="appt-confirmed_address"
+            readOnly={row.visit_mode === "lab"}
             rows={2}
             value={a.confirmed_address}
             onChange={(e) => set("confirmed_address", e.target.value)}

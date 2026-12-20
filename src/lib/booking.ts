@@ -1,0 +1,46 @@
+export type VisitMode = "home" | "lab";
+export type Rate = {
+  code: string;
+  name: string;
+  price_inr: number;
+  category: string | null;
+  sample_type: string | null;
+};
+export type QuoteLine = Pick<Rate, "code" | "name" | "price_inr">;
+export type BookingQuote = {
+  tests: QuoteLine[];
+  subtotal: number;
+  discount: number;
+  total: number | null;
+  collection_fee: number;
+};
+
+// The staff master currently has no catalogue_slug values. Match only definite
+// equivalents. A marketing package with a similar name is not a priced profile.
+export const detailByCode: Record<string, string> = {
+  CBC: "cbc", THYROID: "thyroid-profile", TSH: "tsh", HBA1C: "hba1c",
+  FBS: "fasting-blood-sugar", PPBS: "post-prandial-blood-sugar", LIPID: "lipid-profile",
+  LFT: "liver-function-test", KFT: "kidney-function-test", VITD: "vitamin-d",
+  B12: "vitamin-b12", URINE: "urine-routine", NS1: "dengue-ns1",
+  MP: "malaria-parasite-test", CRP: "crp", ESR: "esr", BLOODGRP: "blood-group",
+  IRON: "iron-profile", ELEC: "electrolytes",
+};
+export const slugFor = (code: string) => detailByCode[code] ?? "lab-" + code.toLowerCase();
+export const offer = "5% off online lab visits from ₹500, up to ₹100 per booking.";
+const format = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const paiseFormat = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
+export const inr = (value: number) => (Number.isInteger(value) ? format : paiseFormat).format(value);
+
+// Keep calculations in paise. The insert trigger recomputes this independently.
+export function labSavings(subtotal: number) {
+  const paise = Math.round(subtotal * 100);
+  return paise < 50000 ? 0 : Math.min(10000, Math.round(paise * 5 / 100)) / 100;
+}
+
+export function estimate(lines: (QuoteLine | undefined)[], mode: VisitMode): BookingQuote {
+  const tests = lines.filter((t): t is QuoteLine => !!t);
+  const subtotal = tests.reduce((sum, t) => sum + Math.round(t.price_inr * 100), 0) / 100;
+  const discount = mode === "lab" ? labSavings(subtotal) : 0;
+  const total = tests.length && lines.length === tests.length ? Math.round((subtotal - discount) * 100) / 100 : null;
+  return { tests, subtotal, discount, total, collection_fee: 0 };
+}

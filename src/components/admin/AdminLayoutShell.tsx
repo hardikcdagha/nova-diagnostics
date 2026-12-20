@@ -93,7 +93,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
       { href: "/admin/reports", label: "Reports and Orders", icon: ListChecks },
       { href: "/admin/reports/upload", label: "Upload a report", icon: Upload },
       { href: "/admin/lab/collection", label: "Collection", icon: TestTube2 },
-      { href: QUEUES.home.path, label: "Home collections", icon: Home, countKey: "home" },
+      { href: QUEUES.home.path, label: "Test bookings", icon: Home, countKey: "home" },
       { href: QUEUES.prescription.path, label: "Prescriptions", icon: ScrollText, countKey: "prescription" },
       { href: QUEUES.enquiry.path, label: "Enquiries", icon: ClipboardList, countKey: "enquiry" },
     ],
