@@ -5,18 +5,19 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, ClipboardList, FileText, FlaskConical, Printer, RotateCcw, Search, UserPlus, X } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, describedBy, useFeedback } from "@/components/ds";
-import { loadDoctorTestRates, loadMaster, loadVisit, registerVisit, saveDoctor, type DoctorTestRates, type Master, type RegisterInput } from "@/lib/lab/api";
+import { addPayment, changeLabNo, changeOrderTests, LabNoTaken, labNoProblem, linkPatient, loadDoctorTestRates, loadMaster, loadVisit, peekLabNo, refreshRanges, registerVisit, registerVisitAs, saveDoctor, updateVisit, type DoctorTestRates, type Master, type RegisterInput, type VisitBundle } from "@/lib/lab/api";
 import { buildBillPdf } from "@/lib/lab/billPdf";
-import { cutPctFor, missingRate, referralFee, type DoctorTestPct } from "@/lib/lab/referral";
+import { cutPctFor, missingRate, referralFee, type DoctorTestPct, type FeeLine } from "@/lib/lab/referral";
 import { rupees } from "@/lib/lab/logic";
 import { testMatches } from "@/lib/lab/testSearch";
-import { PAYMENT_MODES, type LabTest, type PaymentMode } from "@/lib/lab/types";
+import { PAYMENT_MODES, type LabTest, type LabVisit, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
+import { LabNoBox } from "@/components/lab/LabNoBox";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, loadPerson, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { openPage } from "@/lib/lab/openPage";
 
@@ -28,9 +29,15 @@ type Sex = "female" | "male" | "other";
  * the order's own line only; the catalogue and other orders keep their price.
  */
 type Picked = { test: LabTest; price: number; typed?: string };
-type Done = { visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
+type Done = { edited: boolean; visit_id: string; lab_no: string; bill_no: string; total: number; paid: number; mode: PaymentMode; snapshot: Snapshot; ageY: number | null; ageM: number | null; ageD: number | null };
 /** An order made with "Create and next patient", listed at the top so its labels can still be printed. */
 type Recent = { visit_id: string; lab_no: string; name: string; age_years: number | null; age_months: number | null; age_days: number | null; sex: string; tests: Array<{ test_id: string; test_name: string }>; at: string };
+/**
+ * An order opened from "Edit details": this page filled in with it, saving to the same order.
+ * `person` is whose details were filled in (the order's own patient, or one picked since).
+ */
+type Editing = { bundle: VisitBundle; doctor: string; person: Person; start: string };
+type Person = { patientId: string | null; name: string; dob: string; mobile: string; email: string; address: string; sex: string; age: string };
 type Snapshot = { name: string; age: string; sex: string; mobile: string; doctor: string; tests: Picked[]; subtotal: number; discount: number; billTo: string };
 
 /**
@@ -57,6 +64,32 @@ function ageFromDob(dob: string, today: string) {
   return { years: "0", months: m ? String(m) : "", days: String(d) };
 }
 
+const ageOf = (x: { years: string; months: string; days: string }) => [x.years, x.months, x.days].join("|");
+const paidOn = (b: VisitBundle) => b.payments.reduce((s, x) => s + Number(x.amount_inr), 0);
+/** To the paisa. */
+const money = (n: number) => Math.round(n * 100) / 100;
+
+/** One or two letters different ("Sneha", "Snehal"): a name corrected, not another person's. */
+function nearlySame(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let row = [...b].map((_, i) => i + 1);
+  for (let i = 0; i < a.length; i++) {
+    let corner = i;
+    let left = i + 1;
+    row = row.map((up, j) => {
+      const n = Math.min(up + 1, left + 1, corner + (a[i] === b[j] ? 0 : 1));
+      corner = up;
+      left = n;
+      return n;
+    });
+  }
+  return (row[row.length - 1] ?? a.length) <= 2;
+}
+
+/** What would be saved, to tell whether anything was changed. */
+const filledIn = (p: typeof blank, picked: Picked[], discount: string, note: string, date: string | null) =>
+  JSON.stringify([p, picked.map((x) => [x.test.id, x.price]), Number(discount) || 0, note, date]);
+
 /** Whole years for the patient's title (Master / Miss for children): the age typed, else from the birthdate. */
 function ageForTitle(x: { years: string; months: string; days: string; dob: string }) {
   const typed = titleYears(x.years, x.months, x.days);
@@ -67,7 +100,7 @@ function ageForTitle(x: { years: string; months: string; days: string; dob: stri
 
 /**
  * Once a patient's details are filled in from the address bar (?from=, ?patient=,
- * ?name=, ?home=), drop them from it, so Back or refresh opens a fresh form
+ * ?name=, ?home=, ?edit=), drop them from it, so Back or refresh opens a fresh form
  * instead of filling in the same patient again.
  */
 function clearPrefillUrl() {
@@ -80,13 +113,13 @@ const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "C
 
 const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
 
-// The patient to start from comes in the address (?from=, ?name=, ?patient=, ?home=). Next remembers
+// The patient to start from comes in the address (?from=, ?name=, ?patient=, ?home=, or ?edit= for an order). Next remembers
 // the address a page was first loaded with, and when that held a patient it reopened the same patient
 // on every later New order click. So: read the address with useSearchParams (Next then knows the page
 // depends on it), clear it in a way the router sees, open picked patients without a full reload, and
 // when the page is loaded fresh with a patient in the address (a new tab), keep the patient for a moment
 // and load the plain address instead.
-const PREFILL = /[?&](from|name|mobile|patient|home|sex|age|dob|address)=/;
+const PREFILL = /[?&](edit|from|name|mobile|patient|home|sex|age|dob|address)=/;
 const STASH = "nova-new-order-prefill";
 
 function readArrival() {
@@ -162,6 +195,15 @@ function LabRegisterForm() {
   // Orders made back to back on this page, newest first.
   const [recent, setRecent] = useState<Recent[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The order being changed (?edit=<order id>), or null for a new one.
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const editId = search.get("edit");
+  // The name was changed by hand: staff said whether it is still the same patient (null: they haven't).
+  const [samePatient, setSamePatient] = useState<boolean | null>(null);
+  // The lab number this order would get, for the referrer it was read for; null until known (or the database update isn't applied).
+  const [nextNo, setNextNo] = useState<{ doctorId: string | null; labNo: string } | null>(null);
+  const [labNo, setLabNo] = useState<string | null>(null);
+  const [labNoError, setLabNoError] = useState("");
 
   useEffect(() => {
     void (async () => {
@@ -300,6 +342,71 @@ function LabRegisterForm() {
     })();
   }, [search]);
 
+  // Edit details on an order: /admin/lab/register/?edit=<order id> opens it here, filled in.
+  useEffect(() => {
+    if (!editId) return;
+    let stale = false;
+    void (async () => {
+      try {
+        const bundle = await loadVisit(editId);
+        const v = bundle.visit;
+        const lines = bundle.tests.filter((t) => t.status !== "cancelled");
+        const [tests, doctor] = await Promise.all([
+          staffSupabase.from("lab_tests").select("*").in("id", lines.map((t) => t.test_id)),
+          v.doctor_id ? staffSupabase.from("lab_doctors").select("name").eq("id", v.doctor_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+        ]);
+        if (tests.error || doctor.error) throw new Error("Couldn't load this order. Check your connection and reload the page.");
+        if (stale) return;
+        const byId = new Map((tests.data as LabTest[]).map((t) => [t.id, t]));
+        const list: Picked[] = [];
+        for (const t of lines) {
+          const test = byId.get(t.test_id);
+          if (!test) throw new Error(`${t.test_name} is no longer in the test master, so this order can't be opened here.`);
+          const price = Number(t.price_inr);
+          if (!list.some((x) => x.test.id === test.id)) list.push({ test, price, ...(price !== Number(test.price_inr) ? { typed: String(price) } : {}) });
+        }
+        const text = (x: string | number | null | undefined) => (x == null ? "" : String(x));
+        const filled = {
+          name: v.patient_name,
+          dob: text(v.date_of_birth),
+          years: text(v.age_years),
+          months: text(v.age_months),
+          days: text(v.age_days),
+          sex: v.sex as Sex,
+          mobile: text(v.mobile),
+          email: text(v.email),
+          address: text(v.address),
+          doctor: text((doctor.data as { name: string } | null)?.name ?? v.doctor_name),
+          notes: text(v.clinical_notes),
+        };
+        const off = Number(bundle.invoice?.discount_inr ?? 0);
+        const discountText = off ? String(off) : "";
+        const note = text(bundle.invoice?.discount_note);
+        setP(filled);
+        // "Mrs." and Female: a name typed over it with "Mr." changes the sex too.
+        setSexFromName(sexFromTitle(filled.name) === filled.sex);
+        setPatientId(v.patient_id);
+        setPicked(list);
+        setDiscount(discountText);
+        setDiscountNote(note);
+        setOrderDate(v.visit_date);
+        setEditing({
+          bundle,
+          doctor: filled.doctor,
+          person: { patientId: v.patient_id, name: filled.name, dob: filled.dob, mobile: filled.mobile, email: filled.email, address: filled.address, sex: filled.sex, age: ageOf(filled) },
+          start: filledIn(filled, list, discountText, note, v.visit_date),
+        });
+        setStash(null);
+        clearPrefillUrl();
+      } catch (e) {
+        if (!stale) setLoadError(e instanceof Error ? e.message : "Couldn't load this order.");
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [editId]);
+
   // Start from a home-collection booking: /admin/lab/register/?home=<id>
   useEffect(() => {
     const id = search.get("home");
@@ -386,8 +493,10 @@ function LabRegisterForm() {
   const subtotal = picked.reduce((s, x) => s + x.price, 0);
   const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
   const total = subtotal - disc;
-  const paying = payAmount === null ? total : Math.max(Number(payAmount) || 0, 0);
-  const balance = total - paying;
+  // On an order being edited, money already received stays; only what is typed now is added.
+  const paidBefore = editing ? paidOn(editing.bundle) : 0;
+  const paying = payAmount === null ? (editing ? 0 : total) : Math.max(Number(payAmount) || 0, 0);
+  const balance = money(total - paidBefore - paying);
 
   useEffect(() => {
     const s = p.name.replace(/[,()"\\%*:]/g, " ").trim();
@@ -412,7 +521,29 @@ function LabRegisterForm() {
   }, [p.name, nameTyped, patientId]);
 
   // Picking a patient opens the form with their details filled in, like the New order popup.
-  const pickPatient = (hit: QuickPerson) => {
+  const pickPatient = async (hit: QuickPerson) => {
+    if (editing) {
+      // The order stays; only the person on it changes. Nothing of the earlier one is left behind.
+      setNameTyped(false);
+      setMobileTyped(false);
+      setNameHits([]);
+      setMobileHits([]);
+      try {
+        const d = await loadPerson(hit);
+        const sex = (["female", "male", "other"].includes(d.sex) ? d.sex : "") as Sex | "";
+        const person = { name: d.name, dob: d.dob, years: d.years, months: d.months, days: d.days, sex, mobile: d.mobile, email: d.email, address: d.address };
+        setP((x) => ({ ...x, ...person }));
+        setPatientId(d.patientId);
+        setEditing((x) => (x ? { ...x, person: { ...person, patientId: d.patientId, age: ageOf(person) } } : x));
+        setSamePatient(null);
+        setSexFromName(Boolean(sex) && sexFromTitle(d.name) === sex);
+        setAutoTitle(false);
+        setErrors({});
+      } catch (e) {
+        toast({ tone: "danger", title: "Couldn't fill in the patient", description: e instanceof Error ? e.message : undefined });
+      }
+      return;
+    }
     // A fresh form for the picked patient, as a full reload used to give, without reloading the page.
     reset();
     setNameTyped(false);
@@ -426,7 +557,7 @@ function LabRegisterForm() {
   // Typing a mobile (4 digits or more) lists earlier patients with it, like the name box does.
   useEffect(() => {
     const digits = p.mobile.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-    if (!mobileTyped || patientId || digits.length < 4) {
+    if (!mobileTyped || (patientId && !editing) || digits.length < 4) {
       void Promise.resolve().then(() => setMobileHits([]));
       return;
     }
@@ -444,9 +575,14 @@ function LabRegisterForm() {
       stale = true;
       window.clearTimeout(t);
     };
-  }, [p.mobile, mobileTyped, patientId]);
+  }, [p.mobile, mobileTyped, patientId, editing]);
 
-  const doctorMatch = master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase()) ?? null;
+  const doctorChanged = Boolean(editing && p.doctor !== editing.doctor);
+  const doctorMatch =
+    (editing && !doctorChanged
+      ? // The order's own doctor, even one no longer active.
+        master?.doctors.find((d) => d.id === editing.bundle.visit.doctor_id)
+      : master?.doctors.find((d) => d.is_active && d.name.toLowerCase() === p.doctor.trim().toLowerCase())) ?? null;
   const doctorId = doctorMatch?.id ?? null;
   // The patient's prices never change with the doctor; only the doctor's fee does. Fetch the
   // picked doctor's own test cuts afresh, so a rate set a moment ago in Referring doctors counts.
@@ -468,10 +604,20 @@ function LabRegisterForm() {
   // Per test: the doctor's own % for it, else the test's own Referral %, else the doctor's usual %, reduced in proportion to any discount.
   const testPct = new Map((master?.tests ?? []).map((t) => [t.id, t.referral_pct != null ? Number(t.referral_pct) : null]));
   const feeLines = picked.map((x) => ({ test_id: x.test.id, price_inr: x.price }));
-  const autoFeeWith = (cuts: DoctorTestPct | undefined) =>
-    doctorMatch && picked.length && !(missingRate(feeLines, testPct, feeRate, cuts) && feeLines.every((l) => cutPctFor(l.test_id, testPct, null, cuts) == null))
-      ? referralFee(feeLines, testPct, feeRate, subtotal, total, cuts)
+  const feeOf = (lines: FeeLine[], gross: number, net: number, cuts: DoctorTestPct | undefined) =>
+    doctorMatch && lines.length && !(missingRate(lines, testPct, feeRate, cuts) && lines.every((l) => cutPctFor(l.test_id, testPct, null, cuts) == null))
+      ? referralFee(lines, testPct, feeRate, gross, net, cuts)
       : null;
+  // On an order being edited, the cut saved with it stays unless the doctor, tests, prices or discount change.
+  const was = editing?.bundle;
+  const wasLines = (was?.tests ?? []).filter((t) => t.status !== "cancelled").map((t) => ({ test_id: t.test_id, price_inr: Number(t.price_inr) }));
+  const wasTotal = Number(was?.invoice?.total_inr ?? 0);
+  const billChanged =
+    total !== wasTotal || subtotal !== Number(was?.invoice?.subtotal_inr ?? 0) || feeLines.length !== wasLines.length || feeLines.some((l) => !wasLines.some((w) => w.test_id === l.test_id && w.price_inr === l.price_inr));
+  const savedFee = was?.visit.referral_fee_inr != null ? Number(was.visit.referral_fee_inr) : null;
+  const keepsFee = (cuts: DoctorTestPct | undefined) =>
+    Boolean(was) && !doctorChanged && (!billChanged || savedFee == null || savedFee !== feeOf(wasLines, Number(was?.invoice?.subtotal_inr ?? 0), wasTotal, cuts));
+  const autoFeeWith = (cuts: DoctorTestPct | undefined) => (keepsFee(cuts) ? savedFee : feeOf(feeLines, subtotal, total, cuts));
   const feeAuto = cutsState === "ok" ? autoFeeWith(own) : null;
   const ownUsed = picked.some((x) => own?.has(x.test.id));
   const feeBasis = picked.map((x) => `${x.test.code} ${cutPctFor(x.test.id, testPct, feeRate, own) ?? 0}%`).join(", ");
@@ -488,6 +634,103 @@ function LabRegisterForm() {
       return null;
     }
   };
+
+  // The lab number the next order gets: read again for another referrer (they can have their own letters) and after each order.
+  useEffect(() => {
+    if (!master || editing || editId) return;
+    let stale = false;
+    void peekLabNo(doctorId).then((no) => {
+      if (stale) return;
+      setNextNo(no ? { doctorId, labNo: no } : null);
+      // A number typed for other letters can't be kept.
+      setLabNo((typed) => (typed && no && typed.split("-")[0] === no.split("-")[0] && typed !== no ? typed : null));
+    });
+    return () => {
+      stale = true;
+    };
+  }, [master, editing, editId, doctorId, recent, done]);
+  useEffect(() => {
+    if (!labNo || editing) return;
+    let stale = false;
+    void labNoProblem(doctorId, labNo).then((why) => !stale && setLabNoError(why));
+    return () => {
+      stale = true;
+    };
+  }, [labNo, editing, doctorId]);
+  const typeLabNo = (no: string | null) => {
+    setLabNo(no);
+    setLabNoError("");
+  };
+
+  // Edited order: a name changed by hand is the same patient spelt right, or somebody else. Little else
+  // changed and nearly the same letters means a correction; the line under the name says which, with a button to switch.
+  const person = editing?.person;
+  const renamed = Boolean(person) && normName(p.name) !== normName(person!.name);
+  const seemsSame = !renamed || (nearlySame(normName(p.name), normName(person!.name)) && p.mobile === person!.mobile && p.sex === person!.sex && ageOf(p) === person!.age);
+  const isSame = !renamed || (samePatient ?? seemsSame);
+  const leftOver = !isSame && person ? [ageOf(p) !== "||" && ageOf(p) === person.age ? "age" : "", ...(["mobile", "email", "address"] as const).filter((k) => p[k].trim() && p[k] === person[k])].filter(Boolean) : [];
+
+  /** Saves an edited order under its own number. Money comes last, so saving again after a failure can't record it twice. */
+  const saveEdited = async (x: Editing, input: RegisterInput, back: number) => {
+    const { visit: v, invoice: inv } = x.bundle;
+    const now = await loadVisit(v.id);
+    if (paidOn(now) !== paidOn(x.bundle)) throw new Error("A payment was recorded on this bill since you opened it. Check the amounts and save again.");
+    const no = labNo ? await changeLabNo(v.id, labNo) : v.lab_no;
+
+    const lines = x.bundle.tests.filter((t) => t.status !== "cancelled");
+    const note = disc > 0 ? discountNote.trim() || null : null;
+    if (billChanged || note !== (inv?.discount_note ?? null)) {
+      await changeOrderTests(
+        v.id,
+        lines.filter((t) => !picked.some((y) => y.test.id === t.test_id)).map((t) => t.id),
+        picked.filter((y) => !lines.some((t) => t.test_id === y.test.id)).map((y) => ({ test_id: y.test.id, price_inr: y.price })),
+        {
+          prices: lines.flatMap((t) => {
+            const y = picked.find((z) => z.test.id === t.test_id);
+            return y && y.price !== Number(t.price_inr) ? [{ id: t.id, price_inr: y.price }] : [];
+          }),
+          discount_inr: disc,
+          discount_note: note,
+        },
+      );
+    }
+
+    // Their own record, found as registration finds it: by mobile and name, else a new one.
+    let record = isSame ? x.person.patientId : null;
+    const moved = x.person.patientId !== v.patient_id || renamed || input.mobile !== v.mobile;
+    if (!record && moved && input.mobile) record = await linkPatient({ name: input.patient_name, mobile: input.mobile, email: input.email?.toLowerCase() ?? null, years: input.age_years ?? null, sex: input.sex });
+    const patch: Partial<LabVisit> = {
+      patient_id: record,
+      patient_name: p.name === v.patient_name && p.sex === v.sex ? v.patient_name : input.patient_name,
+      age_years: input.age_years ?? null,
+      age_months: input.age_months ?? null,
+      age_days: input.age_days ?? null,
+      sex: input.sex as Sex,
+      mobile: input.mobile ?? null,
+      email: input.email?.toLowerCase() ?? null,
+      address: input.address ?? null,
+      clinical_notes: input.clinical_notes ?? null,
+      visit_date: orderDate ?? todayIST(),
+      // These columns are there once their migrations are applied.
+      ...("date_of_birth" in v ? { date_of_birth: input.date_of_birth ?? null } : {}),
+      ...(doctorChanged ? { doctor_id: input.doctor_id ?? null, doctor_name: input.doctor_name ?? null } : {}),
+    };
+    if ("referral_fee_inr" in v && (doctorChanged || billChanged || feeTyped !== null)) {
+      if (!doctorMatch) patch.referral_fee_inr = doctorChanged ? null : savedFee;
+      else if (feeTyped !== null) patch.referral_fee_inr = fee;
+      else {
+        const fresh = await loadDoctorTestRates(doctorMatch.id);
+        patch.referral_fee_inr = fresh.status === "error" ? (doctorChanged ? null : savedFee) : autoFeeWith(fresh.rates.get(doctorMatch.id));
+      }
+    }
+    await updateVisit(v.id, patch);
+    if (patch.sex !== v.sex || patch.age_years !== v.age_years || patch.age_months !== v.age_months || patch.age_days !== v.age_days) await refreshRanges(await loadVisit(v.id));
+    if (inv && back > 0) await addPayment(inv.id, -back, refundMode, null);
+    else if (inv && paying > 0) await addPayment(inv.id, paying, mode, reference.trim() || null);
+    return { visit_id: v.id, lab_no: no, bill_no: inv?.bill_no ?? "" };
+  };
+  // Money goes back the way it last came in.
+  const refundMode = [...(was?.payments ?? [])].reverse().find((x) => Number(x.amount_inr) > 0)?.mode ?? "cash";
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -506,12 +749,38 @@ function LabRegisterForm() {
     if (!picked.length) found.tests = "Tick at least one test.";
     for (const x of picked) if (x.typed !== undefined && (x.typed.trim() === "" || Number.isNaN(Number(x.typed)))) found[`price-${x.test.id}`] = `Enter the price for ${x.test.name}, or 0.`;
     if (orderDate && orderDate > todayIST()) found.date = "Choose today or an earlier date.";
-    if (paying > total) found.pay = "Payment is more than the bill.";
+    if (paying > 0 && paying > money(Math.max(total - paidBefore, 0))) found.pay = editing ? "That's more than is due." : "Payment is more than the bill.";
+    if (labNo && labNoError) found.labno = labNoError;
     setErrors(found);
     const first = Object.keys(found)[0];
     if (first) {
       document.getElementById(`rg-${first}`)?.focus();
       return;
+    }
+
+    // An edited order: ask before results come off it or money goes back.
+    let back = 0;
+    if (editing && was) {
+      const losing = was.tests.filter((t) => t.status !== "cancelled" && !picked.some((x) => x.test.id === t.test_id) && was.results.some((r) => r.visit_test_id === t.id && (r.status !== "pending" || r.value_num != null || r.value_text?.trim())));
+      if (losing.length) {
+        const ok = await confirm({
+          title: `Remove ${losing.map((t) => t.test_name).join(", ")}?`,
+          description: "Results are already entered for it. They come off this order and its report. Adding the same test again brings them back.",
+          confirmLabel: "Remove",
+          tone: "danger",
+        });
+        if (!ok) return;
+      }
+      // Already paid more than the new total: the extra goes back as a refund, so the bill still adds up.
+      if (total < wasTotal && paidBefore > total) {
+        back = money(paidBefore - total);
+        const ok = await confirm({
+          title: `Give back ${rupees(back)}?`,
+          description: `${rupees(paidBefore)} is already paid and the new total is ${rupees(total)}. The extra ${rupees(back)} is recorded as a refund (${PAYMENT_MODES.find((m) => m.value === refundMode)?.label}).`,
+          confirmLabel: "Save and record the refund",
+        });
+        if (!ok) return;
+      }
     }
 
     // "Create order and print receipt": open the bill's tab now, while the click still counts.
@@ -529,7 +798,8 @@ function LabRegisterForm() {
             return { age_years: d.years ? Number(d.years) : null, age_months: d.months ? Number(d.months) : null, age_days: d.days ? Number(d.days) : null };
           })()
         : { age_years: p.years ? Number(p.years) : null, age_months: p.months ? Number(p.months) : null, age_days: p.days ? Number(p.days) : null }),
-      date_of_birth: p.dob || null,
+      // Not another person's birthdate.
+      date_of_birth: (isSame && p.dob) || null,
       sex: p.sex,
       mobile: p.mobile ? normalizeIndianMobile(p.mobile) : null,
       email: p.email.trim() || null,
@@ -555,19 +825,20 @@ function LabRegisterForm() {
       // A worked-out fee is saved only from this doctor's cuts as they are now (read again here, so a
       // slow load or a rate changed a moment ago can't save a wrong fee). If they can't be read, no fee
       // is saved and Doctor statements works it out from the rates later.
-      let feeToSave = fee;
-      if (doctorMatch && feeTyped === null) {
+      let feeToSave = editing ? null : fee;
+      if (!editing && doctorMatch && feeTyped === null) {
         const fresh = await loadDoctorTestRates(doctorMatch.id);
         feeToSave = fresh.status === "error" ? null : autoFeeWith(fresh.rates.get(doctorMatch.id));
       }
-      const res = await registerVisit(input);
-      const backdate = orderDate && orderDate < todayIST() ? orderDate : null;
+      const res = editing ? await saveEdited(editing, input, back) : labNo ? await registerVisitAs(input, labNo) : await registerVisit(input);
+      const backdate = !editing && orderDate && orderDate < todayIST() ? orderDate : null;
       if (backdate) {
         const { error } = await staffSupabase.from("lab_visits").update({ visit_date: backdate }).eq("id", res.visit_id);
         if (error) toast({ tone: "warning", title: "The order was saved with today's date", description: "The date you chose couldn't be saved. Delete this order and make it again." });
       }
       // The fee is kept on the order, so a later change to the doctor's rate never changes past months.
       if (feeToSave != null) await staffSupabase.from("lab_visits").update({ referral_fee_inr: feeToSave }).eq("id", res.visit_id);
+      const again = was?.visit.report_id ? "Publish its report again to update the patient's copy. " : "";
       if (nextPatient) {
         setRecent((list) => [
           {
@@ -579,11 +850,11 @@ function LabRegisterForm() {
             age_days: input.age_days ?? null,
             sex: p.sex,
             tests: picked.map((x) => ({ test_id: x.test.id, test_name: x.test.name })),
-            at: new Date().toISOString(),
+            at: was?.visit.created_at ?? new Date().toISOString(),
           },
-          ...list,
+          ...list.filter((r) => r.visit_id !== res.visit_id),
         ]);
-        toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: `${input.patient_name}. The form is ready for the next patient.` });
+        toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: `${input.patient_name}. ${again}The form is ready for the next patient.` });
         reset();
         setQ("");
         setActiveIdx(0);
@@ -594,15 +865,17 @@ function LabRegisterForm() {
         return;
       }
       if (enterResults) {
-        toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
+        if (editing) toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: again.trim() || undefined });
+        else toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
         openPage(`/admin/lab/visit/?id=${res.visit_id}`);
         return;
       }
       void openBill(res.visit_id, true, billWin);
       setDone({
         ...res,
+        edited: Boolean(editing),
         total,
-        paid: paying,
+        paid: paidBefore + paying - back,
         mode,
         ageY: input.age_years ?? null,
         ageM: input.age_months ?? null,
@@ -623,6 +896,19 @@ function LabRegisterForm() {
     } catch (err) {
       billWin?.close();
       const msg = err instanceof Error ? err.message : "";
+      if (err instanceof LabNoTaken) {
+        setLabNoError(msg);
+        document.getElementById("rg-labno")?.focus();
+      }
+      // What did get saved counts as saved, so saving again only does what is left.
+      if (editing) {
+        const now = await loadVisit(editing.bundle.visit.id).catch(() => null);
+        if (now) {
+          setEditing({ ...editing, bundle: now });
+          if (paidOn(now) !== paidBefore) setPayAmount(null);
+          if (now.visit.lab_no === labNo) setLabNo(null);
+        }
+      }
       setSaveError(
         /lab_visit_has_age/.test(msg)
           ? "Saving without an age needs a small database update (migration 20261201160000). Enter the age for now."
@@ -635,6 +921,9 @@ function LabRegisterForm() {
 
   const reset = () => {
     setDone(null);
+    setEditing(null);
+    setSamePatient(null);
+    typeLabNo(null);
     setFeeTyped(null);
     setP(blank);
     setSexFromName(false);
@@ -673,7 +962,7 @@ function LabRegisterForm() {
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         <Card className="text-center">
           <CheckCircle2 className="mx-auto size-10 text-success" aria-hidden="true" />
-          <h1 className="mt-3 text-2xl font-semibold text-fg">Registered</h1>
+          <h1 className="mt-3 text-2xl font-semibold text-fg">{done.edited ? "Saved" : "Registered"}</h1>
           <p className="mt-1 text-fg-muted">{s.name}</p>
           <div className="mt-5 grid grid-cols-2 gap-3 text-left">
             <div className="rounded-lg border border-line p-4">
@@ -723,7 +1012,7 @@ function LabRegisterForm() {
       </div>
     );
   }
-  if (!master) {
+  if (!master || (editId && !editing)) {
     return (
       <div className="flex flex-col gap-4" aria-busy="true">
         <Skeleton className="h-8 w-56" />
@@ -759,6 +1048,15 @@ function LabRegisterForm() {
     setP((x) => ({ ...x, [k]: v }));
     setErrors((e) => ({ ...e, [k === "years" || k === "months" || k === "days" ? "age" : k]: "" }));
   };
+
+  /** Back to the order's own page, leaving it as it was. */
+  const cancelEdit = async () => {
+    if (!editing) return;
+    const changed = labNo || paying > 0 || feeTyped !== null || filledIn(p, picked, discount, discountNote, orderDate) !== editing.start;
+    if (changed && !(await confirm({ title: "Leave without saving?", description: `Your changes to ${editing.bundle.visit.lab_no} are dropped. The order stays as it was.`, confirmLabel: "Leave", cancelLabel: "Keep editing" }))) return;
+    openPage(`/admin/lab/visit/?id=${editing.bundle.visit.id}`);
+  };
+  const editedOrder = editing?.bundle.visit;
 
   /** Empties every field (patient, tests, bill) for a fresh order; asks first if anything was filled in. */
   const clearForm = async () => {
@@ -816,22 +1114,42 @@ function LabRegisterForm() {
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">New registration</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Patient, tests and bill in one go. The lab number is given when you save.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">{editedOrder ? "Edit order" : "New registration"}</h1>
+          <p className="mt-1 text-sm text-fg-subtle">
+            {editedOrder ? "Change anything here, then save. It stays the same order." : `Patient, tests and bill in one go.${nextNo ? "" : " The lab number is given when you save."}`}
+          </p>
+          {editedOrder ? (
+            <LabNoBox
+              labNo={editedOrder.lab_no}
+              chosen={labNo}
+              problem={labNoError}
+              locked={editedOrder.report_id || editedOrder.status === "published" ? "The report is released with this number, so it can't change." : editedOrder.status === "cancelled" ? "This order is cancelled." : undefined}
+              onChange={typeLabNo}
+            />
+          ) : nextNo ? (
+            <LabNoBox labNo={nextNo.labNo} chosen={labNo} problem={labNoError} onChange={typeLabNo} />
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           {homeId ? <Badge tone="info">From a home-collection booking</Badge> : null}
-          <Button type="button" variant="secondary" size="sm" icon={<RotateCcw />} onClick={() => void clearForm()}>
-            Clear form
-          </Button>
+          {editedOrder ? (
+            <Button type="button" variant="secondary" size="sm" icon={<X />} onClick={() => void cancelEdit()}>
+              Cancel
+            </Button>
+          ) : (
+            <Button type="button" variant="secondary" size="sm" icon={<RotateCcw />} onClick={() => void clearForm()}>
+              Clear form
+            </Button>
+          )}
         </div>
       </div>
+      {editedOrder?.report_id ? <Alert tone="info">This order&apos;s report is already published. The patient keeps seeing that report until you publish again.</Alert> : null}
 
       {recent.length ? (
         <Card padded={false} className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
             <h2 className="text-sm font-semibold text-fg">
-              Made just now <span className="font-normal text-fg-subtle">· {recent.length}</span>
+              Saved just now <span className="font-normal text-fg-subtle">· {recent.length}</span>
             </h2>
             <button type="button" onClick={() => setRecent([])} className="text-xs text-fg-subtle hover:text-fg">
               Hide
@@ -890,6 +1208,7 @@ function LabRegisterForm() {
                       setErrors((er) => ({ ...er, name: "", ...(titled ? { sex: "" } : {}) }));
                       if (titled && (!p.sex || sexFromName)) setSexFromName(true);
                       setPatientId(null);
+                      setSamePatient(null);
                       setNameTyped(true);
                     }}
                     onKeyDown={(e) => {
@@ -902,7 +1221,7 @@ function LabRegisterForm() {
                         setNameActive((i) => Math.max(i - 1, -1));
                       } else if (e.key === "Enter" && nameActive >= 0) {
                         e.preventDefault();
-                        pickPatient(nameHits[nameActive]);
+                        void pickPatient(nameHits[nameActive]);
                       } else if (e.key === "Escape") {
                         setNameHits([]);
                       }
@@ -921,7 +1240,16 @@ function LabRegisterForm() {
                     aria-describedby={describedBy("rg-name", { error: errors.name })}
                   />
                 </Field>
-                {nameHits.length ? <PatientHits hits={nameHits} active={nameActive} onActive={setNameActive} onPick={pickPatient} footer="Not listed? Keep typing to add a new patient." /> : null}
+                {nameHits.length ? <PatientHits hits={nameHits} active={nameActive} onActive={setNameActive} onPick={(h) => void pickPatient(h)} footer="Not listed? Keep typing to add a new patient." /> : null}
+                {renamed && person && !nameHits.length ? (
+                  <p className="mt-1.5 text-xs text-fg-subtle">
+                    {isSame ? `Still ${person.name}, with the name corrected.` : `Saved as a different patient, not ${person.name}.`}{" "}
+                    <button type="button" onClick={() => setSamePatient(!isSame)} className="font-medium text-accent hover:underline">
+                      {isSame ? "It's a different patient" : "Same patient, only the name is corrected"}
+                    </button>
+                    {leftOver.length ? <span className="mt-0.5 block font-medium text-danger">Check the {leftOver.join(", ").replace(/, (\w+)$/, " and $1")}: still {person.name}&apos;s.</span> : null}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <p id="rg-age-label" className="text-sm font-medium text-fg">
@@ -947,6 +1275,17 @@ function LabRegisterForm() {
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">years</span>
                 </div>
+                {/* A baby's age, saved earlier. Normal ranges depend on it. */}
+                {editing && !Number(p.years) ? (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {(["months", "days"] as const).map((k) => (
+                      <div key={k} className="relative">
+                        <Input id={`rg-${k}`} inputMode="numeric" aria-label={`Age, ${k}`} placeholder="-" value={p[k]} onChange={(e) => set(k, e.target.value.replace(/\D/g, "").slice(0, 2))} className="pr-16 tabular" />
+                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">{k}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {errors.age ? <p className="mt-1 text-xs font-medium text-danger">{errors.age}</p> : null}
               </div>
               <div>
@@ -986,7 +1325,7 @@ function LabRegisterForm() {
                 </div>
                 {errors.sex ? (
                   <p className="mt-1 text-xs font-medium text-danger">{errors.sex}</p>
-                ) : sexFromName && p.sex ? (
+                ) : sexFromName && p.sex && !(person && !renamed) ? (
                   <p className="mt-1 text-xs text-fg-subtle">Picked from the title in the name.</p>
                 ) : null}
               </div>
@@ -1025,7 +1364,7 @@ function LabRegisterForm() {
                         setMobileActive((i) => Math.max(i - 1, -1));
                       } else if (e.key === "Enter" && mobileActive >= 0) {
                         e.preventDefault();
-                        pickPatient(mobileHits[mobileActive]);
+                        void pickPatient(mobileHits[mobileActive]);
                       } else if (e.key === "Escape") {
                         setMobileHits([]);
                       }
@@ -1035,7 +1374,7 @@ function LabRegisterForm() {
                     aria-describedby={describedBy("rg-mobile", { hint: !errors.mobile, error: errors.mobile })}
                   />
                 </Field>
-                {mobileHits.length ? <PatientHits hits={mobileHits} active={mobileActive} onActive={setMobileActive} onPick={pickPatient} footer="Not listed? Carry on to add a new patient." /> : null}
+                {mobileHits.length ? <PatientHits hits={mobileHits} active={mobileActive} onActive={setMobileActive} onPick={(h) => void pickPatient(h)} footer="Not listed? Carry on to add a new patient." /> : null}
               </div>
               <Field id="rg-email" label="Email" optional error={err("email")}>
                 <Input
@@ -1074,6 +1413,11 @@ function LabRegisterForm() {
               <Field id="rg-address" label="Address" optional>
                 <Input id="rg-address" value={p.address} onChange={(e) => set("address", e.target.value)} />
               </Field>
+              {editedOrder?.clinical_notes ? (
+                <Field id="rg-notes" label="Notes" optional className="sm:col-span-2">
+                  <Input id="rg-notes" value={p.notes} onChange={(e) => set("notes", e.target.value)} />
+                </Field>
+              ) : null}
             </div>
           </Card>
 
@@ -1279,6 +1623,16 @@ function LabRegisterForm() {
                         </button>
                       ) : null}
                     </>
+                  ) : cutsState === "ok" && keepsFee(own) ? (
+                    !billChanged || savedFee == null ? (
+                      savedFee == null ? (
+                        <>Worked out on {doctorMatch.name}&apos;s page.</>
+                      ) : (
+                        <>As saved on this order.</>
+                      )
+                    ) : (
+                      <>The {rupees(savedFee)} saved earlier was typed by hand or at other rates, so it stays. Change it here if needed.</>
+                    )
                   ) : feeAuto != null ? (
                     ownUsed ? (
                       `Worked out per test with ${doctorMatch.name}'s rates: ${feeBasis}${disc > 0 ? ", less the discount" : ""}. Not on the patient's bill.`
@@ -1296,6 +1650,12 @@ function LabRegisterForm() {
               </div>
             ) : null}
 
+            {editing ? (
+              <p className="mt-3 flex justify-between text-sm text-fg-muted">
+                <span>Already paid</span>
+                <span className="tabular">{rupees(paidBefore)}</span>
+              </p>
+            ) : null}
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Field id="rg-pay" label="Received now" error={err("pay")}>
                 <Input id="rg-pay" inputMode="decimal" value={payAmount ?? String(paying)} onChange={(e) => setPayAmount(e.target.value.replace(/[^\d.]/g, ""))} />
@@ -1315,9 +1675,9 @@ function LabRegisterForm() {
                 <Input id="rg-ref" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref, cheque no…" />
               </Field>
             ) : null}
-            <p className={`mt-3 flex justify-between text-sm ${balance > 0 ? "font-semibold text-danger" : "text-fg-muted"}`}>
-              <span>Balance due</span>
-              <span className="tabular">{rupees(Math.max(balance, 0))}</span>
+            <p className={`mt-3 flex justify-between text-sm ${balance > 0 || (editing && balance < 0) ? "font-semibold text-danger" : "text-fg-muted"}`}>
+              <span>{editing && balance < 0 ? "To give back" : "Balance due"}</span>
+              <span className="tabular">{rupees(editing ? Math.abs(balance) : Math.max(balance, 0))}</span>
             </p>
 
             {saveError ? (
@@ -1328,14 +1688,14 @@ function LabRegisterForm() {
             <div className="mt-5 flex flex-col gap-2">
               {/* The usual choice, so it comes first. Ctrl+Enter anywhere in the form does the same. */}
               <Button id="rg-next" type="submit" name="intent" value="next" size="lg" block icon={<UserPlus />} disabled={saving}>
-                Create and next patient
+                {editing ? "Save and next patient" : "Create and next patient"}
               </Button>
               <p className="-mt-0.5 mb-1 text-center text-xs text-fg-subtle">{saving ? "Saving…" : "Saves and empties the form for the next patient. Shortcut: Ctrl+Enter."}</p>
               <Button type="submit" name="intent" value="results" variant="accent" block icon={<FlaskConical />} disabled={saving}>
-                Create order and enter results
+                {editing ? "Save and enter results" : "Create order and enter results"}
               </Button>
               <Button type="submit" name="intent" value="receipt" variant="warm" block icon={<Printer />} disabled={saving}>
-                Create order and print receipt
+                {editing ? "Save and print receipt" : "Create order and print receipt"}
               </Button>
             </div>
           </Card>

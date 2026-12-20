@@ -277,3 +277,46 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
 
 export const countText = (visits: number, reports: number) =>
   [visits ? `${visits} visit${visits === 1 ? "" : "s"}` : "", reports ? `${reports} report${reports === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "No reports yet";
+
+/** A listed patient's details, to fill in a form. Blank where nothing is known. */
+export type PersonDetails = { patientId: string | null; name: string; years: string; months: string; days: string; sex: string; mobile: string; email: string; address: string; dob: string };
+
+/**
+ * Details of a patient picked from the suggestions: their latest order, with any gaps filled from
+ * their own patient record and reports. A relative on the same mobile is never mixed in.
+ */
+export async function loadPerson(hit: QuickPerson): Promise<PersonDetails> {
+  const qs = new URLSearchParams(hit.orderHref.split("?")[1] ?? "");
+  const text = (x: unknown) => (x == null ? "" : String(x));
+  const out: PersonDetails = { patientId: qs.get("patient"), name: hit.name, years: text(qs.get("age")), months: "", days: "", sex: text(qs.get("sex")), mobile: text(hit.mobile), email: "", address: text(qs.get("address")), dob: text(qs.get("dob")) };
+  const from = qs.get("from");
+  if (from) {
+    const { data, error } = await db.from("lab_visits").select("*").eq("id", from).maybeSingle();
+    if (error || !data) throw new Error("Couldn't load this patient's details. Check your connection and try again.");
+    const v = data as Record<string, unknown>;
+    Object.assign(out, { patientId: (v.patient_id as string) ?? null, name: text(v.patient_name), years: text(v.age_years), months: text(v.age_months), days: text(v.age_days), sex: text(v.sex), mobile: text(v.mobile), email: text(v.email), address: text(v.address), dob: text(v.date_of_birth) });
+  }
+  const m = mobile10(out.mobile);
+  const link = [out.patientId ? `patient_id.eq.${out.patientId}` : "", m ? `patient_mobile.eq.${m}` : ""].filter(Boolean).join(",");
+  const records = db.from("patients").select(RECORD_COLUMNS).order("created_at");
+  const [rec, reps] = await Promise.all([
+    out.patientId ? records.eq("id", out.patientId) : m ? records.eq("mobile", m).limit(20) : Promise.resolve({ data: [], error: null }),
+    link ? db.from("reports").select("patient_name, patient_address, patient_dob, patient_sex, patient_age, patient_email").or(link).order("created_at", { ascending: false }).limit(30) : Promise.resolve({ data: [], error: null }),
+  ]);
+  // Without the link, saving could leave the order with the wrong patient record.
+  if (rec.error) throw new Error("Couldn't load this patient's details. Check your connection and try again.");
+  const same = (n: string) => normName(n) === normName(out.name);
+  const own = ((rec.data ?? []) as PatientRecord[]).find((r) => same(r.full_name));
+  const reports = ((reps.data ?? []) as unknown as Array<Record<string, unknown> & { patient_name: string }>).filter((r) => same(r.patient_name));
+  const report = (k: string) => text(reports.find((r) => r[k] != null && r[k] !== "")?.[k]);
+  return {
+    ...out,
+    patientId: out.patientId ?? own?.id ?? null,
+    years: out.years || out.months || out.days ? out.years : text(own?.age) || report("patient_age"),
+    sex: out.sex || text(own?.gender) || report("patient_sex"),
+    mobile: out.mobile || text(own?.mobile),
+    email: out.email || text(own?.email) || report("patient_email"),
+    address: out.address || report("patient_address"),
+    dob: out.dob || text(own?.date_of_birth) || report("patient_dob"),
+  };
+}

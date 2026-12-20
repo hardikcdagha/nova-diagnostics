@@ -92,6 +92,10 @@ export type LabVisit = {
   priority: "routine" | "urgent";
   collected_at: string | null;
   clinical_notes: string | null;
+  /** Missing until its migration is applied. */
+  date_of_birth?: string | null;
+  /** The referring doctor's cut kept on the order. Null: worked out from their rates. Missing until its migration is applied. */
+  referral_fee_inr?: number | null;
   status: VisitStatus;
   report_id: string | null;
   published_at: string | null;
