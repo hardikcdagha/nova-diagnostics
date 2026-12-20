@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /** Data table for staff screens. Scrolls sideways on small screens instead of breaking layout. */
 export function Table({ className, ...rest }: ComponentPropsWithoutRef<"table">) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="table-scroll w-full overflow-x-auto">
       <table className={cn("w-full border-collapse text-left text-sm", className)} {...rest} />
     </div>
   );

@@ -5,6 +5,7 @@
  * "Mr. Shyamlal Varma" and "MR. SHYAMLAL VARMA" with one mobile are one patient.
  */
 
+import { istDay } from "@/lib/format";
 import { formatAge } from "./logic";
 import { TITLE_SEX } from "./titles";
 
@@ -89,7 +90,7 @@ const PLACE = /\b(hospitals?|clinics?|polyclinic|nursing home|health ?care|medic
 
 /** Whole years from a YYYY-MM-DD birthdate to today (India time). */
 export function yearsFromDob(dob: string) {
-  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const today = istDay();
   const [by, bm, bd] = dob.split("-").map(Number);
   const [ty, tm, td] = today.split("-").map(Number);
   if (!by || !bm || !bd || dob > today) return null;
@@ -222,7 +223,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
   for (const r of reports) {
     const key = personKey(r.patient_name, r.patient_mobile);
     const p = m.get(key);
-    const date = r.report_date ?? r.created_at.slice(0, 10);
+    const date = r.report_date ?? istDay(r.created_at);
     if (p) {
       p.reports += 1;
       if (date > p.last) p.last = date;
@@ -260,7 +261,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
       name: rec.full_name,
       detail: [rec.age != null ? `${rec.age} Y` : "", rec.gender ?? "", rec.mobile].filter(Boolean).join(" · ") || "Patient record",
       mobile: rec.mobile,
-      last: rec.created_at.slice(0, 10),
+      last: istDay(rec.created_at),
       visits: 0,
       reports: 0,
       orderHref: `/admin/lab/register/?patient=${rec.id}`,

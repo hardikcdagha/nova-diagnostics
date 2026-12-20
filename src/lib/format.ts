@@ -4,6 +4,31 @@
  */
 
 const IST = "Asia/Kolkata";
+const indiaCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: IST, year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+/** India calendar key for an instant, independent of the workstation zone. */
+export function istDay(instant: string | Date = new Date()) {
+  if (typeof instant === "string" && /^\d{4}-\d{2}-\d{2}$/.test(instant)) return instant;
+  return indiaCalendar.format(new Date(instant));
+}
+
+/** The input is already an India calendar day. Shift whole dates without converting local midnight to UTC. */
+export function shiftDay(day: string, offset: number) {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+export function formatDayRange(from: string, to: string) {
+  if (!from || !to) return "the selected dates";
+  if (from === to) return formatDateOnly(from);
+  const start = from.slice(0, 7) === to.slice(0, 7) ? String(Number(from.slice(-2)))
+    : from.slice(0, 4) === to.slice(0, 4) ? formatDateOnly(from, { day: "numeric", month: "short" })
+    : formatDateOnly(from);
+  return start + "–" + formatDateOnly(to);
+}
 
 /** A full timestamp (e.g. created_at) as "28 Nov 2026, 10:30 am" in IST. */
 export function formatDateTimeIST(iso: string | null | undefined) {

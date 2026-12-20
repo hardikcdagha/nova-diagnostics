@@ -2,6 +2,7 @@
  * Shared rules for the staff workspace: queue statuses, what counts as "open",
  * waiting time, note history and how patient names are displayed.
  */
+import { istDay } from "@/lib/format";
 import type { Tone } from "@/components/ds";
 import { siteConfig } from "@/config/site";
 
@@ -108,7 +109,7 @@ export function isOverdue(iso: string, now = Date.now()) {
 
 /** Today's date in India as YYYY-MM-DD. */
 export function todayIST() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return istDay();
 }
 
 /** Midnight today in India, as an ISO timestamp (for "created today" queries). */

@@ -12,8 +12,8 @@ import type { ReactNode } from "react";
 import { ClipboardList, FileText } from "lucide-react";
 
 const TABS = [
-  { key: "reports", href: "/admin/reports/", label: "Released reports", icon: FileText, hint: "Every order and released report, including EzyReports uploads. Open an unfinished order to finish its results." },
-  { key: "orders", href: "/admin/lab/", label: "Orders", icon: ClipboardList, hint: "Every registration by day, from sample to published report." },
+  { key: "reports", href: "/admin/reports/", label: "Released reports", icon: FileText, hint: "All orders and published reports, including EzyReports uploads." },
+  { key: "orders", href: "/admin/lab/", label: "Orders", icon: ClipboardList, hint: "Daily worklist · From sample collection to publication." },
 ] as const;
 
 export function OrdersReportsHeader({ active, actions }: { active: "orders" | "reports"; actions?: ReactNode }) {

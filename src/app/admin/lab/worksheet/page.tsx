@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardList, Printer, RefreshCw } from "lucide-react";
 import { Alert, Button, Card, Checkbox, EmptyState, Input, Segmented, Select, Skeleton } from "@/components/ds";
 import { explain, LabError } from "@/lib/lab/api";
@@ -35,7 +35,9 @@ export default function WorksheetPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
     setLoading(true);
     setError("");
     try {
@@ -53,13 +55,16 @@ export default function WorksheetPage() {
         pIds.length ? staffSupabase.from("lab_parameters").select("id, name, print_name, unit, department, result_type, sort_order").in("id", pIds) : Promise.resolve({ data: [], error: null }),
         panelIds.length ? staffSupabase.from("lab_panels").select("id, name, department").in("id", panelIds) : Promise.resolve({ data: [], error: null }),
       ]);
+      if (id !== request.current) return;
+      if (p.error || pn.error) throw new LabError("Couldn't load worksheet details.");
       setRows(visits);
       setParams(Object.fromEntries(((p.data ?? []) as Param[]).map((x) => [x.id, x])));
       setPanels(Object.fromEntries(((pn.data ?? []) as Panel[]).map((x) => [x.id, x])));
     } catch (e) {
+      if (id !== request.current) return;
       setError(e instanceof Error ? e.message : "Couldn't load the worksheet.");
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   }, [date]);
   useEffect(() => {
@@ -105,7 +110,7 @@ export default function WorksheetPage() {
           <Button variant="secondary" size="sm" icon={<RefreshCw />} loading={loading} onClick={() => void load()}>
             Refresh
           </Button>
-          <Button size="sm" icon={<Printer />} disabled={!total} onClick={print}>
+          <Button size="sm" icon={<Printer />} disabled={!total || loading || !!error} onClick={print}>
             Print worksheet
           </Button>
         </div>
@@ -142,7 +147,7 @@ export default function WorksheetPage() {
         </div>
       </div>
 
-      {loading && !rows.length ? (
+      {error ? null : loading ? (
         <Skeleton className="h-72 w-full" />
       ) : !total ? (
         <Card padded={false}>

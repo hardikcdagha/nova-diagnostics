@@ -2,6 +2,7 @@
  * Nova Lab data access for the staff portal. Everything goes through the
  * signed-in staff session; row security in the database allows staff only.
  */
+import { istDay } from "@/lib/format";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { labNoFilters } from "./labNo";
 import type { DoctorTestPct } from "./referral";
@@ -256,12 +257,14 @@ export type WorklistRow = LabVisit & {
   lab_invoices: Array<Pick<LabInvoice, "id" | "total_inr">> | Pick<LabInvoice, "id" | "total_inr"> | null;
 };
 
+export const WORKLIST_LIMIT = 300;
+
 export async function loadWorklist(opts: { from: string; to: string; search?: string }) {
   let q = db
     .from("lab_visits")
     .select("*, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)")
     .order("created_at", { ascending: false })
-    .limit(300);
+    .limit(WORKLIST_LIMIT);
   const s = opts.search?.replace(/[,()"\\%*:]/g, " ").trim();
   if (s) {
     // One to three digits can only be a lab number; more could also be part of a mobile.
@@ -277,7 +280,7 @@ export async function loadWorklist(opts: { from: string; to: string; search?: st
       invoice_id: string;
       balance_inr: number;
     }>;
-    balances = Object.fromEntries(b.map((x) => [x.invoice_id, Number(x.balance_inr)]));
+    balances = Object.fromEntries(b.filter((x) => x.balance_inr != null && Number.isFinite(Number(x.balance_inr))).map((x) => [x.invoice_id, Number(x.balance_inr)]));
   }
   return { rows, balances };
 }
@@ -467,7 +470,7 @@ function reportNumber() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const buf = new Uint8Array(6);
   crypto.getRandomValues(buf);
-  return `NOVA-${new Date().getFullYear()}-${Array.from(buf, (b) => chars[b % chars.length]).join("")}`;
+  return `NOVA-${istDay().slice(0, 4)}-${Array.from(buf, (b) => chars[b % chars.length]).join("")}`;
 }
 
 async function linkToken() {

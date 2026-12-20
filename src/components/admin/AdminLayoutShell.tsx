@@ -227,8 +227,15 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   }, [isPreviewRoute, router]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setBusinessDate(formatBusinessDate()), 0);
-    return () => window.clearTimeout(t);
+    const refresh = () => setBusinessDate(formatBusinessDate());
+    const t = window.setTimeout(refresh, 0);
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(t);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
   }, []);
 
   // Every link to a staff page (the menu, "← Reports and Orders", links in lists) opens it as a fresh page
@@ -458,7 +465,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
                   <GlobalSearch />
 
                   <div className="ml-auto flex items-center gap-3">
-                    <span className="hidden whitespace-nowrap text-sm text-fg-subtle xl:inline">{businessDate}</span>
+                    <span className="hidden whitespace-nowrap text-sm text-fg-subtle xl:inline">{businessDate} · IST</span>
                     {isPreviewRoute ? null : <AdminComposeEmailButton />}
                   </div>
                 </div>

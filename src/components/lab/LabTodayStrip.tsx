@@ -115,7 +115,7 @@ export function LabTodayStrip() {
   const queues = [
     { href: "/admin/lab/collection", icon: TestTube2, label: "To collect", value: String(c.collect), warn: c.collect > 0 },
     { href: "/admin/lab", icon: ClipboardList, label: "Results pending", value: String(c.pending), warn: c.pending > 0 },
-    { href: "/admin/lab", icon: FileCheck2, label: "Ready to release", value: String(c.publish), warn: c.publish > 0 },
+    { href: "/admin/lab", icon: FileCheck2, label: "Ready to publish", value: String(c.publish), warn: c.publish > 0 },
     { href: "/admin/lab/daybook", icon: Wallet, label: "Collected", value: rupees(c.collected), warn: false },
     { href: "/admin/lab/inventory", icon: Boxes, label: "Stock alerts", value: String(c.stock), warn: c.stock > 0 },
   ];

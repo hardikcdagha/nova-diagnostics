@@ -70,7 +70,7 @@ export default function LabMasterPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Test master</h1>
           <p className="mt-1 text-sm text-fg-subtle">Parameters and normal ranges, panels, billable tests and prices.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" icon={<Library />} onClick={() => setStarterOpen(true)} disabled={!master}>
             Starter catalogue
           </Button>
