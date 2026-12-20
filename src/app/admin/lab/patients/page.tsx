@@ -5,6 +5,7 @@
  * see every visit, and enter results or start a new report from one place.
  */
 
+import { istDay } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
@@ -174,7 +175,7 @@ export default function PatientsPage() {
     for (const r of reports) {
       const k = personKey(r.patient_name, r.patient_mobile);
       const p = m.get(k) ?? blank(k, r.patient_name, r.patient_mobile);
-      const date = r.report_date ?? r.created_at.slice(0, 10);
+      const date = r.report_date ?? istDay(r.created_at);
       if (date > p.last) p.last = date;
       p.email ??= r.patient_email;
       p.dob ??= r.patient_dob ?? null;
@@ -191,7 +192,7 @@ export default function PatientsPage() {
       p.record ??= rec;
       p.email ??= rec.email;
       p.dob ??= rec.date_of_birth;
-      if (!p.last) p.last = rec.created_at.slice(0, 10);
+      if (!p.last) p.last = istDay(rec.created_at);
       m.set(k, p);
     }
     foldNoMobile(m, (into, from) => {
@@ -426,7 +427,7 @@ export default function PatientsPage() {
                           </Badge>
                         </p>
                         <p className="mt-0.5 text-sm text-fg-muted">
-                          {r.report_date ? day(r.report_date) : day(r.created_at.slice(0, 10))} · {r.test_name || "Report"}
+                          {r.report_date ? day(r.report_date) : day(istDay(r.created_at))} · {r.test_name || "Report"}
                         </p>
                       </div>
                       <Link

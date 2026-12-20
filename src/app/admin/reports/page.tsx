@@ -42,7 +42,7 @@ import {
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
 import { siteConfig } from "@/config/site";
-import { formatDateOnly, formatDateTimeIST } from "@/lib/format";
+import { formatDateOnly, formatDateTimeIST, istDay, shiftDay } from "@/lib/format";
 import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLabel, statusTone, todayIST, whatsappLink } from "@/lib/staff";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
@@ -135,13 +135,6 @@ const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${toke
 
 const buildMessage = (r: Report, token: string) =>
   `Hello ${displayName(r.patient_name)}, your report from Nova Diagnostics is ready.\n\nReport No: ${r.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}`;
-
-/** Calendar day in India (YYYY-MM-DD) for a timestamp. */
-const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
-
-function daysAgoIso(days: number) {
-  return new Date(Date.now() - days * 86_400_000).toISOString();
-}
 
 function AdminReportsContent() {
   const searchParams = useSearchParams();
@@ -288,7 +281,7 @@ function AdminReportsContent() {
 
   const inRange = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const since = range === "today" ? `${todayIST()}T00:00:00+05:30` : range === "7" ? daysAgoIso(7) : range === "30" ? daysAgoIso(30) : null;
+    const since = range === "all" ? null : `${shiftDay(todayIST(), range === "7" ? -6 : range === "30" ? -29 : 0)}T00:00:00+05:30`;
     const sinceMs = since ? new Date(since).getTime() : null;
     const isWanted = (row: Row) => matchesLabNo(row.kind === "report" ? labNoOf(row.r.file_path) : row.o.lab_no, q);
     const found = rows.filter((row) => {
@@ -577,7 +570,7 @@ function AdminReportsContent() {
         ) : (
           <>
             <div className="hidden md:block">
-              <Table>
+              <Table className="reports-table">
                 <THead>
                   <tr>
                     <TH>Lab no.</TH>
@@ -614,14 +607,14 @@ function AdminReportsContent() {
                             ) : null}
                           </TD>
                           <TD className="max-w-[14rem]">
-                            <p className="truncate font-medium">{displayName(o.patient_name)}</p>
+                            <p className="line-clamp-2 break-words font-medium">{displayName(o.patient_name)}</p>
                             <p className={cn("tabular text-xs", staffNo ? "font-medium text-warning" : "text-fg-subtle")}>
                               {o.mobile ?? ""}
                               {staffNo ? " · lab number" : ""}
                             </p>
                           </TD>
                           <TD className="max-w-[16rem]">
-                            <p className="truncate text-fg-muted">{orderTests(o)}</p>
+                            <p className="line-clamp-2 break-words text-fg-muted">{orderTests(o)}</p>
                           </TD>
                           <TD className="whitespace-nowrap">
                             <Badge tone={PROGRESS[stage].tone} dot>
@@ -648,14 +641,14 @@ function AdminReportsContent() {
                       <TR key={row.id} interactive selected={r.id === selectedId} tabIndex={0} onClick={() => openRow(row)} onKeyDown={keyOpen} aria-label={`Open report ${r.report_number}`}>
                         <TD className="whitespace-nowrap font-mono text-sm font-semibold text-fg">{labNo ?? <span className="font-sans text-xs font-normal text-fg-subtle">Uploaded</span>}</TD>
                         <TD className="max-w-[14rem]">
-                          <p className="truncate font-medium">{displayName(r.patient_name)}</p>
+                          <p className="line-clamp-2 break-words font-medium">{displayName(r.patient_name)}</p>
                           <p className={cn("tabular text-xs", staffNo ? "font-medium text-warning" : "text-fg-subtle")}>
                             {r.patient_mobile}
                             {staffNo ? " · lab number" : ""}
                           </p>
                         </TD>
                         <TD className="max-w-[16rem]">
-                          <p className="truncate text-fg-muted">{r.test_name}</p>
+                          <p className="line-clamp-2 break-words text-fg-muted">{r.test_name}</p>
                           {dup ? <p className="text-xs font-medium text-warning">Possible duplicate</p> : null}
                         </TD>
                         <TD className="whitespace-nowrap">
@@ -692,10 +685,10 @@ function AdminReportsContent() {
                     <li key={row.id}>
                       <button type="button" onClick={() => openRow(row)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
                         <span className="flex items-center justify-between gap-3">
-                          <span className="truncate font-medium text-fg">{displayName(o.patient_name)}</span>
+                          <span className="line-clamp-2 min-w-0 break-words font-medium text-fg">{displayName(o.patient_name)}</span>
                           <span className="font-mono text-xs font-semibold text-fg">{o.lab_no}</span>
                         </span>
-                        <span className="truncate text-sm text-fg-muted">{orderTests(o)}</span>
+                        <span className="line-clamp-2 break-words text-sm text-fg-muted">{orderTests(o)}</span>
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
                           <Badge tone={PROGRESS[stage].tone} dot>
                             {PROGRESS[stage].label}
@@ -718,10 +711,10 @@ function AdminReportsContent() {
                   <li key={row.id}>
                     <button type="button" onClick={() => openRow(row)} className="flex w-full flex-col gap-1 px-4 py-3.5 text-left hover:bg-surface-muted">
                       <span className="flex items-center justify-between gap-3">
-                        <span className="truncate font-medium text-fg">{displayName(r.patient_name)}</span>
+                        <span className="line-clamp-2 min-w-0 break-words font-medium text-fg">{displayName(r.patient_name)}</span>
                         <span className="font-mono text-xs font-semibold text-fg">{labNo ?? "Uploaded"}</span>
                       </span>
-                      <span className="truncate text-sm text-fg-muted">{r.test_name}</span>
+                      <span className="line-clamp-2 break-words text-sm text-fg-muted">{r.test_name}</span>
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
                         <Badge tone={PROGRESS.complete.tone} dot>
                           {PROGRESS.complete.label}

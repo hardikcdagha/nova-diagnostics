@@ -137,7 +137,7 @@ export function GlobalSearch() {
         aria-controls={listId}
         aria-activedescendant={show && active >= 0 ? `${listId}-${active}` : undefined}
         aria-label="Search patients by name, mobile or lab number, or scan a barcode"
-        placeholder="Search patient, mobile or lab no. Scan a barcode"
+        placeholder="Find patient"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -159,7 +159,7 @@ export function GlobalSearch() {
             setOpen(false);
           }
         }}
-        className="h-10 w-full rounded-md border border-line-input bg-canvas pl-10 pr-3 text-sm text-fg outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-focus focus:bg-surface focus:shadow-focus"
+        className="h-11 w-full rounded-md border border-line-input bg-canvas pl-10 pr-3 text-sm text-fg outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-focus focus:bg-surface focus:shadow-focus"
       />
       {show ? (
         <div className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-line bg-surface shadow-lg">

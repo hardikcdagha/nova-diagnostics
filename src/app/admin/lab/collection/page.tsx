@@ -5,7 +5,8 @@
  * collect, with Record collection, labels and rejection (recollection) notes.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { shiftDay } from "@/lib/format";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, RotateCcw, ScanLine, TestTube2 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR, useFeedback } from "@/components/ds";
@@ -15,6 +16,8 @@ import { matchesLabNo } from "@/lib/lab/labNo";
 import { formatAge } from "@/lib/lab/logic";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
+
+const SAMPLE_LIMIT = 200;
 
 type Row = {
   id: string;
@@ -47,17 +50,25 @@ export default function CollectionPage() {
   const [highlight, setHighlight] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    const since = new Date(Date.parse(`${todayIST()}T00:00:00+05:30`) - 6 * 86_400_000).toISOString().slice(0, 10);
+    const id = ++request.current;
+    const today = todayIST();
+    const since = shiftDay(today, -6);
+    setRows(null);
+    setError("");
     let q = db
       .from("lab_visits")
       .select("id, lab_no, visit_date, created_at, patient_name, age_years, age_months, age_days, sex, mobile, sample_source, priority, collected_at, clinical_notes, status, lab_visit_tests(test_id, test_name, status, lab_tests(container, sample_type))")
       .neq("status", "cancelled")
       .order("priority", { ascending: false })
       .order("created_at")
-      .limit(200);
-    q = view === "waiting" ? q.is("collected_at", null).gte("visit_date", since) : q.not("collected_at", "is", null).gte("collected_at", new Date(`${todayIST()}T00:00:00+05:30`).toISOString());
+      .limit(SAMPLE_LIMIT);
+    q = view === "waiting" ? q.is("collected_at", null).gte("visit_date", since).lte("visit_date", today)
+      : q.not("collected_at", "is", null).gte("collected_at", today + "T00:00:00+05:30")
+        .lt("collected_at", shiftDay(today, 1) + "T00:00:00+05:30");
     const res = await q;
+    if (id !== request.current) return;
     if (res.error) {
       setError(explain(res.error, "Couldn't load samples."));
       setRows([]);
@@ -118,7 +129,7 @@ export default function CollectionPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Collection and receiving</h1>
-          <p className="mt-1 text-sm text-fg-subtle">Samples to collect from the last 7 days, urgent first. Scan a label to find it.</p>
+          <p className="mt-1 text-sm text-fg-subtle">{view === "waiting" ? "Last 7 days, urgent first." : "Collected today (IST)."} Scan a label to find a sample.</p>
         </div>
         <Segmented<View>
           label="View"
@@ -154,15 +165,16 @@ export default function CollectionPage() {
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
+      {rows?.length === SAMPLE_LIMIT && <p role="status" className="text-sm text-fg-subtle">Showing the first {SAMPLE_LIMIT} samples. More may be available.</p>}
       <Card padded={false} className="overflow-hidden">
-        {!rows ? (
+        {error ? null : !rows ? (
           <div className="p-6">
             <Skeleton className="h-40 w-full" />
           </div>
         ) : rows.length === 0 ? (
-          <EmptyState icon={<TestTube2 />} title={view === "waiting" ? "Nothing waiting" : "Nothing collected yet today"} description={view === "waiting" ? "Every registered sample from the last 7 days has been collected." : "Samples appear here once collection is recorded."} />
+          <EmptyState icon={<TestTube2 />} title={view === "waiting" ? "Nothing waiting" : "Nothing collected yet today"} description={view === "waiting" ? "No samples awaiting collection in the last 7 days." : "Samples appear here once collection is recorded."} />
         ) : (
-          <Table>
+          <Table className="sample-table">
             <THead>
               <tr>
                 <TH>Lab no.</TH>
@@ -197,7 +209,7 @@ export default function CollectionPage() {
                   </TD>
                   <TD className="whitespace-nowrap text-sm text-fg-muted">{time(view === "waiting" ? r.created_at : (r.collected_at ?? r.created_at))}</TD>
                   <TD className="text-right">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                       <SampleLabelsButton visit={r} tests={r.lab_visit_tests} />
                       {view === "waiting" ? (
                         <Button size="sm" icon={<CheckCircle2 />} loading={busy === r.id} onClick={() => void collect(r)}>

@@ -155,7 +155,7 @@ export default function AdminDashboardPage() {
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className="desk-metrics grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat
           label="Open requests"
           value={loading || error ? "–" : open.length}
@@ -186,9 +186,9 @@ export default function AdminDashboardPage() {
               ))}
             </div>
           ) : error && waiting.length === 0 ? (
-            <EmptyState icon={<AlertTriangle />} title="Couldn't load requests" description="Refresh to try again." />
+            <EmptyState className="desk-empty" icon={<AlertTriangle />} title="Couldn't load requests" description="Refresh to try again." />
           ) : waiting.length === 0 ? (
-            <EmptyState icon={<Inbox />} title="All caught up" description="New prescriptions, home visit requests and enquiries will appear here." />
+            <EmptyState className="desk-empty" icon={<Inbox />} title="All caught up" description="New requests will appear here." />
           ) : (
             <ul className="divide-y divide-line">
               {waiting.slice(0, 10).map((item) => {
@@ -298,7 +298,7 @@ export default function AdminDashboardPage() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : recentReports.length === 0 ? (
-          <EmptyState icon={<FileText />} title="No reports yet" action={<Button href="/admin/reports/upload">Upload the first report</Button>} />
+          <EmptyState className="desk-empty" icon={<FileText />} title="No reports yet" action={<Button href="/admin/reports/upload">Upload the first report</Button>} />
         ) : (
           <Table>
             <THead>

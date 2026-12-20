@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatDateOnly, shiftDay } from "@/lib/format";
+import { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import Link from "next/link";
 import { Printer, RefreshCw, Wallet } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Input, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
@@ -31,7 +32,6 @@ type Bill = {
   lab_visits: { id: string; lab_no: string; patient_name: string; status: string } | null;
 };
 
-const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const modeLabel = (m: string) => PAYMENT_MODES.find((x) => x.value === m)?.label ?? m;
 
@@ -43,12 +43,14 @@ export default function DayBookPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
     setLoading(true);
     setError("");
     try {
       const from = new Date(`${date}T00:00:00+05:30`).toISOString();
-      const to = new Date(`${nextDay(date)}T00:00:00+05:30`).toISOString();
+      const to = new Date(`${shiftDay(date, 1)}T00:00:00+05:30`).toISOString();
       const [p, b] = await Promise.all([
         staffSupabase
           .from("lab_payments")
@@ -66,16 +68,23 @@ export default function DayBookPage() {
       if (p.error) throw new LabError(explain(p.error, "Couldn't load payments."));
       if (b.error) throw new LabError(explain(b.error, "Couldn't load bills."));
       const billRows = (b.data ?? []) as unknown as Bill[];
-      setPays((p.data ?? []) as unknown as Pay[]);
-      setBills(billRows);
+      if (id !== request.current) return;
+      let amounts: Record<string, number> = {};
       if (billRows.length) {
         const bal = await staffSupabase.from("lab_invoice_balances").select("invoice_id, balance_inr").in("invoice_id", billRows.map((x) => x.id));
-        setBalances(Object.fromEntries(((bal.data ?? []) as Array<{ invoice_id: string; balance_inr: number }>).map((x) => [x.invoice_id, Number(x.balance_inr)])));
-      } else setBalances({});
+        if (id !== request.current) return;
+        if (bal.error) throw new LabError(explain(bal.error, "Couldn’t load balances."));
+        amounts = Object.fromEntries((bal.data ?? []).filter((x) => x.balance_inr != null && Number.isFinite(Number(x.balance_inr)))
+          .map((x) => [x.invoice_id, Number(x.balance_inr)]));
+      }
+      setBalances(amounts);
+      setPays((p.data ?? []) as unknown as Pay[]);
+      setBills(billRows);
     } catch (e) {
+      if (id !== request.current) return;
       setError(e instanceof Error ? e.message : "Couldn't load the day book.");
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   }, [date]);
   useEffect(() => {
@@ -105,7 +114,7 @@ export default function DayBookPage() {
       billed: live.reduce((n, b) => n + Number(b.total_inr), 0),
       discount: live.reduce((n, b) => n + Number(b.discount_inr), 0),
       onAccount: live.filter((b) => b.bill_to === "account").reduce((n, b) => n + Number(b.total_inr), 0),
-      dueToday: live.reduce((n, b) => n + Math.max(0, balances[b.id] ?? 0), 0),
+      dueToday: live.some((b) => balances[b.id] == null) ? null : live.reduce((n, b) => n + Math.max(0, balances[b.id] ?? 0), 0),
       count: live.length,
     };
   }, [pays, bills, balances, date]);
@@ -116,6 +125,8 @@ export default function DayBookPage() {
     window.setTimeout(() => document.body.classList.remove("print-receipt"), 500);
   };
 
+  const today = date === todayIST();
+  const shortDate = formatDateOnly(date);
   const dayText = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
   return (
@@ -125,12 +136,12 @@ export default function DayBookPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Day book</h1>
           <p className="mt-1 text-sm text-fg-subtle">Money in and out for the day, for closing the counter.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Input type="date" aria-label="Date" value={date} max={todayIST()} onChange={(e) => setDate(e.target.value || todayIST())} className="w-44" />
           <Button variant="secondary" size="sm" icon={<RefreshCw />} loading={loading} onClick={() => void load()}>
             Refresh
           </Button>
-          <Button size="sm" icon={<Printer />} onClick={print} disabled={loading}>
+          <Button size="sm" icon={<Printer />} onClick={print} disabled={loading || !!error}>
             Print
           </Button>
         </div>
@@ -138,7 +149,7 @@ export default function DayBookPage() {
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      {loading && !pays.length && !bills.length ? (
+      {error ? null : loading ? (
         <Skeleton className="h-80 w-full" />
       ) : (
         <div id="print-area" className="flex flex-col gap-6 print:gap-3 print:bg-white print:p-4 print:text-black">
@@ -146,8 +157,8 @@ export default function DayBookPage() {
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile label="Net received" value={rupees(sum.net)} sub={sum.refunds ? `${rupees(sum.received)} in, ${rupees(-sum.refunds)} refunded` : `${pays.length} payment${pays.length === 1 ? "" : "s"}`} />
-            <Tile label="Billed today" value={rupees(sum.billed)} sub={`${sum.count} bill${sum.count === 1 ? "" : "s"} · discount ${rupees(sum.discount)}`} />
-            <Tile label="Due from today's bills" value={rupees(sum.dueToday)} sub={sum.onAccount ? `${rupees(sum.onAccount)} on account` : "Still to collect"} />
+            <Tile label={today ? "Billed today" : `Billed on ${shortDate}`} value={rupees(sum.billed)} sub={`${sum.count} bill${sum.count === 1 ? "" : "s"} · discount ${rupees(sum.discount)}`} />
+            <Tile label={today ? "Due from today’s bills" : "Due from these bills"} value={sum.dueToday == null ? "Unavailable" : rupees(sum.dueToday)} sub={sum.onAccount ? `${rupees(sum.onAccount)} on account` : "Still to collect"} />
             <Tile label="Old dues collected" value={rupees(sum.oldDues)} sub="For bills from earlier days" />
           </div>
 
@@ -215,7 +226,7 @@ export default function DayBookPage() {
           </Card>
 
           <Card padded={false} className="overflow-hidden">
-            <h2 className="border-b border-line px-5 py-3 font-semibold text-fg">Bills made today</h2>
+            <h2 className="border-b border-line px-5 py-3 font-semibold text-fg">{today ? "Bills made today" : `Bills for ${shortDate}`}</h2>
             {bills.length ? (
               <Table>
                 <THead>
@@ -243,7 +254,7 @@ export default function DayBookPage() {
                         {Number(b.discount_inr) ? rupees(Number(b.discount_inr)) : ""}
                         {b.discount_note ? <span className="block text-xs text-fg-subtle">{b.discount_note}</span> : null}
                       </TD>
-                      <TD className={`text-right tabular ${(balances[b.id] ?? 0) > 0 ? "font-semibold text-danger" : "text-fg-subtle"}`}>{rupees(Math.max(0, balances[b.id] ?? 0))}</TD>
+                      <TD className={`text-right tabular ${(balances[b.id] ?? 0) > 0 ? "font-semibold text-danger" : "text-fg-subtle"}`}>{balances[b.id] == null ? "—" : rupees(Math.max(0, balances[b.id]))}</TD>
                     </TR>
                   ))}
                 </TBody>

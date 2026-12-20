@@ -15,7 +15,7 @@ import { openPage } from "@/lib/lab/openPage";
 const MAX_BYTES = 52_428_800; // 50 MB
 
 function generateReportNumber() {
-  const year = new Date().getFullYear();
+  const year = todayIST().slice(0, 4);
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let rand = "";
   const buf = new Uint8Array(6);

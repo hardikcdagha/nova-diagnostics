@@ -3,6 +3,7 @@
  * Stock figures come from the lab_inventory_stock view, so usage is always
  * worked out from results actually entered.
  */
+import { istDay } from "@/lib/format";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { LabError, explain } from "./api";
 
@@ -161,7 +162,7 @@ export function stockStatus(s: InvStock, today = new Date()): { key: "out" | "lo
   const lowByTime = s.days_left != null && s.days_left <= s.lead_time_days + 7;
   if (lowByLevel || lowByTime) return { key: "low", label: s.on_order_packs > 0 ? "Low, on order" : "Reorder now" };
   if (s.next_expiry) {
-    const days = (new Date(`${s.next_expiry}T00:00:00`).getTime() - today.getTime()) / 86_400_000;
+    const days = (Date.parse(s.next_expiry) - Date.parse(istDay(today))) / 86_400_000;
     if (days <= 30) return { key: "expiring", label: `Expires in ${Math.max(0, Math.ceil(days))} days` };
   }
   return { key: "ok", label: "In stock" };

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatDateOnly, formatDayRange, istDay } from "@/lib/format";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Download, RefreshCw } from "lucide-react";
 import { Alert, Button, Card, Input, Segmented, Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ds";
@@ -61,22 +62,28 @@ export default function InsightsPage() {
   const [error, setError] = useState("");
   const { from, to } = rangeDates(range, custom);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
+    setData(null);
     setLoading(true);
     setError("");
     try {
       const res = await staffSupabase.rpc("lab_insights", { p_from: from, p_to: to });
       if (res.error) throw new LabError(explain(res.error, "Couldn't load insights."));
+      if (id !== request.current) return;
       setData(res.data as Insights);
       try {
-        setStock((await loadInventory()).stock);
+        const inventory = await loadInventory();
+        if (id === request.current) setStock(inventory.stock);
       } catch {
-        setStock([]);
+        if (id === request.current) setStock([]);
       }
     } catch (e) {
+      if (id !== request.current) return;
       setError(e instanceof Error ? e.message : "Couldn't load insights.");
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   }, [from, to]);
   useEffect(() => {
@@ -106,7 +113,7 @@ export default function InsightsPage() {
       ...data.by_doctor.map((d) => [d.name, d.visits, d.billed]),
       [],
       ["Day", "Visits", "Collected (INR)"],
-      ...data.by_day.map((d) => [d.day.slice(0, 10), d.visits, d.collected]),
+      ...data.by_day.map((d) => [istDay(d.day), d.visits, d.collected]),
     ];
     const url = URL.createObjectURL(new Blob([csv(rows)], { type: "text/csv" }));
     const a = document.createElement("a");
@@ -120,9 +127,9 @@ export default function InsightsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Insights</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Analytics</h1>
           <p className="mt-1 text-sm text-fg-subtle">
-            Patients, tests and money for {from === to ? from : `${from} to ${to}`}.
+            Patients, tests and money for {formatDayRange(from, to)}.
           </p>
         </div>
         <div className="flex gap-2">
@@ -151,7 +158,7 @@ export default function InsightsPage() {
           />
         </div>
         {range === "custom" ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input type="date" aria-label="From" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} className="w-40" />
             <span className="text-sm text-fg-subtle">to</span>
             <Input type="date" aria-label="To" value={custom.to} min={custom.from} max={todayIST()} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} className="w-40" />
@@ -181,7 +188,7 @@ export default function InsightsPage() {
           <Card>
             <div className="flex items-baseline justify-between">
               <h2 className="font-semibold text-fg">Visits per day</h2>
-              <span className="text-xs text-fg-subtle">Hover a bar for the day</span>
+              {data.by_day.length > 0 && <span className="hidden text-xs text-fg-subtle [@media(hover:hover)]:inline">Hover over a bar for details</span>}
             </div>
             <DayBars days={data.by_day} />
           </Card>
@@ -306,8 +313,7 @@ function DayBars({ days }: { days: Insights["by_day"] }) {
   const max = Math.max(1, ...days.map((d) => d.visits));
   const total = days.reduce((n, d) => n + d.visits, 0);
   if (!total) return <p className="mt-4 text-sm text-fg-subtle">No visits in this period.</p>;
-  // Days arrive as "2026-11-01" or a full timestamp; only the date part matters.
-  const label = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  const label = (iso: string) => formatDateOnly(istDay(iso), { day: "numeric", month: "short" });
   const step = Math.ceil(days.length / 8);
   return (
     <div className="mt-4">
@@ -367,7 +373,7 @@ function BarTable({ rows, valueLabel, extraLabel }: { rows: Array<{ name: string
           <TR key={r.name}>
             <TD className="text-sm">{r.name}</TD>
             <TD>
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2">
                 <span className="h-2 flex-1 rounded-full bg-surface-muted">
                   <span className="block h-2 rounded-full bg-accent" style={{ width: `${(r.value / max) * 100}%` }} />
                 </span>

@@ -7,6 +7,7 @@
  * the clinic's pre-printed letterhead paper.
  */
 
+import { formatDateOnly } from "@/lib/format";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Copy, Download, ExternalLink, FileText, Mail, MessageCircle, Printer, Send } from "lucide-react";
@@ -220,7 +221,7 @@ function SendInner() {
     );
   };
   const mobile = v.mobile ? normalizeIndianMobile(v.mobile) : "";
-  const reportDate = report?.report_date ? new Date(`${report.report_date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
+  const reportDate = report?.report_date ? formatDateOnly(report.report_date) : null;
   const canSendWa = Boolean(waConnected && report && token && (v.mobile ? !staffNo : typedNo));
 
   return (

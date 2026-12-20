@@ -1007,7 +1007,7 @@ function LabRegisterForm() {
   if (loadError) {
     return (
       <div className="flex flex-col gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">New registration</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">New order</h1>
         <Alert tone="danger">{loadError}</Alert>
       </div>
     );
@@ -1023,7 +1023,7 @@ function LabRegisterForm() {
   if (master.tests.length === 0) {
     return (
       <div className="flex flex-col gap-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">New registration</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">New order</h1>
         <Card padded={false}>
           <EmptyState
             icon={<FlaskConical />}
@@ -1077,6 +1077,7 @@ function LabRegisterForm() {
 
   return (
     <form
+      data-registration=""
       onSubmit={(e) => void submit(e)}
       // Ctrl+Enter (Cmd+Enter on a Mac) anywhere in the form: create the order and start the next patient.
       onKeyDownCapture={(e) => {
@@ -1114,7 +1115,7 @@ function LabRegisterForm() {
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">{editedOrder ? "Edit order" : "New registration"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">{editedOrder ? "Edit order" : "New order"}</h1>
           <p className="mt-1 text-sm text-fg-subtle">
             {editedOrder ? "Change anything here, then save. It stays the same order." : `Patient, tests and bill in one go.${nextNo ? "" : " The lab number is given when you save."}`}
           </p>
@@ -1177,7 +1178,7 @@ function LabRegisterForm() {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
           {/* Patient */}
           <Card>
@@ -1690,7 +1691,7 @@ function LabRegisterForm() {
               <Button id="rg-next" type="submit" name="intent" value="next" size="lg" block icon={<UserPlus />} disabled={saving}>
                 {editing ? "Save and next patient" : "Create and next patient"}
               </Button>
-              <p className="-mt-0.5 mb-1 text-center text-xs text-fg-subtle">{saving ? "Saving…" : "Saves and empties the form for the next patient. Shortcut: Ctrl+Enter."}</p>
+              <p className="-mt-0.5 mb-1 text-center text-xs text-fg-subtle">{saving ? "Saving…" : "Saves and clears the form · Ctrl+Enter"}</p>
               <Button type="submit" name="intent" value="results" variant="accent" block icon={<FlaskConical />} disabled={saving}>
                 {editing ? "Save and enter results" : "Create order and enter results"}
               </Button>

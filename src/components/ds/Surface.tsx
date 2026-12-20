@@ -98,6 +98,7 @@ export function Card<T extends ElementType = "div">({
   const Tag = (as ?? "div") as ElementType;
   return (
     <Tag
+      data-card=""
       className={cn(
         "rounded-lg border border-line bg-surface shadow-xs",
         padded && "p-5 sm:p-6",
