@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { CalendarCheck, CalendarClock, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CalendarCheck, CalendarClock, ChevronDown, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
 import { Button, Skeleton, useFeedback } from "@/components/ds";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 import { displayName } from "@/lib/names";
@@ -39,6 +39,7 @@ export function AccountFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const pathname = usePathname() ?? "";
   const { confirm } = useFeedback();
   const here = (href: string) => {
@@ -54,33 +55,38 @@ export function AccountFrame({
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[15rem_1fr] lg:gap-10">
-      <aside className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-8 lg:self-start">
-        <div className="flex items-center gap-3">
+    <div className="nova-account">
+      <div className="nova-account-nav">
+        <div className="nova-identity flex items-center gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-fg-inverse" aria-hidden="true">
             {user ? initials(user.name, user.email) : ""}
           </span>
           <div className="min-w-0">
             {user ? (
               <>
-                <p className="truncate font-semibold text-fg">{user.name ? displayName(user.name) : "Your account"}</p>
-                <p className="truncate text-sm text-fg-subtle">{user.email}</p>
+                <p className="wrap-anywhere font-semibold text-fg">{user.name ? displayName(user.name) : "Your account"}</p>
+                <p className="wrap-anywhere text-sm text-fg-subtle">{user.email}</p>
               </>
             ) : (
               <>
-                <Skeleton className="h-4 w-28" />
-                <Skeleton className="mt-1.5 h-3 w-36" />
+                <Skeleton className="h-4 w-28 max-w-full" />
+                <Skeleton className="mt-1.5 h-3 w-36 max-w-full" />
               </>
             )}
           </div>
+          <button type="button" className="nova-account-toggle" aria-expanded={expanded} aria-controls="account-links"
+            onClick={() => setExpanded(!expanded)}>
+            Account <ChevronDown size={16} aria-hidden />
+          </button>
         </div>
 
-        <nav aria-label="Account" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:overflow-visible lg:px-0">
-          <ul className="flex gap-1 lg:flex-col">
+        <nav aria-label="Account" id="account-links" data-expanded={expanded}>
+          <ul className="flex flex-col gap-1">
             {NAV.map(({ href, label, icon: Icon }) => (
               <li key={href} className="shrink-0">
                 <Link
                   href={href}
+                  onClick={() => setExpanded(false)}
                   aria-current={here(href) ? "page" : undefined}
                   className={cn(
                     "flex min-h-10 items-center gap-2.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors",
@@ -112,15 +118,15 @@ export function AccountFrame({
             Book a test
           </Button>
         </div>
-      </aside>
+      </div>
 
       <div className="flex min-w-0 flex-col gap-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="nova-account-heading">
           <div>
             <h1 className="font-display text-display-lg font-medium text-fg">{title}</h1>
             {description ? <p className="mt-2 text-[0.9375rem] text-fg-muted">{description}</p> : null}
           </div>
-          {actions ? <div className="flex shrink-0 gap-2">{actions}</div> : null}
+          {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
         </div>
         {children}
       </div>

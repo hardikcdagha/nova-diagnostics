@@ -68,10 +68,10 @@
 .nova-public :where(button, select, summary):not(:disabled) { cursor: pointer }
 .nova-public :where(a,button,select,input,textarea):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px }
 .nova-public :where(:target, input, textarea, select, button, a) { scroll-margin-top: 7.5rem }
-.nova-public :where(main) { min-height: 66svh }
-.nova-public :is(h1,h2,h3) { letter-spacing: -.04em; line-height: 1.12; font-weight: 600 }
-.nova-public h1 { font-size: clamp(2.125rem,4.05vw,3.7rem); letter-spacing: -.056em; margin-block: 1.2rem; text-wrap: balance }
-.nova-public h2 { letter-spacing: -.035em }
+.nova-public :where(main) { min-height: 54svh }
+.nova-public :is(h1,h2,h3) { letter-spacing: -.024em; line-height: 1.24; font-weight: 600 }
+.nova-public h1 { font-size: clamp(2.125rem,4.05vw,3.7rem); letter-spacing: -.052em; line-height: 1.07; margin-block: 1.2rem; text-wrap: balance }
+.nova-public h2:not(.text-sm,.text-xs,.tracking-wide) { letter-spacing: -.032em }
 .nova-public nav[aria-label="Breadcrumb"] ol { color: var(--color-fg); font-size: .84rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase }
 .nova-public nav[aria-label="Breadcrumb"] span { color: var(--color-accent) }
 .nova-public main > section:first-of-type.border-b { background: transparent }
@@ -97,18 +97,24 @@
 .nova-header {
   position: sticky; z-index: 30; top: 0;
   display: flex; justify-content: space-between; align-items: center; gap: .5rem;
-  padding: 1.2rem 4vw;
-  background: #291a22f5;
+  padding: 1rem 4vw;
+  background: var(--color-canvas);
 }
-.nova-brand { width: clamp(6.1rem, 10vw, 8.6rem); padding: .4rem .7rem; background: #fff8ef; border-radius: .68rem }
-.nova-brand img { display: block; width: 100%; height: auto }
+/* Same two-layer logo treatment as the dark tour footer. */
+.nova-brand { position: relative; width: clamp(6.2rem, 9.5vw, 8rem); flex-shrink: 0 }
+.nova-brand img { display: block; width: 100%; height: auto; filter: url(#nova-ink) brightness(1.17) }
+.nova-brand::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: center / contain no-repeat url(/images/nova-logo-cropped.webp);
+  filter: url(#nova-ink) brightness(0) invert(1); clip-path: inset(51% 0 0);
+}
 .nova-nav { display: flex; align-items: center; padding-inline: .85rem; background: #20141b; border: 1px solid #543843; border-radius: 100px }
 .nova-nav > * { display: inline-flex; align-items: center; gap: .55rem; padding: .85rem 1rem; font-weight: 600; letter-spacing: -.028em }
 .nova-nav i { width: 1.2rem; height: .55rem; border-block: 1.5px solid }
 .nova-nav > *:hover, .nova-foot a:hover, .nova-menu nav a:hover, .nova-menu nav a[aria-current], .nova-legal a:hover, .nova-more:hover, .nova-row h3 a:hover { color: var(--color-primary) }
 html:has(.nova-menu[open]) { overflow: hidden }
 .nova-menu {
-  margin: 5.8rem 4vw auto auto;
+  margin: 5.3rem 4vw auto auto;
   max-width: none; width: min(42rem,92vw); max-height: calc(100dvh - 7rem);
   color: var(--color-fg); background: #20141b; border: 1px solid var(--color-line);
   border-radius: 1.6rem; overscroll-behavior: contain;
@@ -123,8 +129,8 @@ html:has(.nova-menu[open]) { overflow: hidden }
 .nova-columns a { display: block; padding-block: .55rem; border-top: 1px solid var(--color-line); font-weight: 500 }
 .nova-legal { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; padding: 1rem 0; color: var(--color-fg-muted); font-size: .94rem; border-top: 1px solid var(--color-line) }
 .nova-foot {
-  width: var(--measure); margin: 4rem auto 0; display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 2rem;
-  border-top: 1px solid var(--color-line); padding-block: 3rem 1rem; color: var(--color-fg-muted); font-size: 1rem;
+  width: var(--measure); margin: 3.5rem auto 0; display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 2rem;
+  border-top: 1px solid var(--color-line); padding-block: 2rem 1rem; color: var(--color-fg-muted); font-size: 1rem;
 }
 .nova-foot p:first-child { color: var(--color-fg); font-size: 1.55rem; letter-spacing: -.04em; font-weight: 600 }
 .nova-foot > div:first-child a { display: inline-block; margin-top: .8rem; color: var(--color-primary) }
@@ -212,7 +218,7 @@ html:has(.nova-menu[open]) { overflow: hidden }
 }
 @media (max-width: 360px) {
   .nova-nav > * { padding-inline: .35rem }
-  .nova-brand { width: 5.55rem }
+  .nova-brand { width: 5.35rem }
   .nova-buttons button { font-size: .9rem; padding-inline: .85rem }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -231,4 +237,155 @@ html:has(.nova-menu[open]) { overflow: hidden }
   .nova-cursor i::before { content: ""; display: block; width: .9rem; height: .9rem; background: #fff6eb; border-radius: 50% }
   .nova-cursor[aria-checked=true] i { background: var(--color-primary) }
   .nova-cursor[aria-checked=true] i::before { margin-left: auto; background: #291a22 }
+}
+
+/* Patient account */
+.nova-account {
+  display: grid; gap: 1.75rem; grid-template-columns: minmax(0,1fr);
+  width: min(100% - 2rem, 70rem); margin: 1rem auto 0; overflow-wrap: anywhere;
+}
+.nova-account-nav { min-width: 0; align-self: start; display: grid; gap: 1rem; grid-template-columns: minmax(0,1fr) }
+.nova-account-toggle {
+  display: inline-flex; align-items: center; flex: none; gap: .3rem; min-height: 2.75rem;
+  margin-left: auto; padding-inline: .85rem; font-size: .925rem; font-weight: 600;
+  border: 1px solid var(--color-line-strong); border-radius: 2rem;
+}
+.nova-account-toggle[aria-expanded=true] svg { transform: rotate(180deg) }
+.nova-account-nav [data-expanded=false] { display: none }
+.nova-account-nav nav :is(a,button) { min-height: 2.75rem; font-size: .956rem }
+.nova-account-nav a[aria-current] { background: var(--color-surface-muted); box-shadow: inset 3px 0 var(--color-primary) }
+.nova-account-heading { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between }
+.nova-account-heading > div:has(a) { margin: 0 }
+.nova-account-heading h1 { margin: 0; font-size: clamp(2.1rem,4vw,3.15rem); line-height: 1.12 }
+.nova-account-heading a { min-height: 2.75rem }
+.nova-account .nova-metrics {
+  display: grid; align-items: center; grid-template-columns: 1fr 1.55fr 1fr;
+  padding-block: 1rem; border-block: 1px solid var(--color-line);
+}
+.nova-metrics > div { padding: 0 clamp(.625rem,2vw,1.6rem) }
+.nova-metrics > div:first-child { padding-left: 0 }
+.nova-metrics > div:last-child { padding-right: 0 }
+.nova-metrics > div + div { border-left: 1px solid var(--color-line) }
+.nova-metrics dt { font-size: .875rem }
+.nova-metrics dd { font-weight: 600; font-size: clamp(1rem,2vw,1.24rem); line-height: 1.3; margin-top: .2rem }
+.nova-file, .nova-report-actions { align-self: center }
+.nova-report {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; padding: 1rem;
+  background: var(--color-surface); border-radius: 1rem; border: 1px solid var(--color-line);
+}
+.nova-file { display: none; color: var(--color-primary); background: var(--color-accent-soft); width: 2.65rem; height: 2.65rem; border-radius: .75rem }
+.nova-report h3 { font-size: 1.125rem; line-height: 1.3 }
+.nova-report-details > p:first-of-type { color: var(--color-fg-muted); font-size: .95rem; margin: .28rem 0 .18rem }
+.nova-report-details > p.font-mono { letter-spacing: .02em; font-size: .82rem }
+.nova-result-status { display: flex; gap: .46rem; align-items: flex-start; color: var(--color-success); font-size: .9rem; font-weight: 500; margin-top: .58rem }
+.nova-result-status svg { margin-top: .15rem; flex-shrink: 0 }
+.nova-result-status[data-flagged=true] { color: var(--color-warning) }
+.nova-report-actions { display: grid; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; gap: .55rem }
+.nova-report-actions > :is(a,button) { gap: .4rem; padding-inline: .4rem; min-height: 2.75rem; font-size: .93rem; letter-spacing: -.014em }
+.nova-report-actions > a:not(.bg-accent) { border-color: var(--color-line-strong); background: transparent }
+.nova-report-actions > a:not(.bg-accent):hover { background: var(--color-surface-muted) }
+@media (min-width: 40rem) {
+  .nova-account { width: min(100% - 4rem,70rem); margin-top: 2rem }
+  .nova-account .nova-metrics { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .nova-report { grid-template-columns: minmax(0,1fr) 13rem; align-items: center; gap: 1.2rem; padding: 1.25rem }
+  .nova-report-actions { grid-auto-flow: row }
+}
+@media (min-width: 48rem) {
+  .nova-report { grid-template-columns: auto minmax(0,1fr) 13rem }
+  .nova-file { display: grid; place-items: center; align-self: start }
+}
+@media (min-width: 64rem) {
+  .nova-account { grid-template-columns: 15rem minmax(0,1fr); gap: clamp(2rem,4vw,4rem); margin-top: 2.5rem }
+  .nova-account-toggle { display: none }
+  .nova-account-nav [data-expanded] { display: block }
+  .nova-account-nav { gap: 1.4rem }
+}
+@media (min-width: 64rem) and (min-height: 785px) {
+  .nova-account-nav { position: sticky; top: 6.5rem }
+}
+@media (max-width: 32rem) {
+  .nova-on-screen { display: none }
+  .nova-account-heading:has(.lg\:hidden) { gap: .65rem }
+  .nova-account-heading:has(.lg\:hidden) h1 { font-size: 1.875rem }
+}
+@media (max-width: 23rem) {
+  .nova-identity > span { display: none }
+  .nova-account-heading > div:has(.lg\:hidden) { width: 100% }
+  .nova-account-heading > div:has(.lg\:hidden) a { width: 100% }
+}
+@media (max-width: 365px) {
+  .nova-report-actions > :is(a,button) { font-size: .87rem; gap: .32rem }
+  .nova-report-actions svg { width: 1rem; height: 1rem }
+  .nova-metrics dd { font-size: .93rem }
+  .nova-metrics > div { padding-inline: .48rem }
+}
+
+/* Lab information and contact */
+.nova-info { width: min(var(--measure), 70rem); margin: clamp(1.25rem,3vw,2.6rem) auto 0 }
+.nova-info h1 { font-size: clamp(2.25rem,4.1vw,3.6rem); margin: 0 0 1rem }
+.nova-info h2 { font-size: clamp(1.4rem,2.1vw,1.7rem) }
+.nova-intro, .nova-contact-grid {
+  display: grid; gap: clamp(1.6rem,5vw,5rem); grid-template-columns: minmax(0,1fr);
+  margin-top: clamp(1.5rem,3vw,2.35rem);
+}
+.nova-intro { align-items: center }
+.nova-intro p, .nova-info address { color: var(--color-fg-muted); max-width: 36em; font-style: normal; line-height: 1.6 }
+.nova-reception { position: relative; aspect-ratio: 2.2; overflow: hidden; border-radius: 1.1rem }
+.nova-about #medical-leadership { margin-top: 2rem; padding-top: 1.6rem; border-top: 1px solid var(--color-line) }
+.nova-about ul { display: grid; gap: 1.2rem; margin-top: 1.2rem }
+.nova-about li { display: flex; gap: 1.15rem; align-items: center }
+.nova-about li img { border-radius: 50%; object-fit: cover; object-position: 50% 18%; width: clamp(4rem,7vw,5rem); aspect-ratio: 1 }
+.nova-about li h3 { font-size: 1.12rem }
+.nova-about li p { color: var(--color-fg-muted); font-size: .95rem; margin-top: .15rem }
+.nova-about li p:last-child { color: var(--color-fg-subtle); font-size: .88rem }
+.nova-directions { display: inline-flex; vertical-align: middle; align-items: center; gap: .5rem; margin-top: .4rem; min-height: 2.75rem; font-weight: 600; color: var(--color-primary) }
+.nova-hours, .nova-doctors p, .nova-emergency { font-size: .95rem; line-height: 1.55; color: var(--color-fg-muted) }
+.nova-request-link { margin-left: 1rem }
+.nova-channels { margin-block: 1.4rem 1.9rem; border-top: 1px solid var(--color-line) }
+.nova-channels a {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .9rem; align-items: center;
+  padding: .95rem 0; border-bottom: 1px solid var(--color-line); font-weight: 500; overflow-wrap: anywhere;
+}
+.nova-channels svg { color: var(--color-primary); width: 1.2rem }
+.nova-channels svg:last-child { color: var(--color-fg-subtle); width: 1rem }
+.nova-info a:not(.inline-flex):hover, .nova-directions:hover { color: var(--color-primary-hover) }
+.nova-doctors p { margin-block: .38rem .64rem }
+.nova-doctors a { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .1rem .9rem; min-height: 2.75rem; padding-block: .5rem; font-size: 1rem }
+.nova-doctors a span:last-child { color: var(--color-primary); white-space: nowrap; font-variant-numeric: tabular-nums }
+.nova-contact #book { align-self: start; padding: clamp(1.05rem,2.4vw,1.9rem); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 1.15rem }
+.nova-contact #book > p { margin-block: .5rem 1.25rem; font-size: 1rem; color: var(--color-fg-muted) }
+.nova-contact #book form { padding: 0; background: none; border: none; box-shadow: none; gap: 1rem }
+.nova-contact form textarea { min-height: 5.4rem; height: 5.4rem }
+.nova-emergency { border-top: 1px solid var(--color-line); padding-top: 1rem; margin-top: 1.6rem }
+.nova-emergency a { text-decoration: underline }
+@media (min-width: 48rem) {
+  .nova-intro, .nova-about ul { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 4vw }
+  .nova-reception { aspect-ratio: 1.69 }
+}
+@media (min-width: 58rem) {
+  .nova-request-link { display: none }
+  .nova-contact-grid { grid-template-columns: minmax(0,.88fr) minmax(0,1.12fr); align-items: start }
+}
+@media (max-width: 26rem) {
+  .nova-channels a { font-size: .978rem; gap: .62rem }
+  .nova-doctors a { font-size: .925rem }
+  .nova-about li { gap: .75rem }
+}
+@media (max-width: 360px) {
+  .nova-directions { font-size: .9rem; gap: .3rem }
+  .nova-request-link { margin-left: .65rem }
+  .nova-channels a { grid-template-columns: auto minmax(0,1fr) }
+  .nova-channels svg:last-child { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nova-public :where(button, a) { transition: color .15s, background-color .15s, border-color .15s }
+  .nova-account-toggle svg, .nova-channels svg:last-child { transition: transform .18s ease-out }
+  .nova-channels a:hover svg:last-child { transform: translate(2px,-2px) }
+  .nova-report { transition: border-color .16s }
+  .nova-report:focus-within, .nova-report:hover { border-color: var(--color-line-strong) }
+  .nova-menu[open] > div { animation: nova-menu-in .16s ease-out }
+  @keyframes nova-menu-in { from { opacity: .3; transform: translateY(-4px) } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-public *, .nova-public *::before, .nova-public *::after { transition: none !important; animation: none !important }
 }

@@ -27,7 +27,7 @@ type PatientReport = Pick<
   "id" | "report_number" | "patient_name" | "patient_mobile" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
 >;
 
-import { CalendarCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
+import { CalendarCheck, CircleAlert, CircleCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
@@ -59,13 +59,18 @@ export default function PatientDashboardPage() {
   const expiryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const email = user?.email ?? "";
   // Reports made in Nova Lab can also be read on screen, with trends.
-  const [smart, setSmart] = useState<Record<string, { visitId: string; flagged: number; total: number }>>({});
+  const [smart, setSmart] = useState<Record<string, { visitId: string; flagged: number; total: number }>>();
   useEffect(() => {
     if (!email) return;
+    let active = true;
     void loadLabHistory().then((visits) => {
-      if (!visits) return;
+      if (!active) return;
+      if (!visits) return setSmart({});
       setSmart(Object.fromEntries(visits.map((v) => [v.report_number, { visitId: v.visit_id, flagged: v.results.filter((r) => r.flag).length, total: v.results.length }])));
+    }).catch(() => {
+      if (active) setSmart({});
     });
+    return () => { active = false; };
   }, [email]);
 
   useEffect(() => {
@@ -138,7 +143,6 @@ export default function PatientDashboardPage() {
     }
   };
 
-  const firstName = user?.name ? displayName(user.name).split(" ")[0] : "";
   const people = new Set(reports.map((r) => displayName(r.patient_name)));
   const q = reportQuery.trim().toLocaleLowerCase("en-IN");
   const filteredReports = reports.filter((r) =>
@@ -150,14 +154,7 @@ export default function PatientDashboardPage() {
   return (
     <AccountFrame
       user={user}
-      title={firstName ? `Hello, ${firstName}` : "Your reports"}
-      description={
-        user ? (
-          <>
-            Reports linked to <span className="font-medium text-fg">{user.email}</span>
-          </>
-        ) : undefined
-      }
+      title="Your reports"
       actions={
         <Button href="/book/" variant="secondary" size="sm" icon={<CalendarCheck />} className="lg:hidden">
           Book a test
@@ -200,14 +197,14 @@ export default function PatientDashboardPage() {
         </Card>
       ) : (
         <section className="flex flex-col gap-4">
-          <dl className="grid grid-cols-3 divide-x divide-line rounded-lg border border-line bg-surface shadow-xs">
+          <dl className="nova-metrics">
             <div className="px-4 py-3">
               <dt className="text-xs text-fg-subtle">Reports</dt>
               <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{reports.length}</dd>
             </div>
             <div className="px-4 py-3">
               <dt className="text-xs text-fg-subtle">Latest</dt>
-              <dd className="mt-0.5 truncate text-sm font-semibold text-fg sm:text-base">
+              <dd className="tabular">
                 {formatDateOnly(reports[0].report_date, { day: "numeric", month: "short", year: "numeric" })}
               </dd>
             </div>
@@ -217,18 +214,18 @@ export default function PatientDashboardPage() {
             </div>
           </dl>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-sm font-semibold text-fg">
-              {reports.length} report{reports.length === 1 ? "" : "s"}, newest first
+            <h2 className="text-sm font-semibold text-fg" aria-live="polite">
+              {q ? `${filteredReports.length} of ${reports.length} reports` : "Reports by date"} · Newest first
             </h2>
             {reports.length > 3 ? (
-              <div className="relative sm:w-72">
+              <div className="relative sm:w-80">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
                 <input
                   type="search"
                   value={reportQuery}
                   onChange={(e) => setReportQuery(e.target.value)}
                   aria-label="Search your reports"
-                  placeholder="Search test or report number"
+                  placeholder="Search by test, name or number"
                   className="h-10 w-full rounded-md border border-line-input bg-surface pl-9 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-subtle focus:border-focus focus:shadow-focus"
                 />
               </div>
@@ -246,32 +243,32 @@ export default function PatientDashboardPage() {
             <ul className="flex flex-col gap-3">
               {filteredReports.map((report) => {
                 const dl = dlStates[report.id] ?? { phase: "idle" };
+                const summary = smart?.[report.report_number];
                 return (
                   <li key={report.id}>
-                    <article className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5 shadow-xs sm:flex-row sm:items-center">
-                      <span className="hidden size-11 shrink-0 place-items-center rounded-md bg-teal-50 text-accent sm:grid">
-                        <FileText className="size-5" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="font-semibold text-fg">{report.test_name}</h3>
-                        <p className="mt-1 text-sm text-fg-muted">
+                    <article className="nova-report" aria-labelledby={`report-${report.id}`}>
+                      <span className="nova-file" aria-hidden="true"><FileText size={21} /></span>
+                      <div className="nova-report-details">
+                        <h3 id={`report-${report.id}`}>{report.test_name}</h3>
+                        <p>
                           {formatDateOnly(report.report_date, { day: "numeric", month: "long", year: "numeric" })}
                           <span className="text-fg-subtle"> · {displayName(report.patient_name)}</span>
                         </p>
-                        <p className="mt-0.5 font-mono text-xs text-fg-subtle">{report.report_number}</p>
-                        {smart[report.report_number] ? (
-                          <p className="mt-1.5 text-sm">
-                            <a href={`/patient/results/?visit=${smart[report.report_number].visitId}`} className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline">
-                              <LineChart className="size-4" aria-hidden="true" />
-                              View results on screen
-                            </a>
-                            <span className="ml-2 text-fg-subtle">
-                              {smart[report.report_number].flagged
-                                ? `${smart[report.report_number].flagged} of ${smart[report.report_number].total} outside normal`
-                                : "All within normal"}
-                            </span>
+                        <p className="font-mono text-xs text-fg-subtle">{report.report_number}</p>
+                        {/* Keep the download target still while the optional results load. */}
+                        {!smart && (
+                          <div className="nova-result-status" aria-hidden="true">
+                            <Skeleton className="h-[1lh] w-40" />
+                          </div>
+                        )}
+                        {summary && summary.total > 0 && (
+                          <p className="nova-result-status" data-flagged={summary.flagged > 0}>
+                            {summary.flagged ? <CircleAlert size={16} aria-hidden /> : <CircleCheck size={16} aria-hidden />}
+                            {summary.flagged
+                              ? `${summary.flagged} of ${summary.total} outside normal range`
+                              : "All within normal range"}
                           </p>
-                        ) : null}
+                        )}
                         {dl.phase === "error" ? (
                           <p role="alert" className="mt-2 text-sm font-medium text-danger">
                             {dl.msg}
@@ -283,21 +280,26 @@ export default function PatientDashboardPage() {
                           </p>
                         ) : null}
                       </div>
-                      <div className="sm:shrink-0">
+                      <div className="nova-report-actions">
+                        {!smart && <Skeleton className="h-11 w-full rounded-full" />}
+                        {summary && (
+                          <a className={buttonClasses({ variant: "secondary" })} href={`/patient/results/?visit=${summary.visitId}`}>
+                            <LineChart aria-hidden />
+                            <span>View results<span className="nova-on-screen"> on screen</span></span>
+                          </a>
+                        )}
                         {dl.phase === "ready" ? (
                           <a
                             href={dl.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={buttonClasses({ variant: "accent", block: true, className: "sm:w-auto" })}
+                            className={buttonClasses({ variant: "accent" })}
                           >
                             <ExternalLink className="size-[1.125rem]" aria-hidden="true" />
                             Open PDF
                           </a>
                         ) : (
                           <Button
-                            block
-                            className="sm:w-auto"
                             icon={<Download />}
                             loading={dl.phase === "loading"}
                             onClick={() => void handleGetLink(report)}

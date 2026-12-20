@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
-import { ArrowRight, Check, MapPinned, MessageCircle } from "lucide-react";
-import { Button, Container, Section, SectionHeader } from "@/components/ds";
-import { PageHeader } from "@/components/marketing/PageHeader";
-import { PackageCard } from "@/components/PackageCard";
-import { TestCard } from "@/components/TestCard";
+import Link from "next/link";
+import { Navigation, Phone } from "lucide-react";
+import { Button } from "@/components/ds";
+import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
-import { MapBlock } from "@/components/ui/MapBlock";
-import { packages } from "@/data/packages";
-import { getTestBySlug } from "@/data/tests";
-import { siteConfig } from "@/config/site";
-import { getDirectionsUrl, getWhatsappUrl } from "@/lib/utils";
+import { hasValue, siteConfig } from "@/config/site";
+import { getCallUrl, getDirectionsUrl } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Pathology Lab in Vashi, Navi Mumbai",
@@ -19,15 +15,6 @@ export const metadata: Metadata = {
     canonical: "/pathology-lab-in-vashi",
   },
 };
-
-const offerings = [
-  "Blood tests and routine profiles",
-  "Health packages and full body checkups",
-  "Home sample collection nearby",
-  "Digital reports by secure link or email",
-  "Help reading your prescription",
-  "Walk-in sample collection at the lab",
-];
 
 const faqs = [
   {
@@ -53,114 +40,29 @@ const faqs = [
 ];
 
 export default function PathologyLabInVashiPage() {
-  const highlightedTests = [
-    "cbc",
-    "thyroid-profile",
-    "hba1c",
-    "lipid-profile",
-    "vitamin-d",
-    "urine-routine",
-  ]
-    .flatMap((slug) => {
-      const test = getTestBySlug(slug);
-      return test ? [test] : [];
-    });
-
   return (
-    <>
-      <PageHeader
-        breadcrumbs={[{ label: "Pathology lab in Vashi" }]}
-        eyebrow="Local pathology lab"
-        title="Pathology lab in Vashi, Navi Mumbai"
-        description="Book blood tests, health packages and home sample collection with Nova Diagnostics in Sector 14, Vashi. Call or WhatsApp the lab to confirm preparation and timing."
-        actions={
-          <>
-            <Button href={getWhatsappUrl("Hello Nova Diagnostics, I am looking for a pathology lab in Vashi.")} icon={<MessageCircle />}>
-              WhatsApp the lab
-            </Button>
-            <Button href={getDirectionsUrl()} variant="secondary" icon={<MapPinned />}>
-              Get directions
-            </Button>
-          </>
-        }
-      />
-
-      <Section>
-        <Container className="grid gap-12 lg:grid-cols-2 lg:gap-20">
-          <SectionHeader
-            eyebrow="What you can book"
-            title="Tests, checkups and home visits from one local lab"
-            description="Walk in to the lab in Sector 14, or book a home collection anywhere in Vashi and nearby areas."
-          />
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {offerings.map((item) => (
-              <li key={item} className="flex items-start gap-3 rounded-md border border-line bg-surface px-4 py-3.5 text-[0.9375rem] text-fg">
-                <Check className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </Container>
-      </Section>
-
-      <Section tone="surface" className="border-y border-line">
-        <Container>
-          <SectionHeader
-            eyebrow="Popular tests"
-            title="Common tests patients ask for"
-            size="md"
-            actions={
-              <Button href="/tests" variant="secondary" trailingIcon={<ArrowRight />}>
-                All tests
-              </Button>
-            }
-          />
-          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {highlightedTests.map((test) => (
-              <TestCard key={test.slug} test={test} />
-            ))}
+    <div className="nova-info nova-visit">
+      <Breadcrumbs items={[{ label: "Visit us" }]} />
+      <div className="nova-contact-grid">
+        <div>
+          <h1>Visit Nova in Vashi</h1>
+          <address>{siteConfig.address.replace("Sector-14", "Sector 14")}</address>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button href={getDirectionsUrl()} icon={<Navigation />}>Get directions</Button>
+            <Button href={getCallUrl()} variant="secondary" icon={<Phone />}>Call the lab</Button>
           </div>
-        </Container>
-      </Section>
-
-      <Section>
-        <Container>
-          <SectionHeader
-            eyebrow="Health packages"
-            title="Preventive checkups for local families"
-            size="md"
-            actions={
-              <Button href="/packages" variant="secondary" trailingIcon={<ArrowRight />}>
-                All packages
-              </Button>
-            }
-          />
-          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {packages.slice(0, 3).map((healthPackage) => (
-              <PackageCard key={healthPackage.slug} healthPackage={healthPackage} />
-            ))}
-          </div>
-        </Container>
-      </Section>
-
-      <Section tone="surface" className="border-y border-line">
-        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-16">
-          <SectionHeader
-            eyebrow="Location"
-            title="Nova Diagnostics, Vashi"
-            description={`Home collection covers ${siteConfig.serviceAreas.filter((a) => !a.startsWith("Nearby")).join(", ")} and nearby areas.`}
-            size="md"
-          />
-          <MapBlock />
-        </Container>
-      </Section>
-
-      <Section>
-        <Container className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
-          <SectionHeader eyebrow="Questions" title="About the lab" size="md" />
+          <h2 className="mt-8">Before you visit</h2>
+          <p className="mt-2 text-fg-muted">
+            {hasValue(siteConfig.timings) ? siteConfig.timings : "Call to confirm opening hours."}{" "}
+            <Link href="/tests/" className="text-accent underline">Find your test</Link> to check preparation and sample requirements.
+          </p>
+          <Link className="nova-more" href="/home-sample-collection/">Request home collection instead</Link>
+        </div>
+        <section>
+          <h2 className="mb-5">Visiting the lab</h2>
           <FAQAccordion items={faqs} />
-        </Container>
-      </Section>
-    </>
+        </section>
+      </div>
+    </div>
   );
 }

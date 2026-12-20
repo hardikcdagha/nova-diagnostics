@@ -118,6 +118,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
           <button type="button" className="nova-more" onClick={() => { setQuery(""); setCategory("All"); }}>Show all {kind}</button>
         </div>
       ) : !isPackage && <div className="nova-row nova-caption" aria-hidden><span>Test</span><span>Specimen</span></div>}
+      {matches.length > 0 && <h2 className="sr-only">{isPackage ? "Matching packages" : "Matching tests"}</h2>}
       {matches.map(item => {
         const pkg = "includedTests" in item;
         const added = selected.includes(item.slug);

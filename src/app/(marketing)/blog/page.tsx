@@ -23,6 +23,7 @@ export default function BlogPage() {
         description="Short articles on preparing for tests and understanding common checkups. For general awareness only; they don't replace advice from your doctor."
       />
       <Section>
+        <h2 className="sr-only">All health guides</h2>
         <Container className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {blogPosts.map((post) => (
             <BlogCard key={post.slug} post={post} />

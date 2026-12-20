@@ -13,9 +13,8 @@ const groups = [
     ["Visit us", "/pathology-lab-in-vashi/"], ["Book a test", "/book/"],
   ] },
   { heading: "Reports and support", paths: [
-    ["My reports", "/reports/"], ["Sign in for past reports", "/patient/login/"],
+    ["Find a report", "/reports/"], ["Sign in for past reports", "/patient/login/"],
     ["About Nova", "/about/"], ["Contact the lab", "/contact/"],
-    ["Doctor enquiries", "/contact/#doctors"],
   ] },
 ];
 
@@ -70,8 +69,7 @@ export function SiteMenu() {
           </div>
           <div className="nova-legal">
             <a href={siteConfig.url}>Home</a><Link href="/blog/">Health guides</Link>
-            <Link href="/privacy-policy/">Privacy</Link><Link href="/terms/">Terms</Link>
-            <Link href="/terms/#refunds-and-cancellations">Cancellations and refunds</Link>
+            <Link href="/privacy-policy/">Privacy</Link><Link href="/terms/">Terms and refunds</Link>
           </div>
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <a href={`tel:${siteConfig.phone}`} className="nova-action">Call Nova</a>

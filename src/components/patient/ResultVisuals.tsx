@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PatientResult, TrendPoint } from "@/lib/patientResults";
 import { flagWord, shortDate } from "@/lib/patientResults";
 import { cn } from "@/lib/utils";
@@ -75,10 +75,23 @@ export function Sparkline({ points, className }: { points: TrendPoint[]; classNa
  */
 export function TrendChart({ points, unit, decimals = 1 }: { points: TrendPoint[]; unit: string | null; decimals?: number }) {
   const [hover, setHover] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(360);
+  const hasPoints = points.length > 0;
+  useEffect(() => {
+    if (!plot.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(plot.current);
+    return () => observer.disconnect();
+  }, [hasPoints]);
+
   const geo = useMemo(() => {
-    const W = 640;
+    if (!points.length) return null;
+    const W = Math.max(240, width);
     const H = 240;
-    const pad = { l: 48, r: 20, t: 16, b: 34 };
+    const pad = { l: 48, r: 34, t: 16, b: 34 };
     const lows = points.map((p) => p.low).filter((n): n is number => n != null);
     const highs = points.map((p) => p.high).filter((n): n is number => n != null);
     const vals = points.map((p) => p.value);
@@ -99,23 +112,37 @@ export function TrendChart({ points, unit, decimals = 1 }: { points: TrendPoint[
     const count = Math.round((hi - lo) / stepSize);
     const ticks = Array.from({ length: count + 1 }, (_, i) => lo + stepSize * i);
     const band = points.length ? { low: points[points.length - 1].low, high: points[points.length - 1].high } : { low: null, high: null };
-    return { W, H, pad, x, y, ticks, band };
-  }, [points]);
+    // Keep fractional tick marks distinct, even for integer measurements.
+    const precision = Math.max(decimals, 1 - Math.floor(Math.log10(stepSize)));
+    const labels = ticks.map(t => fmt(t, precision));
+    pad.l = Math.max(pad.l, ...labels.map(label => 12 + label.length * 8));
+    const plotWidth = W - pad.l - pad.r;
+    const last = points.length - 1;
+    const intervals = Math.min(last, Math.max(1, Math.floor(plotWidth / 72)));
+    const dates = new Set(Array.from({ length: intervals + 1 }, (_, i) => Math.round(i * last / (intervals || 1))));
+    const hitWidth = Math.min(44, plotWidth / (last || 1));
+    return { W, H, pad, x, y, ticks, band, labels, dates, hitWidth };
+  }, [points, width, decimals]);
 
-  if (!points.length) return null;
-  const { W, H, pad, x, y, ticks, band } = geo;
+  if (!geo) return null;
+  const { W, H, pad, x, y, ticks, band, labels, dates, hitWidth } = geo;
   const path = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.value)}`).join(" ");
   const hp = hover != null ? points[hover] : null;
 
   return (
     <div>
-      <div className="relative">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Trend: ${points.map((p) => `${shortDate(p.date)} ${fmt(p.value, decimals)}`).join(", ")}`} onMouseLeave={() => setHover(null)}>
-          {ticks.map((t) => (
+      <div ref={plot}>
+        <p className="min-h-12 wrap-anywhere text-sm text-fg-muted" aria-live="polite">
+          {hp ? (
+            <>{shortDate(hp.date)} · <strong className="text-fg">{fmt(hp.value, decimals)} {unit}</strong> · {flagWord(hp.flag)}</>
+          ) : "Select a point to see the date and value."}
+        </p>
+        <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="group" aria-label="Trend by report date" onPointerLeave={event => { if (event.pointerType === "mouse") setHover(null); }}>
+          {ticks.map((t, index) => (
             <g key={t}>
               <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="stroke-line" strokeWidth="1" />
-              <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="fill-fg-subtle text-[11px]">
-                {fmt(t, decimals)}
+              <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="fill-fg-subtle text-xs">
+                {labels[index]}
               </text>
             </g>
           ))}
@@ -131,33 +158,30 @@ export function TrendChart({ points, unit, decimals = 1 }: { points: TrendPoint[
           <path d={path} fill="none" className="stroke-accent" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           {points.map((p, i) => (
             <g key={`${p.date}-${i}`}>
-              <circle cx={x(i)} cy={y(p.value)} r={hover === i ? 8 : 6} className={cn("stroke-surface", p.flag ? (p.flag === "LL" || p.flag === "HH" ? "fill-danger" : "fill-warning") : "fill-accent")} strokeWidth="2" />
-              <rect x={x(i) - 18} y={pad.t} width="36" height={H - pad.t - pad.b} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${shortDate(p.date)}: ${fmt(p.value, decimals)} ${unit ?? ""}, ${flagWord(p.flag)}`} />
-              <text x={x(i)} y={H - 12} textAnchor="middle" className="fill-fg-subtle text-[11px]">
-                {new Date(p.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}
-              </text>
+              {hover === i && <circle cx={x(i)} cy={y(p.value)} r={11} fill="none" className="stroke-fg" strokeWidth="2" />}
+              <circle cx={x(i)} cy={y(p.value)} r={hover === i ? 8 : Math.min(6, Math.max(2, hitWidth / 3))} className={cn("stroke-surface", p.flag ? (p.flag === "LL" || p.flag === "HH" ? "fill-danger" : "fill-warning") : "fill-accent")} strokeWidth="2" />
+              {dates.has(i) && (
+                <text x={x(i)} y={H - 10} textAnchor="middle" className="fill-fg-subtle text-xs">
+                  {new Date(p.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}
+                </text>
+              )}
             </g>
           ))}
+          {points.map((p, i) => (
+            <rect key={i} x={x(i) - hitWidth / 2} y={pad.t} width={hitWidth} height={H - pad.t - pad.b}
+              fill="transparent" tabIndex={0} role="img" className="focus-visible:outline-none"
+              onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)}
+              onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+              aria-label={`${shortDate(p.date)}: ${fmt(p.value, decimals)} ${unit ?? ""}, ${flagWord(p.flag)}`} />
+          ))}
         </svg>
-        {hp && hover != null ? (
-          <div
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md bg-ink-900 px-2.5 py-1.5 text-xs text-white shadow-md"
-            style={{ left: `${(x(hover) / W) * 100}%`, top: `${(y(hp.value) / H) * 100}%`, marginTop: -10 }}
-          >
-            <b>
-              {fmt(hp.value, decimals)} {unit}
-            </b>{" "}
-            · {flagWord(hp.flag)}
-            <span className="block text-white/70">{shortDate(hp.date)}</span>
-          </div>
-        ) : null}
       </div>
       <p className="mt-1 flex items-center gap-2 text-xs text-fg-subtle">
         <span className="inline-block h-2.5 w-4 rounded-sm bg-success/25" aria-hidden="true" /> Normal range
       </p>
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-fg-subtle">Show as table</summary>
-        <table className="mt-2 w-full text-left">
+        <table className="mt-2 w-full wrap-anywhere text-left">
           <thead>
             <tr className="text-xs text-fg-subtle">
               <th className="py-1 font-medium">Date</th>

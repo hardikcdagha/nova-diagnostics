@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "postbuild": "node scripts/check-public-navigation.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.105.4",

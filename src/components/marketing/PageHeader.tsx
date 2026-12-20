@@ -53,16 +53,12 @@ export function FactList({ items, className }: { items: Array<{ icon?: ReactNode
   return (
     <dl className={cn("divide-y divide-line overflow-hidden rounded-lg border border-line bg-canvas", className)}>
       {items.map((item) => (
-        <div key={item.label} className="flex items-start gap-3 px-5 py-4">
-          {item.icon ? (
-            <span className="mt-0.5 text-accent [&_svg]:size-[1.125rem]" aria-hidden="true">
-              {item.icon}
-            </span>
-          ) : null}
-          <div className="min-w-0">
-            <dt className="text-sm text-fg-subtle">{item.label}</dt>
-            <dd className="mt-0.5 font-medium text-fg">{item.value}</dd>
-          </div>
+        <div key={item.label} className="px-5 py-4">
+          <dt className="flex items-center gap-3 text-sm text-fg-subtle">
+            {item.icon && <span className="shrink-0 text-accent [&_svg]:size-[1.125rem]" aria-hidden>{item.icon}</span>}
+            {item.label}
+          </dt>
+          <dd className={cn("mt-1 font-medium text-fg", item.icon && "pl-[1.875rem]")}>{item.value}</dd>
         </div>
       ))}
     </dl>

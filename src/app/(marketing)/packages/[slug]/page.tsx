@@ -129,7 +129,7 @@ export default async function PackageDetailPage({ params }: PageProps) {
             <DisclaimerBox />
           </article>
 
-          <aside className="lg:sticky lg:top-24 lg:self-start">
+          <div className="lg:sticky lg:top-24 lg:self-start">
             <div className="rounded-lg border border-line bg-canvas p-6">
               <h2 className="text-lg font-semibold text-fg">Book this package</h2>
               <p className="mt-2 text-sm leading-6 text-fg-muted">
@@ -154,7 +154,7 @@ export default async function PackageDetailPage({ params }: PageProps) {
                 Prefer a home visit? Book home collection
               </a>
             </div>
-          </aside>
+          </div>
         </Container>
       </Section>
 

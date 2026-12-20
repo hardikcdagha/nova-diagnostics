@@ -22,32 +22,28 @@ export function MapBlock({ compact = false }: { compact?: boolean }) {
         </div>
 
         <dl className="mt-6 grid gap-4 border-t border-line pt-6 text-sm sm:grid-cols-2">
-          <div className="flex gap-3">
-            <Phone className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <dt className="text-fg-subtle">Phone and WhatsApp</dt>
-              <dd className="mt-0.5 font-medium text-fg">
-                <a href={getCallUrl()} className="hover:text-accent">
-                  {siteConfig.displayPhone}
-                </a>
-              </dd>
-            </div>
+          <div>
+            <dt className="flex items-center gap-2 text-fg-subtle">
+              <Phone className="size-4 text-accent" aria-hidden />Phone and WhatsApp
+            </dt>
+            <dd className="mt-1 pl-6 font-medium text-fg">
+              <a href={getCallUrl()} className="hover:text-accent">{siteConfig.displayPhone}</a>
+            </dd>
           </div>
-          <div className="flex gap-3">
-            <Clock className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <dt className="text-fg-subtle">Timings</dt>
-              <dd className="mt-0.5 font-medium text-fg">
-                {hasValue(siteConfig.timings) ? siteConfig.timings : "Call or WhatsApp to confirm today's timings"}
-              </dd>
-            </div>
+          <div>
+            <dt className="flex items-center gap-2 text-fg-subtle">
+              <Clock className="size-4 text-accent" aria-hidden />Timings
+            </dt>
+            <dd className="mt-1 pl-6 font-medium text-fg">
+              {hasValue(siteConfig.timings) ? siteConfig.timings : "Call or WhatsApp to confirm today’s timings."}
+            </dd>
           </div>
         </dl>
       </div>
 
-      <div className={`grid gap-3 border-t border-line bg-surface-muted/60 sm:grid-cols-3 ${compact ? "p-4" : "p-5 sm:px-8"}`}>
+      <div className={`flex flex-wrap gap-3 border-t border-line bg-surface-muted/60 [&_a]:flex-1 [&_a]:min-w-fit ${compact ? "p-4" : "p-5 sm:px-8"}`}>
         <Button href={getDirectionsUrl()} icon={<Navigation />} block>
-          Get directions
+          Directions
         </Button>
         <Button href={getCallUrl()} variant="secondary" icon={<Phone />} block>
           Call
