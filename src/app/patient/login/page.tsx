@@ -1,4 +1,5 @@
 "use client";
+import { loginDestination } from "@/components/patient/profile";
 
 /**
  * Patient sign-in. Email first: Supabase sends a one-time link (returns through
@@ -19,6 +20,10 @@ import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 
 export default function PatientLoginPage() {
   const router = useRouter();
+  useEffect(()=>{
+    const next=new URLSearchParams(location.search).get("next");
+    try{if(next)sessionStorage.setItem("nova.return",loginDestination());else sessionStorage.removeItem("nova.return")}catch{}
+  },[]);
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -46,7 +51,7 @@ export default function PatientLoginPage() {
       setCodeError("That code is wrong or has expired. Check the latest email, or send a new one.");
       return;
     }
-    router.replace("/patient/dashboard/");
+    router.replace(loginDestination());
   };
 
   const handlePassword = async () => {
@@ -76,12 +81,12 @@ export default function PatientLoginPage() {
       );
       return;
     }
-    router.replace("/patient/dashboard/");
+    router.replace(loginDestination());
   };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) router.replace("/patient/dashboard/");
+      if (session) router.replace(loginDestination());
     });
   }, [router]);
 
@@ -100,6 +105,7 @@ export default function PatientLoginPage() {
     setError("");
 
     try {
+      try{sessionStorage.setItem("nova.return",loginDestination())}catch{}
       const { error: authError } = await supabase.auth.signInWithOtp({
         email: address,
         options: { emailRedirectTo: "https://novadiagnosticslab.com/auth/callback/" },

@@ -1,5 +1,6 @@
 "use client";
 
+import { StaffProposal } from "@/components/admin/StaffProposal";
 import { RequestQueue } from "@/components/admin/RequestQueue";
 import type { ContactEnquiry } from "@/lib/supabase/types";
 
@@ -8,7 +9,8 @@ export default function EnquiriesPage() {
     <RequestQueue<ContactEnquiry>
       kind="enquiry"
       description="Booking requests and questions from the website contact form."
-      searchText={(r) => `${r.inquiry_type ?? ""} ${r.message ?? ""}`}
+      extra={(r)=><StaffProposal key={r.id} id={r.id}/>}
+      searchText={(r) => `${r.id} ${r.inquiry_type ?? ""} ${r.message ?? ""}`}
       summary={(r) => (
         <>
           {r.inquiry_type ?? "Enquiry"}

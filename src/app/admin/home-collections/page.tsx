@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { staffSupabase } from "@/lib/supabase/staffClient";
+import { Schedule } from "@/components/admin/Schedule";
+import { ManageBooking } from "@/components/booking/Windows";
 import { Quote } from "@/components/booking/Quote";
 import { FlaskConical } from "lucide-react";
 import { Button } from "@/components/ds";
@@ -12,11 +14,12 @@ import type { HomeCollectionRequest } from "@/lib/supabase/types";
 
 export default function HomeCollectionsPage() {
   return (
+    <><Schedule/>
     <RequestQueue<HomeCollectionRequest>
       kind="home"
       description="Lab visits and free home collections. Check the requested tests and price before confirming a time."
       fileBucket="home-collection-prescriptions"
-      searchText={(r) => `${r.visit_mode === "lab" ? "lab visit" : "home collection"} ${r.area_location} ${r.test_package_required ?? ""} ${r.confirmed_address ?? ""}`}
+      searchText={(r) => `${r.online_reference??""} ${r.assigned_collector??""} ${r.visit_mode === "lab" ? "lab visit" : "home collection"} ${r.area_location} ${r.test_package_required ?? ""} ${r.confirmed_address ?? ""}`}
       summary={(r) => (
         <>
           {r.visit_mode === "lab" ? "Lab visit · Vashi" : "Home · " + r.area_location}
@@ -44,11 +47,14 @@ export default function HomeCollectionsPage() {
             <Quote quote={r.booking_quote} visit={r.visit_mode ?? "home"} lines />
             {r.booking_quote.total === null && <p className="mt-2 text-sm">Check unpriced items with the patient before confirming.</p>}
           </section>}
+          {r.online_reference&&<><p className="text-sm wrap-anywhere">Reference · {r.online_reference}</p>
+          <p>Appointment email · {r.booking_contact_email||"None"}{r.assigned_collector&&" · Collector: "+r.assigned_collector}</p>
+          <ManageBooking staff booking={{id:r.id,status:r.status,online_reference:r.online_reference,window_id:r.window_id??null,change_before:r.change_before??null,visit_mode:r.visit_mode??null,pincode:r.pincode??null,booking_quote:r.booking_quote??null}}/></>}
           <AppointmentPanel key={r.id} row={r} helpers={helpers} />
           <Registration key={r.id} row={r} />
         </>
       )}
-    />
+    /></>
   );
 }
 

@@ -1,14 +1,7 @@
 "use client";
 
-/**
- * /patient/profile — the patient's own account: name and mobile, sign-in
- * email, an optional password, and signing out everywhere.
- *
- * Everything here goes through Supabase Auth for the signed-in user only
- * (auth.updateUser). Reports stay matched by the email the lab has on file,
- * so an email change is explained before it is sent.
- */
-
+import { PatientSelect } from "@/components/forms/PatientSelect";
+import { today } from "@/components/patient/profile";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, LogOut, Mail, MonitorSmartphone, UserRound } from "lucide-react";
 import { Alert, Button, Card, Field, Input, Skeleton, describedBy, useFeedback } from "@/components/ds";
@@ -26,7 +19,7 @@ export default function PatientProfilePage() {
     <AccountFrame user={user} title="Profile and security" description="Your name, contact details and how you sign in.">
       {user ? (
         <>
-          <DetailsCard user={user} onSaved={refresh} />
+          {user.failed?<Alert tone="warning">Your saved profile could not load. <button onClick={()=>void refresh()}>Retry</button></Alert>:<DetailsCard key={user.id} user={user} onSaved={refresh} />}
           <EmailCard user={user} />
           <PasswordCard user={user} onSaved={refresh} />
           <SessionsCard user={user} />
@@ -64,9 +57,11 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
   const { toast } = useFeedback();
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone);
+  const [dob,setDob]=useState(user.dob);
+  const [sex,setSex]=useState(user.sex);
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
   const [saving, setSaving] = useState(false);
-  const dirty = name.trim() !== user.name || normalizeIndianMobile(phone) !== user.phone;
+  const dirty = dob!==user.dob || sex!==user.sex || name.trim() !== user.name || normalizeIndianMobile(phone) !== user.phone;
 
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -78,8 +73,11 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
       document.getElementById(found.name ? "pf-name" : "pf-phone")?.focus();
       return;
     }
+    if(dob && (dob>today() || dob<"1900-01-01")){toast({tone:"danger",title:"Check your date of birth"});return;}
     setSaving(true);
-    const { error } = await supabase.auth.updateUser({ data: { full_name: name.trim(), phone: phone.trim() ? normalizeIndianMobile(phone) : "" } });
+    const {error}=await supabase.from("patient_details").upsert({
+      owner_id:user.id,full_name:name.trim(),mobile:normalizeIndianMobile(phone)||null,birth_date:dob||null,sex:sex.toLowerCase()||null,
+    }).select("owner_id").single();
     setSaving(false);
     if (error) {
       toast({ tone: "danger", title: "Couldn't save your details", description: "Check your connection and try again." });
@@ -120,6 +118,12 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
               aria-invalid={errors.phone ? true : undefined}
               aria-describedby={describedBy("pf-phone", { hint: !errors.phone, error: errors.phone })}
             />
+          </Field>
+          <Field id="pf-dob" label="Date of birth" optional hint="Used to calculate your age on the appointment date.">
+            <Input id="pf-dob" type="date" autoComplete="bday" max={today()} value={dob} onChange={e=>setDob(e.target.value)}/>
+          </Field>
+          <Field id="pf-sex" label="Sex" optional>
+            <PatientSelect id="pf-sex" value={sex} clearable options={["Female","Male","Other"]} onChange={setSex}/>
           </Field>
         </div>
         <p className="text-sm text-fg-subtle">

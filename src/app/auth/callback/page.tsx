@@ -1,4 +1,5 @@
 "use client";
+import { loginDestination } from "@/components/patient/profile";
 
 /**
  * /auth/callback — Supabase magic-link / OTP callback handler.
@@ -50,13 +51,15 @@ export default function AuthCallbackPage() {
         if (err) {
           setError("This login link has expired or already been used. Please request a new one.");
         } else {
-          router.replace("/patient/dashboard");
+          router.replace(loginDestination());
+          try{sessionStorage.removeItem("nova.return")}catch{}
         }
       } else {
         // Implicit flow: Supabase client auto-reads access_token from URL hash
         const { data: { session } } = await supabase.auth.getSession();
         if (session) {
-          router.replace("/patient/dashboard");
+          router.replace(loginDestination());
+          try{sessionStorage.removeItem("nova.return")}catch{}
         } else {
           setError("This login link has expired or already been used. Please request a new one.");
         }

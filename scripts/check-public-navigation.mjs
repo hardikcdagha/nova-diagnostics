@@ -46,7 +46,7 @@ for (const href of destinations) {
 }
 for (const [file, ids] of [
   ["contact/index.html", ["doctors", "book"]],
-  ["home-sample-collection/index.html", ["book", "hc-time"]],
+  ["home-sample-collection/index.html", ["book"]],
   ["upload-prescription/index.html", ["upload", "rx-file", "rx-home"]],
   ["tests/index.html", ["test-category", "directory-query"]],
   ["terms/index.html", ["refunds-and-cancellations"]],
@@ -55,3 +55,6 @@ for (const [file, ids] of [
   for (const id of ids) assert(html(file).includes(`id="${id}"`), `${file}: missing #${id}`);
 }
 console.log(`Verified ${routes.size} menu destinations and ${destinations.size} internal links on ${checked} exported pages.`);
+
+const homeCollection = html("home-sample-collection/index.html");
+if (!homeCollection.includes('href="/book/?visit=home"') || homeCollection.includes('id="hc-time"')) throw Error("Home collection needs to use the shared checkout");

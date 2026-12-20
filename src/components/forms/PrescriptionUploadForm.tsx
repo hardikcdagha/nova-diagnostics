@@ -47,6 +47,7 @@ export function PrescriptionUploadForm() {
   const [form, setForm] = useState(initialState);
   const [file, setFile] = useState<File | null>(null);
   const [submitError, setSubmitError] = useState("");
+  const [reference,setReference]=useState("");
   const [success, setSuccess] = useState(false);
   const [sentVia, setSentVia] = useState("WhatsApp");
   const [submitting, setSubmitting] = useState(false);
@@ -73,10 +74,11 @@ export function PrescriptionUploadForm() {
 
     setSubmitting(true);
     try {
-      const { supabase } = await import("@/lib/supabase/client");
+      const { patientSupabase:supabase } = await import("@/lib/supabase/patientClient");
+      const ref=crypto.randomUUID();
       const ext = file.name.split(".").pop() ?? "bin";
       const mobile = form.mobile.replace(/\D/g, "").slice(-10);
-      const fileName = `${Date.now()}_${mobile}.${ext}`;
+      const fileName = `${crypto.randomUUID()}.${ext}`;
       const { data: uploadData, error: uploadError } = await supabase.storage
         .from("prescriptions")
         .upload(fileName, file, { contentType: file.type, upsert: false });
@@ -87,6 +89,7 @@ export function PrescriptionUploadForm() {
       }
 
       const { error: insertError } = await supabase.from("prescription_requests").insert({
+        id:ref,
         full_name: form.name.trim(),
         mobile,
         email: form.email.trim().toLowerCase() || null,
@@ -102,6 +105,7 @@ export function PrescriptionUploadForm() {
       }
 
       setSentVia(form.contactMethod);
+      setReference(ref);
       setSuccess(true);
       setFile(null);
       setForm(initialState);
@@ -115,7 +119,7 @@ export function PrescriptionUploadForm() {
   if (success) {
     return (
       <FormSuccess title="Prescription received" onReset={() => setSuccess(false)} resetLabel="Upload another prescription">
-        Thank you. The lab team will review it and contact you by {sentVia === "Email" ? "email" : sentVia === "Phone call" ? "phone" : "WhatsApp"} with
+        <strong className="block wrap-anywhere">Reference · {reference}</strong> Awaiting lab review.  The lab team will review it and contact you by {sentVia === "Email" ? "email" : sentVia === "Phone call" ? "phone" : "WhatsApp"} with
         the tests, preparation and booking options.
       </FormSuccess>
     );

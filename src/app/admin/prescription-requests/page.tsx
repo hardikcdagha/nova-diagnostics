@@ -1,5 +1,6 @@
 "use client";
 
+import { StaffProposal } from "@/components/admin/StaffProposal";
 import { RequestQueue } from "@/components/admin/RequestQueue";
 import type { PrescriptionRequest } from "@/lib/supabase/types";
 
@@ -9,7 +10,8 @@ export default function PrescriptionRequestsPage() {
       kind="prescription"
       description="Prescriptions uploaded on the website. Read the file, contact the patient with the tests and book them in."
       fileBucket="prescriptions"
-      searchText={(r) => `${r.preferred_service ?? ""} ${r.notes ?? ""} ${r.area_location ?? ""}`}
+      extra={(r)=><StaffProposal key={r.id} id={r.id}/>}
+      searchText={(r) => `${r.id} ${r.preferred_service ?? ""} ${r.notes ?? ""} ${r.area_location ?? ""}`}
       summary={(r) => (
         <>
           {r.prescription_file_path ? "Prescription attached" : "No file"}

@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useVisit } from "./VisitSelection";
 import { PatientSelect } from "./forms/PatientSelect";
-import { aliases, matchesCatalogue } from "@/lib/catalogueSearch";
-import { ArrowRight, Check, FileUp, Search, X } from "lucide-react";
+import { aliases, matchesCatalogue, suggestsTest } from "@/lib/catalogueSearch";
+import { CartAction } from "./booking/Cart";
+import { overlaps } from "@/lib/overlaps";
+import { ArrowRight, FileUp, Search, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { packages, type HealthPackage } from "@/data/packages";
 import { testCategories } from "@/data/tests";
@@ -51,7 +53,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
   const { entries, prices, ready, error, refresh } = useBookingCatalogue();
   const items = isPackage ? packages : entries;
   const categories = useMemo(() => isPackage ? groups : [...new Set<string>([...testCategories, ...entries.map(item => item.category)])], [isPackage, entries]);
-  const { selected, setSelected, compare, setCompare, filters, setFilters } = useVisit();
+  const { selected, setOpen, compare, setCompare, filters, setFilters } = useVisit();
   const quote = estimate(selected.map(slug => prices.get(slug)), "lab");
   const { query, category } = filters[kind] ?? { query: "", category: "All" };
   function update(query: string, category: string) {
@@ -60,7 +62,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
     if (url.searchParams.has("q") || url.searchParams.has("category")) {
       url.searchParams.delete("q");
       url.searchParams.delete("category");
-      window.history.replaceState(null, "", url);
+      window.history.replaceState(window.history.state, "", url);
     }
     setFilters(prev => ({ ...prev, [kind]: { query, category } }));
   }
@@ -141,6 +143,9 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
       {matches.length === 0 ? (
         <div className="py-8">
           <h2>No {kind} match your search.</h2>
+          {query.length>2 && !isPackage && entries.filter(t=>suggestsTest(query,t.slug,t.name,prices.get(t.slug)?.code||"", aliases[t.slug]||"")).slice(0,3).map(t=>
+            <button key={t.slug} className="nova-more mr-4" onClick={()=>update(t.name,"All")}>Try {t.name}</button>)}
+          <Link className="nova-more mr-4" href="/upload-prescription/">Upload prescription</Link>
           <button type="button" className="nova-more" onClick={() => { update("", "All"); input.current?.focus(); }}>Show all {kind}</button>
         </div>
       ) : !isPackage && <div className="nova-row nova-caption" aria-hidden><span>Test</span><span>Specimen</span><span className="nova-amount">Price</span></div>}
@@ -149,7 +154,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
         const pkg = "includedTests" in item;
         const rate = prices.get(item.slug);
         const unavailable = !pkg && rateRequired(item.slug) && !rate;
-        const added = selected.includes(item.slug);
+
         const comparing = compare.includes(item.slug);
         return (
           <article key={item.slug} className={pkg ? "nova-row package" : "nova-row"}>
@@ -158,14 +163,11 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
               {!pkg && aliases[item.slug] && <span>{aliases[item.slug]}</span>}
             </div>
             <p>{pkg ? item.includedTests.join(" · ") : item.sampleType}</p>
-            {!pkg && <strong className="nova-amount">{rate ? inr(rate.price_inr) : unavailable ? ready || error ? "Unavailable" : "…" : "Ask Nova"}</strong>}
+            {!pkg && <strong className="nova-amount">{rate ? inr(rate.price_inr) : unavailable ? ready || error ? "Unavailable" : "Checking…" : "Quote only"}</strong>}
             <div className="nova-buttons">
               {pkg && <button type="button" aria-pressed={comparing} disabled={!comparing && compare.length === 2}
                 aria-label={`Compare ${item.name}`} onClick={() => comparePackage(item.slug)}>{comparing ? "Comparing" : "Compare"}</button>}
-              <button type="button" className="nova-add" disabled={unavailable && !added} aria-pressed={added}
-                aria-label={added ? `Remove ${item.name} from visit` : `Add to visit · ${item.name}`} onClick={() => setSelected(toggle(selected, item.slug))}>
-                {added ? <><Check size={17} aria-hidden /> Added</> : "Add to visit"}
-              </button>
+              <CartAction slug={item.slug} name={item.name} price={rate?.price_inr} loading={unavailable && !ready && !error}/>
             </div>
           </article>
         );
@@ -175,10 +177,8 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
           <div className="nova-estimate" aria-live="polite">
             {quote.total !== null ? <><strong>{inr(quote.total)} at Nova</strong><span>{inr(quote.subtotal)} at home</span></> : <strong>{selected.length} selected</strong>}
           </div>
-          <button type="button" onClick={() => setSelected([])} aria-label="Clear visit">Clear</button>
-          <Link className="nova-action" href="/book/" prefetch={false}>
-            Book ({selected.length}) <ArrowRight size={19} aria-hidden />
-          </Link>
+          {overlaps(quote.tests).length>0&&<span className="cart-warning">Possible overlap · {overlaps(quote.tests)[0]}</span>}
+          <button className="nova-action" onClick={()=>setOpen(true)}>View cart ({selected.length}) <ArrowRight size={18} aria-hidden /></button>
         </div>
       )}
     </div>

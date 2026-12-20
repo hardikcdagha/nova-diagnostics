@@ -1,7 +1,8 @@
+import { DetailCart } from "@/components/booking/Cart";
 import { TestPrice } from "@/components/booking/Catalogue";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CalendarCheck, Check, Clock, Droplets, Home, IndianRupee, MessageCircle, Phone, Utensils } from "lucide-react";
+import {  Check, Clock, Droplets, Home, IndianRupee, MessageCircle, Phone, Utensils } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { FactList, PageHeader } from "@/components/marketing/PageHeader";
 import { PackageDetails } from "@/components/marketing/PackageDetails";
@@ -58,7 +59,7 @@ export default async function TestDetailPage({ params }: PageProps) {
   }
 
   const relatedTests = getRelatedTests(test.relatedTests);
-  const bookHref = `/book/?item=${test.slug}`;
+
   const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I would like to book ${test.name}.`);
   const facts = [
     { icon: <Droplets />, label: "Sample", value: test.sampleType },
@@ -98,9 +99,7 @@ export default async function TestDetailPage({ params }: PageProps) {
         description={test.description}
         actions={
           <>
-            <Button href={bookHref} icon={<CalendarCheck />}>
-              Book this test
-            </Button>
+            <DetailCart slug={test.slug}/>
             <Button href={whatsappHref} variant="secondary" icon={<MessageCircle />}>
               WhatsApp
             </Button>
@@ -153,7 +152,7 @@ export default async function TestDetailPage({ params }: PageProps) {
             <div className="rounded-lg border border-line bg-canvas p-6">
               <h2 className="text-lg font-semibold text-fg">Need help booking?</h2>
               <p className="mt-2 text-sm leading-6 text-fg-muted">
-                Tell us when suits you. The team confirms the slot, price and preparation by phone or WhatsApp.
+                Choose your tests and check live availability in your cart.
               </p>
               <div className="mt-5 grid gap-3">
                 <Button href={getCallUrl()} variant="ghost" block icon={<Phone />}>
@@ -161,11 +160,11 @@ export default async function TestDetailPage({ params }: PageProps) {
                 </Button>
               </div>
               <a
-                href={`/home-sample-collection/?test=${encodeURIComponent(test.name)}#book`}
+                href="/home-sample-collection/#book"
                 className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm font-medium text-fg-muted hover:text-accent"
               >
                 <Home className="size-4 text-accent" aria-hidden="true" />
-                Request a call about home collection
+                How home collection works
               </a>
             </div>
           </div>

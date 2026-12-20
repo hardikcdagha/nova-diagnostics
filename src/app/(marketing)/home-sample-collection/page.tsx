@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { MessageCircle } from "lucide-react";
 import { Button } from "@/components/ds";
-import { HomeCollectionForm } from "@/components/forms/HomeCollectionForm";
+
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { getWhatsappUrl } from "@/lib/utils";
@@ -29,7 +29,7 @@ const faqs = [
   {
     question: "Do I need to fast before home collection?",
     answer:
-      "Fasting requirements depend on the test. Lipid Profile requires 12–14 hours fasting, Full Body Checkup requires 12 hours fasting, and Post Prandial Blood Sugar is collected 2 hours after a meal. Many other routine tests do not require fasting. Our team will confirm exact preparation instructions before the visit.",
+      "Preparation depends on the selected tests. Please check your instructions with Nova before collection.",
   },
   {
     question: "Are uploaded prescriptions stored?",
@@ -44,13 +44,17 @@ export default function HomeSampleCollectionPage() {
       <Breadcrumbs items={[{ label: "Home collection" }]} />
       <h1>Home collection</h1>
       <p className="max-w-2xl text-fg-muted">
-        Home collection is free in covered areas, with no minimum spend. Nova confirms your tests, preparation and time before the visit.
+        Home collection is free in covered areas, with no minimum spend. Select a covered address to check availability for your tests.
       </p>
-      <Button className="mt-5" href="/book/?visit=home">Choose tests and see prices</Button>
+
       <div className="nova-contact-grid">
         <section id="book" className="min-w-0 scroll-mt-24">
-          <h2 className="mb-5">Request a callback instead</h2>
-          <HomeCollectionForm />
+          <h2 className="mb-4">Book a home collection</h2>
+          <p>Add your tests to the cart, then choose Home collection. Available times depend on your pincode and the tests you select.</p>
+          <Button className="mt-5" href="/book/?visit=home">Choose tests and see prices</Button>
+          <h3 className="mt-8 mb-2">Have a prescription?</h3>
+          <p>Send it to the lab for help identifying the tests.</p>
+          <Button className="mt-4" variant="secondary" href="/upload-prescription/">Upload prescription</Button>
         </section>
         <section className="min-w-0">
           <h2 className="mb-4">Before your visit</h2>

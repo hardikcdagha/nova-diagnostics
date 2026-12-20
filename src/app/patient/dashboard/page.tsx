@@ -1,4 +1,5 @@
 "use client";
+import { PatientSelect } from "@/components/forms/PatientSelect";
 
 /**
  * /patient/dashboard — Authenticated patient report dashboard.
@@ -143,10 +144,11 @@ export default function PatientDashboardPage() {
     }
   };
 
+  const [person,setPerson]=useState("");
   const people = new Set(reports.map((r) => displayName(r.patient_name)));
   const q = reportQuery.trim().toLocaleLowerCase("en-IN");
   const filteredReports = reports.filter((r) =>
-    [r.test_name, r.patient_name, r.report_number].some((v) => v.toLocaleLowerCase("en-IN").includes(q)),
+    (!person||displayName(r.patient_name)===person)&&[r.test_name, r.patient_name, r.report_number].some((v) => v.toLocaleLowerCase("en-IN").includes(q)),
   );
 
   const busy = !user || loading;
@@ -215,8 +217,9 @@ export default function PatientDashboardPage() {
           </dl>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-sm font-semibold text-fg" aria-live="polite">
-              {q ? `${filteredReports.length} of ${reports.length} reports` : "Reports by date"} · Newest first
+              {q||person ? `${filteredReports.length} of ${reports.length} reports` : "Reports by date"} · Newest first
             </h2>
+            {people.size>1&&<div className="min-w-40"><PatientSelect id="reports-person" aria-label="Patient" value={person} options={[{label:"All patients",value:""},...people]} onChange={setPerson}/></div>}
             {reports.length > 3 ? (
               <div className="relative sm:w-80">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
@@ -304,7 +307,7 @@ export default function PatientDashboardPage() {
                             loading={dl.phase === "loading"}
                             onClick={() => void handleGetLink(report)}
                           >
-                            {dl.phase === "loading" ? "Preparing…" : "Get report"}
+                            {dl.phase === "loading" ? "Preparing…" : "Download PDF"}
                           </Button>
                         )}
                       </div>

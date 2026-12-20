@@ -80,12 +80,13 @@ Deno.serve(async (req) => {
     // ── 3. Fetch home collection request ──────────────────────────────────
     const { data: hcr, error: fetchErr } = await supabase
       .from("home_collection_requests")
-      .select("id, full_name, email, mobile, visit_mode, booking_quote, test_package_required, confirmed_date, confirmed_time_slot, confirmed_address, confirmed_test_package, fasting_instructions, patient_instructions")
+      .select("id, full_name, email, booking_contact_email, online_reference, mobile, visit_mode, booking_quote, test_package_required, confirmed_date, confirmed_time_slot, confirmed_address, confirmed_test_package, fasting_instructions, patient_instructions")
       .eq("id", requestId)
       .maybeSingle();
 
     if (fetchErr || !hcr) return json({ error: "not_found" }, 404, cors);
-    if (!hcr.email) return json({ error: "no_email" }, 422, cors);
+    const contact=hcr.online_reference?hcr.booking_contact_email:hcr.email;
+    if (!contact) return json({ error: "no_email" }, 422, cors);
     if (!hcr.confirmed_date || !hcr.confirmed_time_slot) {
       return json({ error: "missing_appointment" }, 422, cors);
     }
@@ -187,7 +188,7 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         from: "Nova Diagnostics <contact@novadiagnosticslab.com>",
-        to: [hcr.email],
+        to: [contact],
         subject: `Your ${appointment} Appointment — Nova Diagnostics`,
         html: htmlBody,
         text: textBody,

@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useState } from "react";
+import {useVisit} from "@/components/VisitSelection";
 import { Send } from "lucide-react";
 import { PatientSelect } from "@/components/forms/PatientSelect";
 import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
@@ -39,21 +40,21 @@ const ids: Record<FieldKey | "reason" | "message", string> = {
 };
 
 export function ContactForm() {
+  const {inquiry,setInquiry}=useVisit();
   const [form, setForm] = useState(initialState);
   const [submitError, setSubmitError] = useState("");
+  const [reference,setReference]=useState("");
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const { errors, check, clear } = useFieldErrors<FieldKey>((k) => ids[k]);
 
-  // Carry the test or package the patient picked (from ?test=) into the form.
   useEffect(() => {
-    const picked = new URLSearchParams(window.location.search).get("test")?.trim().slice(0, 120);
-    if (!picked) return;
-    void (async () => {
-      await Promise.resolve();
-      setForm((f) => (f.message ? f : { ...f, reason: bookingReasons[0], message: `I'd like to book: ${picked}` }));
-    })();
-  }, []);
+    if(!inquiry)return;
+    void Promise.resolve().then(()=>{
+      setForm(f=>({...f,reason:"Package inquiry",message:"Please confirm the price and preparation for "+inquiry+"."}));
+      setInquiry("");
+    });
+  }, [inquiry,setInquiry]);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -73,8 +74,10 @@ export function ContactForm() {
 
     setSubmitting(true);
     try {
-      const { supabase } = await import("@/lib/supabase/client");
+      const { patientSupabase:supabase } = await import("@/lib/supabase/patientClient");
+      const ref=crypto.randomUUID();
       const { error: insertError } = await supabase.from("contact_enquiries").insert({
+        id:ref,
         full_name: form.name.trim(),
         mobile: form.mobile.replace(/\D/g, "").slice(-10),
         email: form.email.trim().toLowerCase() || null,
@@ -87,6 +90,7 @@ export function ContactForm() {
         throw insertError;
       }
 
+      setReference(ref);
       setSuccess(true);
       setForm(initialState);
     } catch {
@@ -99,7 +103,7 @@ export function ContactForm() {
   if (success) {
     return (
       <FormSuccess title="Request received" onReset={() => setSuccess(false)}>
-        Thank you. The lab team will call or WhatsApp you shortly to confirm the details. For anything urgent, call us directly.
+        <strong className="block wrap-anywhere">Reference · {reference}</strong> Awaiting lab review.  The lab team will call or WhatsApp you shortly to confirm the details. For anything urgent, call us directly.
       </FormSuccess>
     );
   }

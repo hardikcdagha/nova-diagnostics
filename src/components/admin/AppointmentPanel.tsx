@@ -79,6 +79,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
   const { refreshCounts } = useStaff();
   const [a, setA] = useState<Appt>(() => fromRow(row));
   const [errors, setErrors] = useState<Partial<Record<keyof Appt, string>>>({});
+  const contact=row.online_reference?row.booking_contact_email:row.email;
   const [saving, setSaving] = useState<"confirm" | "save" | null>(null);
   const [sending, setSending] = useState(false);
   const [sentAt, setSentAt] = useState(row.appointment_email_sent_at);
@@ -121,7 +122,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
   };
 
   const sendEmail = async () => {
-    if (!row.email) return;
+    if (!contact) return;
     if (!validate()) return;
     setSending(true);
     const saved = await helpers.update(toPatch(a) as Partial<HomeCollectionRequest>);
@@ -143,7 +144,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
         const at = new Date().toISOString();
         setSentAt(at);
         helpers.patch({ appointment_email_sent_at: at } as Partial<HomeCollectionRequest>);
-        toast({ tone: "success", title: "Email sent", description: `Appointment details sent to ${row.email}` });
+        toast({ tone: "success", title: "Email sent", description: `Appointment details sent to ${contact}` });
       } else {
         toast({ tone: "danger", title: "Email not sent", description: "The appointment is saved. Try sending again, or use WhatsApp." });
       }
@@ -190,6 +191,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
           <Field id="appt-confirmed_date" label="Date" required error={errors.confirmed_date}>
             <Input
               id="appt-confirmed_date"
+              readOnly={!!row.window_id}
               type="date"
               min={today}
               value={a.confirmed_date}
@@ -200,6 +202,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
           </Field>
           <Field id="appt-confirmed_time_slot" label="Time slot" required error={errors.confirmed_time_slot}>
             <Input
+              readOnly={!!row.window_id}
               id="appt-confirmed_time_slot"
               list="appt-slots"
               value={a.confirmed_time_slot}
@@ -269,14 +272,14 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
               <Button variant="secondary" size="sm" icon={<Copy />} onClick={() => void copyWhatsApp()}>
                 Copy message
               </Button>
-              {row.email ? (
+              {contact ? (
                 <Button variant="secondary" size="sm" icon={<Mail />} loading={sending} onClick={() => void sendEmail()}>
                   Email details
                 </Button>
               ) : null}
             </div>
             <p className="mt-2 text-xs text-fg-subtle">
-              {row.email ? (sentAt ? `Email last sent ${formatDateTimeIST(sentAt)}.` : "No email sent yet.") : "No email on file, so use WhatsApp."}
+              {contact ? (sentAt ? `Email last sent ${formatDateTimeIST(sentAt)}.` : "No email sent yet.") : "No email on file, so use WhatsApp."}
             </p>
           </>
         ) : (

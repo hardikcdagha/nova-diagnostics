@@ -21,7 +21,7 @@ const terms = [
   },
   {
     title: "Booking confirmation",
-    body: "Booking requests are subject to confirmation by the lab team, test availability, location and time slot.",
+    body: "A confirmed booking includes a reference and a reserved time. Preferred-time requests need separate confirmation from Nova.",
   },
   {
     title: "Prices",
@@ -33,7 +33,7 @@ const terms = [
   },
   {
     title: "Refunds and cancellations",
-    body: "For cancellation or rescheduling requests, please contact Nova Diagnostics directly via call or WhatsApp. Refund decisions are subject to lab policy.",
+    body: "For online appointments, use My bookings before the displayed cutoff. Guests and patients needing help with later changes can call Nova. Refund decisions are subject to lab policy.",
   },
   {
     title: "Digital report delivery",

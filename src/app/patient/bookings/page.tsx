@@ -8,6 +8,9 @@
 import { useRouter } from "next/navigation";
 import { useVisit } from "@/components/VisitSelection";
 import { slugFor, inr, type BookingQuote, type VisitMode } from "@/lib/booking";
+import { PatientReviews } from "@/components/booking/Reviews";
+import { ManageBooking } from "@/components/booking/Windows";
+import { today } from "@/components/patient/profile";
 import { Quote } from "@/components/booking/Quote";
 import { useEffect, useState } from "react";
 import { CalendarCheck, CalendarClock, MessageCircle, RotateCcw, Home, Building2 } from "lucide-react";
@@ -18,7 +21,9 @@ import { patientSupabase as db } from "@/lib/supabase/patientClient";
 import { getWhatsappUrl } from "@/lib/utils";
 
 type Booking = {
+  online_reference:string|null;window_id:string|null;change_before:string|null;pincode:string|null;
   id: string;
+  payment?:{total:number;paid:number};
   full_name: string;
   preferred_date: string | null;
   preferred_time_slot: string | null;
@@ -63,18 +68,19 @@ export default function BookingsPage() {
     void (async () => {
       const { data, error } = await db
         .from("home_collection_requests")
-        .select("id, full_name, preferred_date, preferred_time_slot, confirmed_date, confirmed_time_slot, test_package_required, area_location, status, created_at, visit_mode, booking_quote, confirmed_address, confirmed_test_package, patient_instructions, fasting_instructions")
+        .select("id, online_reference, window_id, change_before, pincode, full_name, preferred_date, preferred_time_slot, confirmed_date, confirmed_time_slot, test_package_required, area_location, status, created_at, visit_mode, booking_quote, confirmed_address, confirmed_test_package, patient_instructions, fasting_instructions")
         .eq("account_user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(50);
+      const {data:payments}=await db.rpc("nova_payments");
       if (!live) return;
       setFailed(!!error);
-      if (!error) setHistory({ owner: user.id, rows: (data ?? []) as Booking[] });
+      if (!error) setHistory({ owner: user.id, rows: ((data ?? []) as Booking[]).map(row=>({...row,payment:payments?.find((b:{booking_id:string})=>b.booking_id===row.id)})) });
     })();
     return () => { live = false; };
   }, [user, attempt]);
 
-  const upcoming = (rows ?? []).filter((b) => !["Completed", "Cancelled", "No Response", "Sample Collected"].includes(b.status));
+  const upcoming = (rows ?? []).filter((b) => !["Completed", "Cancelled", "No Response", "Sample Collected"].includes(b.status) && (!b.confirmed_date||b.confirmed_date>=today())).sort((a,b)=>(a.confirmed_date||a.preferred_date||"").localeCompare(b.confirmed_date||b.preferred_date||""));
   const past = (rows ?? []).filter((b) => !upcoming.includes(b));
 
   return (
@@ -88,6 +94,7 @@ export default function BookingsPage() {
         </Button>
       }
     >
+      {user&&<PatientReviews key={user.id} owner={user.id}/>}
       {failed ? (
         <Alert tone="warning">
           We couldn’t load your bookings.
@@ -115,7 +122,7 @@ export default function BookingsPage() {
 }
 
 function List({ title, rows }: { title: string; rows: Booking[] }) {
-  const { setSelected } = useVisit();
+  const { save,ready } = useVisit();
   const router = useRouter();
   return (
     <section className="flex min-w-0 flex-col gap-3">
@@ -123,7 +130,7 @@ function List({ title, rows }: { title: string; rows: Booking[] }) {
       <ul className="flex flex-col gap-3">
         {rows.map((b) => {
           const st = STATUS[b.status] ?? { label: b.status, tone: "neutral" as const };
-          const confirmed = ["Confirmed", "Sample Collected", "Completed"].includes(b.status);
+          const confirmed = !!b.window_id || ["Confirmed", "Sample Collected", "Completed"].includes(b.status);
           const when = [day(confirmed ? b.confirmed_date || b.preferred_date : b.preferred_date),
             confirmed ? b.confirmed_time_slot || b.preferred_time_slot : b.preferred_time_slot].filter(Boolean).join(" · ");
           const lab = b.visit_mode === "lab";
@@ -145,6 +152,10 @@ function List({ title, rows }: { title: string; rows: Booking[] }) {
                   <p className="text-sm text-fg-muted">{(confirmed && b.confirmed_address) || b.area_location}</p>
                   {confirmed && [b.fasting_instructions, b.patient_instructions].map((line, i) => line && <p key={i} className="mt-1 text-sm">{line}</p>)}
                 </div>
+                {b.online_reference&&<p className="text-sm wrap-anywhere">Reference · {b.online_reference}</p>}
+                {b.payment?<p>Bill {inr(b.payment.total)} · Paid {inr(b.payment.paid)} · Balance {inr(Math.max(0,b.payment.total-b.payment.paid))}</p>:
+                 b.status==="Confirmed"&&quote?.total!=null&&!changed?<p>Due {lab?"at reception":"at collection"} · {inr(quote.total)}</p>:null}
+                <ManageBooking booking={b}/>
                 {quote && <details className="border-y border-line py-1">
                   <summary className="cursor-pointer py-3 text-sm font-medium text-accent">
                     Original estimate · {quote.total === null ? "Confirm price" : inr(quote.total)}
@@ -155,8 +166,8 @@ function List({ title, rows }: { title: string; rows: Booking[] }) {
                 </details>}
                 <div className="flex flex-wrap items-center gap-3">
                   {quote && quote.total !== null && !changed && (
-                    <Button size="sm" variant="secondary" icon={<RotateCcw />} onClick={() => {
-                      setSelected(quote.tests.map(t => slugFor(t.code)));
+                    <Button size="sm" variant="secondary" icon={<RotateCcw />} disabled={!ready} onClick={async () => {
+                      if(!await save(old=>({selected:[...new Set([...old.selected,...quote.tests.map(t=>slugFor(t.code))])],prices:{...Object.fromEntries(quote.tests.map(t=>[slugFor(t.code),t.price_inr])),...old.prices}})))return;
                       router.push("/book/?visit=" + (lab ? "lab" : "home"));
                     }}>Book tests again</Button>
                   )}

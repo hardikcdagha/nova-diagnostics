@@ -64,6 +64,14 @@ for (const mode of ["lab", "home", null]) {
   assert.equal((await handler(request())).status, 200);
   assert(!sent.text.includes("₹") && !sent.html.includes("₹"));
 }
+row.online_reference="synthetic";
+row.booking_contact_email="contact@example.invalid";
+assert.equal((await handler(request())).status,200);
+assert.equal(sent.to[0],"contact@example.invalid");
+row.booking_contact_email=null;
+sent=null;
+assert.equal((await handler(request())).status,422);
+assert.equal(sent,null);
 staff = false;
 sent = null;
 assert.equal((await handler(request())).status, 403);

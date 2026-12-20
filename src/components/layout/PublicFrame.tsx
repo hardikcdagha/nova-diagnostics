@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
+import { AccountLinks } from "@/components/booking/Cart";
 import { SiteMenu } from "./SiteMenu";
 import "./public-site.css";
 
@@ -40,8 +41,7 @@ export function PublicFrame({ children, patientLabel }: { children: ReactNode; p
           <Link prefetch={false} href="/upload-prescription/">Upload prescription</Link>
         </nav>
         <nav aria-label="Patient support">
-          <Link prefetch={false} href="/reports/">My reports</Link>
-          <Link prefetch={false} href="/patient/login/">Sign in for past reports</Link>
+          <AccountLinks/>
           <Link prefetch={false} href="/about/">About Nova</Link>
           <Link prefetch={false} href="/contact/">Contact the lab</Link>
           <Link prefetch={false} href="/blog/">Health guides</Link>

@@ -1,4 +1,5 @@
-import { CalendarCheck, Check, Clock, Home, IndianRupee, MessageCircle, Phone, Users, Utensils } from "lucide-react";
+import { RequestQuote } from "@/components/booking/Cart";
+import {  Check, Clock, Home, IndianRupee, MessageCircle, Phone, Users, Utensils } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { FactList, PageHeader } from "@/components/marketing/PageHeader";
 import { PackageCard } from "@/components/PackageCard";
@@ -10,8 +11,8 @@ import { fastingLabel, getCallUrl, getWhatsappUrl, hasPrice } from "@/lib/utils"
 
 export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage }) {
   const relatedPackages = getRelatedPackages(healthPackage.slug);
-  const bookHref = `/book/?item=${healthPackage.slug}`;
-  const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I would like to book the ${healthPackage.name}.`);
+
+  const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I have a question about the ${healthPackage.name}.`);
   const facts = [
     { icon: <Users />, label: "Suits", value: healthPackage.idealFor },
     { icon: <Utensils />, label: "Fasting", value: fastingLabel(healthPackage.fasting) },
@@ -26,7 +27,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
     },
     {
       question: "Can the samples be collected at home?",
-      answer: "Yes. Home sample collection can be booked in Vashi and nearby Navi Mumbai areas, subject to slot availability.",
+      answer: "Ask Nova to check eligibility for your location and the final test list.",
     },
     {
       question: "How much does it cost?",
@@ -43,9 +44,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
         description={healthPackage.description}
         actions={
           <>
-            <Button href={bookHref} icon={<CalendarCheck />}>
-              Book this package
-            </Button>
+            <RequestQuote name={healthPackage.name}/>
             <Button href={whatsappHref} variant="secondary" icon={<MessageCircle />}>
               WhatsApp
             </Button>
@@ -60,7 +59,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
             <section>
               <h2 className="font-display text-display-md font-medium text-fg">What&apos;s included</h2>
               <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
-                An overview of the test groups in this package. The team confirms the exact list when you book.
+                An overview of the test groups in this package. The team confirms the exact list during review.
               </p>
               <ul className="mt-6 grid gap-3 sm:grid-cols-2">
                 {healthPackage.includedTests.map((item) => (
@@ -81,7 +80,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
                     : healthPackage.fasting === "As advised"
                       ? "Whether you need to fast depends on the tests your doctor or the lab recommends."
                       : `${healthPackage.fasting}.`}{" "}
-                The team confirms preparation and sample timing when you book, especially for sugar and lipid tests.
+                Nova will confirm preparation and timing when reviewing your enquiry.
               </p>
             </section>
             <section>
@@ -97,20 +96,13 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
             <div className="rounded-lg border border-line bg-canvas p-6">
               <h2 className="text-lg font-semibold text-fg">Need help booking?</h2>
               <p className="mt-2 text-sm leading-6 text-fg-muted">
-                The team confirms the price, test list, preparation and a collection slot that suits you.
+                Ask the lab to verify the test list and price. This package needs review before booking.
               </p>
               <div className="mt-5 grid gap-3">
                 <Button href={getCallUrl()} variant="ghost" block icon={<Phone />}>
                   {siteConfig.displayPhone}
                 </Button>
               </div>
-              <a
-                href={`/home-sample-collection/?test=${encodeURIComponent(healthPackage.name)}#book`}
-                className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm font-medium text-fg-muted hover:text-accent"
-              >
-                <Home className="size-4 text-accent" aria-hidden="true" />
-                Request a call about home collection
-              </a>
             </div>
           </div>
         </Container>

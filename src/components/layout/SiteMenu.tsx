@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { X } from "lucide-react";
+import { useVisit } from "@/components/VisitSelection";
+import { CartButton, CartFeedback } from "@/components/booking/Cart";
+import { X, Search, UserRound } from "lucide-react";
 import { siteConfig } from "@/config/site";
 
 const groups = [
@@ -37,16 +39,28 @@ export function SiteMenu() {
     setStandard(!standard);
   }
   const path = usePathname();
+  const {owner}=useVisit();
+  const account=owner?"/patient/account/":"/patient/login/";
+  const label=owner?"My account":"Sign in";
+  const sections=groups.map(g=>g.heading==="Reports and support"&&owner?{...g,paths:[
+    ["My bookings","/patient/bookings/"],["My reports","/patient/dashboard/"],["My account",account],
+    ["Find a report with a number","/reports/"],...g.paths.slice(2),
+  ]}:g);
   const [open, setOpen] = useState(false);
   useEffect(() => { dialog.current?.close(); }, [path]);
   return (
     <>
       <nav className="nova-nav" data-cursor={standard ? "standard" : "syringe"} aria-label="Main navigation">
-        <Link href="/tests/">Find a test</Link>
-        <Link href="/reports/">My reports</Link>
+        <Link className="nav-search" href="/tests/" aria-label="Find a test"><Search size={20} aria-hidden/><span>Find a test</span></Link>
+        <Link className="nav-wide" href="/packages/">Packages</Link>
+        {owner&&<Link className="nav-wide" href="/patient/bookings/">My bookings</Link>}
+        <Link className="nav-wide" href={owner?"/patient/dashboard/":"/reports/"}>My reports</Link>
+        <Link className="nav-account" href={account} aria-label={label}><UserRound size={19} aria-hidden/><span>{label}</span></Link>
+        <CartButton/>
         <button type="button" aria-controls="nova-menu" aria-haspopup="dialog" aria-expanded={open}
           onClick={() => { dialog.current?.showModal(); setOpen(true); }}>Menu <i aria-hidden="true" /></button>
       </nav>
+      <CartFeedback/>
       <dialog ref={dialog} className="nova-menu" id="nova-menu" aria-label="Menu"
         onClose={() => setOpen(false)}
         onClick={e => {
@@ -58,7 +72,7 @@ export function SiteMenu() {
             <button type="button" onClick={() => dialog.current?.close()}>Close <X size={18} aria-hidden /></button>
           </div>
           <div className="nova-columns">
-            {groups.map(({ heading, paths }) => (
+            {sections.map(({ heading, paths }) => (
               <nav aria-label={heading} key={heading}>
                 <p>{heading}</p>
                 {paths.map(([label, href]) =>

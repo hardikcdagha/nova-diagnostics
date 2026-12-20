@@ -1,11 +1,12 @@
 "use client";
 
-import { useVisit } from "@/components/VisitSelection";
+
 
 import Link from "next/link";
+import { useVisit } from "@/components/VisitSelection";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CalendarCheck, CalendarClock, ChevronDown, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
+import { CalendarCheck, CalendarClock, LayoutGrid, MapPin, ChevronDown, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
 import { Button, Skeleton, useFeedback } from "@/components/ds";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 import { displayName } from "@/lib/names";
@@ -13,11 +14,13 @@ import { cn } from "@/lib/utils";
 import type { PatientUser } from "./usePatientSession";
 
 const NAV = [
+  { href: "/patient/account/", label: "My account", icon: LayoutGrid },
+  { href: "/patient/profile/", label: "Edit profile & security", icon: UserRound },
   { href: "/patient/dashboard/", label: "Reports", icon: FileText },
   { href: "/patient/trends/", label: "Trends", icon: LineChart },
   { href: "/patient/bookings/", label: "Bookings", icon: CalendarClock },
   { href: "/patient/family/", label: "Family", icon: Users },
-  { href: "/patient/profile/", label: "Profile and security", icon: UserRound },
+  { href: "/patient/addresses/", label: "Saved addresses", icon: MapPin },
   { href: "/patient/privacy/", label: "Privacy and data", icon: ShieldCheck },
 ];
 
@@ -41,10 +44,11 @@ export function AccountFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const cart=useVisit();
   const [expanded, setExpanded] = useState(false);
   const pathname = usePathname() ?? "";
   const { confirm } = useFeedback();
-  const { setSelected, setCompare, setFilters } = useVisit();
+
   const here = (href: string) => {
     const path = pathname.replace(/\/$/, "");
     const target = href.replace(/\/$/, "");
@@ -54,9 +58,7 @@ export function AccountFrame({
   const signOut = async () => {
     const ok = await confirm({ title: "Sign out?", description: "You can sign back in any time with your email.", confirmLabel: "Sign out" });
     if (!ok) return;
-    setSelected([]);
-    setCompare([]);
-    setFilters({});
+
     await supabase.auth.signOut({ scope: "local" });
   };
 
@@ -71,7 +73,7 @@ export function AccountFrame({
             {user ? (
               <>
                 <p className="wrap-anywhere font-semibold text-fg">{user.name ? displayName(user.name) : "Your account"}</p>
-                <p className="wrap-anywhere text-sm text-fg-subtle">{user.email}</p>
+                <p className="wrap-anywhere text-sm text-fg-subtle">{user.email}</p><Link href="/patient/profile/" className="text-sm text-accent underline">Edit profile</Link>
               </>
             ) : (
               <>
@@ -134,7 +136,8 @@ export function AccountFrame({
           </div>
           {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
         </div>
-        {children}
+        {cart.selected.length>0&&cart.draft&&<Link href="/book/" className="mb-3 flex min-h-11 items-center gap-2 font-semibold text-accent">Return to checkout · {cart.selected.length} {cart.selected.length===1?"test":"tests"}</Link>}
+         {children}
       </div>
     </div>
   );

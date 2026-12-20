@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "postbuild": "node scripts/check-public-navigation.mjs"
+    "postbuild": "node scripts/build-home-navigation.mjs && node scripts/check-public-navigation.mjs"
   },
   "dependencies": {
     "@floating-ui/react": "0.27.20",

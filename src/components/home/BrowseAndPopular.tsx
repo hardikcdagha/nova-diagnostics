@@ -7,7 +7,10 @@ import { Segmented } from "@/components/ds";
 import { packages } from "@/data/packages";
 import { tests } from "@/data/tests";
 import { siteConfig } from "@/config/site";
-import { fastingLabel, hasPrice } from "@/lib/utils";
+import { CartAction,RequestQuote } from "@/components/booking/Cart";
+import { useBookingCatalogue } from "@/components/booking/Catalogue";
+import {inr} from "@/lib/booking";
+import { fastingLabel } from "@/lib/utils";
 
 const concerns = [
   { label: "Diabetes", category: "Diabetes", icon: Droplet },
@@ -44,6 +47,7 @@ type Tab = "packages" | "tests";
 
 /** Popular tests and packages, with Tests / Packages tabs. Prices appear only once published. */
 export function MostBooked() {
+  const cat=useBookingCatalogue();
   const [tab, setTab] = useState<Tab>("packages");
   const popularTests = siteConfig.popularTests
     .map((slug) => tests.find((t) => t.slug === slug))
@@ -77,14 +81,11 @@ export function MostBooked() {
                 </Link>
               </h3>
               <p className="mt-1 text-sm text-fg-subtle">
-                {p.includedTests.length} test groups · {fastingLabel(p.fasting)}
+                {p.slug==="full-body-checkup"?"Test list pending review":p.includedTests.length+" test groups"} · {fastingLabel(p.fasting)}
               </p>
               <p className="mt-1 text-sm text-fg-subtle">{p.reportTime}</p>
               <div className="mt-auto flex items-center justify-between gap-3 pt-5">
-                {hasPrice(p.price) ? <span className="tabular text-lg font-bold text-fg">{p.price}</span> : <span className="text-sm text-fg-subtle">Price on booking</span>}
-                <Link href={`/book/?item=${p.slug}`} className="inline-flex min-h-9 items-center rounded-md bg-primary px-4 text-sm font-semibold text-fg-inverse hover:bg-primary-hover">
-                  Book
-                </Link>
+                <RequestQuote name={p.name}/>
               </div>
             </li>
           ))}
@@ -103,10 +104,10 @@ export function MostBooked() {
                 {t.sampleType} · {fastingLabel(t.fasting)}
               </p>
               <div className="mt-auto flex items-center justify-between gap-3 pt-5">
-                {hasPrice(t.price) ? <span className="tabular text-lg font-bold text-fg">{t.price}</span> : <span className="text-sm text-fg-subtle">Price on booking</span>}
-                <Link href={`/book/?item=${t.slug}`} className="inline-flex min-h-9 items-center rounded-md bg-primary px-4 text-sm font-semibold text-fg-inverse hover:bg-primary-hover">
-                  Book
-                </Link>
+                {cat.error?<button onClick={cat.refresh}>Retry prices</button>:<>
+                <span>{cat.prices.has(t.slug)?inr(cat.prices.get(t.slug)!.price_inr):!cat.ready?"Checking…":"Quote only"}</span>
+                <CartAction name={t.name} slug={t.slug} loading={!cat.ready} price={cat.prices.get(t.slug)?.price_inr}/>
+                </>}
               </div>
             </li>
           ))}

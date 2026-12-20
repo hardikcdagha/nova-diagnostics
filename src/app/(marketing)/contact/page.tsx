@@ -70,7 +70,7 @@ export default function ContactPage() {
           </div>
           <section id="book" aria-labelledby="request-title">
             <h2 id="request-title">Send a request</h2>
-            <p>Ask a question or request a booking. Our team will contact you to confirm the details.</p>
+            <p>Use this form for questions and quotes. To choose tests and an appointment, <a className="text-accent underline" href="/book/">book a test online</a>.</p>
             <ContactForm />
           </section>
         </div>

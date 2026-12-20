@@ -29,9 +29,9 @@ export const packages: HealthPackage[] = [
     idealFor: "Annual family wellness review",
     description:
       "A broader preventive checkup combining commonly requested blood and urine screening groups.",
-    includedTests: ["CBC", "Sugar profile", "Lipid profile", "Liver screening", "Kidney screening", "Vitamin screening"],
-    fasting: "12 hours fasting required",
-    reportTime: "Same day or next day",
+    includedTests: ["Confirm the current test list with Nova"],
+    fasting: "Confirm preparation with Nova",
+    reportTime: "Confirm with Nova",
     price: "Contact for price",
     highlight: "Popular preventive option",
   },

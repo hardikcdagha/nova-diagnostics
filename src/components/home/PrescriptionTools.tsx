@@ -1,5 +1,7 @@
 "use client";
 
+import {useVisit} from "@/components/VisitSelection";
+import {useBookingCatalogue} from "@/components/booking/Catalogue";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowRight, Droplets, Moon, X } from "lucide-react";
@@ -56,6 +58,9 @@ export function decode(text: string) {
 const EXAMPLES = ["CBC, LFT, KFT", "TFT + HbA1c", "FBS, PPBS, Lipid", "Vit D, B12"];
 
 export function PrescriptionDecoder() {
+  const cart=useVisit();
+  const cat=useBookingCatalogue();
+
   const [text, setText] = useState("CBC, TFT, FBS");
   const { found, unknown } = useMemo(() => decode(text), [text]);
   const items = found.map((s) => bySlug.get(s)!).filter(Boolean);
@@ -121,13 +126,11 @@ export function PrescriptionDecoder() {
                 Not sure about <b className="font-mono text-fg">{unknown.slice(0, 3).join(", ")}</b>. Book anyway and the lab will check it with you.
               </p>
             ) : null}
-            <Link
-              href={`/book/?items=${found.join(",")}`}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-5 text-[0.9375rem] font-semibold text-fg-inverse hover:bg-primary-hover"
-            >
-              Book {items.length === 1 ? "this test" : `these ${items.length} tests`}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
+            {cat.error?<button onClick={cat.refresh}>Retry prices</button>:
+             !cat.ready?<p>Checking prices…</p>:found.some(slug=>!cat.prices.has(slug))?<Link href="/upload-prescription/">Send for lab review</Link>:
+             <button type="button" className="nova-action" disabled={!cart.ready} onClick={async()=>{
+               if(await cart.save(old=>({selected:[...new Set([...old.selected,...found])],prices:{...old.prices,...Object.fromEntries(found.map(s=>[s,cat.prices.get(s)!.price_inr]))}})))cart.setOpen(true)
+             }}>Add {items.length===1?"test":items.length+" tests"} to cart <ArrowRight className="size-4" aria-hidden/></button>}
           </>
         ) : (
           <div className="flex h-full min-h-48 flex-col justify-center rounded-lg border border-dashed border-line-strong p-6 text-center">

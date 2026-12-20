@@ -46,6 +46,9 @@ export type QueueRow = {
   full_name: string;
   mobile: string;
   email: string | null;
+  online_reference?:string|null;
+  window_id?:string|null;
+  booking_contact_email?:string|null;
   status: string;
   staff_notes: string | null;
   created_at: string;
@@ -522,7 +525,7 @@ export function RequestQueue<T extends QueueRow>({
                 variant="secondary"
                 size="sm"
                 icon={<Mail />}
-                onClick={() => openComposer({ to: selected.email, recipientName: displayName(selected.full_name) })}
+                onClick={() => openComposer({ to: selected.online_reference?selected.booking_contact_email??null:selected.email, recipientName: displayName(selected.full_name) })}
               >
                 Email
               </Button>
@@ -537,7 +540,7 @@ export function RequestQueue<T extends QueueRow>({
             <DetailList
               items={[
                 { label: "Mobile", value: <span className="tabular">{selected.mobile}</span> },
-                selected.email ? { label: "Email", value: selected.email } : null,
+                selected.email ? { label: selected.online_reference?"Report email":"Email", value: selected.email } : null,
                 ...details(selected),
               ]}
             />
@@ -576,12 +579,12 @@ export function RequestQueue<T extends QueueRow>({
               <Select
                 id="queue-status"
                 value={selected.status}
-                disabled={savingStatus}
+                disabled={savingStatus||!!(selected.window_id&&selected.status==="Cancelled")}
                 aria-busy={savingStatus || undefined}
                 onChange={(e) => void changeStatus(e.target.value)}
                 className="mt-2"
               >
-                {config.statuses.map((s) => (
+                {config.statuses.filter(s=>!selected.window_id||s===selected.status||["Sample Collected","Completed"].includes(s)).map((s) => (
                   <option key={s} value={s}>
                     {s}
                     {config.done.includes(s) ? " (closes request)" : ""}

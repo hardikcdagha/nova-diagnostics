@@ -24,6 +24,10 @@ const sections = [
     body: "When a report is ready, Nova Diagnostics may send a secure private link to your registered mobile number via WhatsApp. This link allows you to download your report PDF directly. Report links use secure random tokens and are not guessable. Access to reports is logged for security and support purposes. Secure links should not be shared unless you wish another person to access your report.",
   },
   {
+    title: "Your cart and booking details",
+    body: "Your saved cart expires 24 hours after the last change. Guest carts use a random key in the browser. Signed-in patients can resume a booking draft and save a profile and addresses for future visits. Sign out on shared devices. The appointment contact and report delivery address are separate choices.",
+  },
+  {
     title: "Report access and security",
     body: "Report PDFs are stored securely and are not publicly accessible. Downloads are provided through short-lived signed links that expire after a limited period. We maintain access logs to protect patient privacy and detect unauthorised access. Staff can revoke report links if needed.",
   },

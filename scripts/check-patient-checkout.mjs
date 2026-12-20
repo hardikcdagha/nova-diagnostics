@@ -1,0 +1,216 @@
+// Run from the repository root. Uses an isolated throwaway PostgreSQL server.
+// No project credentials, production data, orders, notifications or exposed ports.
+import { spawn, execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+const container = "nova-check-" + randomUUID();
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+const db = (sql) =>
+  new Promise((resolve, reject) => {
+    const p = spawn("docker", [
+      "exec",
+      "-i",
+      container,
+      "psql",
+      "-XqAt",
+      "-U",
+      "postgres",
+      "-v",
+      "ON_ERROR_STOP=on",
+    ]);
+    let out = "",
+      err = "";
+    p.stdout.on("data", (s) => (out += s));
+    p.stderr.on("data", (s) => (err += s));
+    p.on("close", (code) => (code ? reject(Error(err)) : resolve(out.trim())));
+    p.stdin.end(sql);
+  });
+function migration(suffix) {
+  const dir = "supabase/migrations/";
+  return readFileSync(dir + readdirSync(dir).find((file) => file.endsWith(suffix + ".sql")), "utf8");
+}
+const A = randomUUID(),
+  B = randomUUID(),
+  guest = randomUUID();
+const auth = (id) => "set role authenticated;set mock.uid='" + id + "';";
+const payload = (owner, visit = "lab") =>
+  JSON.stringify({
+    owner,
+    consent: true,
+    full_name: "Test visitor",
+    patient_age: 27,
+    patient_sex: "other",
+    mobile: "9000000000",
+    visit_mode: visit,
+    contact_email: "test@example.invalid",
+    report_email: "",
+    area_location: "Vashi",
+    full_address: "Synthetic address",
+    pincode: "400703",
+    preferred_time_slot: "9:30 to 10:30 am",
+    items: [
+      { code: "CBC", price_inr: 200 },
+      { code: "THYROID", price_inr: 550 },
+    ],
+  });
+const day = "((now() at time zone 'Asia/Kolkata')::date+1)";
+const keyA = randomUUID(),
+  keyB = randomUUID(),
+  lab = randomUUID(),
+  home = randomUUID(),
+  alt = randomUUID();
+const submit = (id, key, window = lab, body = payload(id)) =>
+  auth(id) +
+  "select nova_appointment('submit','" +
+  key +
+  "','" +
+  window +
+  "','" +
+  body +
+  "'::jsonb||jsonb_build_object('preferred_date'," +
+  day +
+  "));";
+const change = (id, key, action, slot = null) =>
+  auth(id) + "select nova_appointment('" + action + "','" + key + "'," + (slot ? "'" + slot + "'" : "null") + ");";
+try {
+  docker(
+    "run",
+    "-d",
+    "--rm",
+    "--name",
+    container,
+    "--network",
+    "none",
+    "--tmpfs",
+    "/var/lib/postgresql/data",
+    "-e",
+    "POSTGRES_HOST_AUTH_METHOD=trust",
+    "postgres:16-alpine",
+  );
+  for (let i = 0; i < 80; i++) {
+    try {
+      docker("exec", container, "pg_isready", "-U", "postgres", "-h", "127.0.0.1");
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  const fixture = readFileSync("scripts/check-online-booking.sql", "utf8")
+    .split("create role anon;")[1]
+    .split("insert into public.lab_tests")[0];
+  await db(`create role anon;${fixture}
+ create table auth.users(id uuid primary key);
+ insert into auth.users values ('${A}'),('${B}');
+ create function public.is_staff_or_admin() returns boolean language sql as $$select current_setting('mock.staff',true)='yes'$$;
+ insert into public.lab_tests(code,name,price_inr) values('CBC','CBC',200),('THYROID','Thyroid Profile',550);
+ ${migration("_online_test_booking")}
+
+ create table public.prescription_requests(id uuid primary key);
+ create table public.contact_enquiries(id uuid primary key,inquiry_type text);
+ grant insert on public.contact_enquiries,public.prescription_requests to authenticated,anon;
+ create table public.lab_invoices(id uuid primary key,visit_id uuid,total_inr numeric,bill_to text);
+ create table public.lab_payments(invoice_id uuid,amount_inr numeric);
+
+ ${migration("_patient_checkout")}
+ set role authenticated;set mock.staff='yes';
+ insert into booking_windows(id,service,day,window_label,capacity,pincodes,test_codes,collector,cutoff_minutes)
+ values ('${lab}','lab',${day},'9:30 to 10:30 am',1,'{}','{CBC,THYROID}',null,90),
+ ('${alt}','lab',${day}+1,'9:30 to 10:30 am',1,'{}','{CBC,THYROID}',null,90),
+ ('${home}','home',${day},'9:30 to 10:30 am',1,'{400703}','{CBC,THYROID}','Demo',90);`);
+  const draft = JSON.stringify({
+    owner: A,
+    selected: ["cbc"],
+    prices: { cbc: 200 },
+    draft: { person: "me", step: 1 },
+  });
+  await db(
+    auth(A) +
+      `insert into patient_details(full_name,birth_date,sex,mobile) values ('Person A','2000-01-01','other','9000000000');
+ insert into patient_addresses(label,house,building,locality,pincode) values ('Test','A','B','C','400703');
+ select nova_cart('${guest}',0,'${draft}');`,
+  );
+  assert.equal(await db(auth(A) + `select nova_cart('${guest}')#>>'{data,draft,step}'`), "1");
+  assert.equal(
+    await db(
+      auth(B) +
+        `select count(*) from patient_details;select count(*) from patient_addresses;select count(*) from booking_windows;select nova_cart('${guest}')->>'version'`,
+    ),
+    "0\n0\n0\n0",
+  );
+  await assert.rejects(db(auth(A) + `select nova_cart('${guest}',0,'${draft}')`), /DRAFT_CHANGED/);
+  await assert.rejects(db(auth(B) + `select nova_cart('${guest}',0,'${draft}')`), /DRAFT_CHANGED/);
+  const guestData = JSON.parse(
+    await db(
+      `set role anon;select nova_cart('${guest}',0,'${draft.replace(A, "").replace('"owner":""', '"owner":null')}')`,
+    ),
+  ).data;
+  assert.deepEqual(guestData, { selected: ["cbc"], prices: { cbc: 200 } });
+  assert.equal(
+    await db("set role anon;select nova_windows('home','400705','{CBC}');select nova_windows('lab','','{TSH}')"),
+    "[]\n[]",
+  );
+  await assert.rejects(db(submit(A, keyA, lab, payload(A).replace("200", "201"))), /BOOKING_PRICE_CHANGED/);
+  await assert.rejects(
+    db(submit(A, keyA, lab, payload(A).replace('"code":"CBC"', '"slug":"full-body-checkup"'))),
+    /Check sign-in/,
+  );
+  const race = await Promise.allSettled([db(submit(A, keyA)), db(submit(B, keyB))]);
+  const win = race.find((r) => r.status === "fulfilled");
+  assert.equal(
+    race.filter((r) => r.status === "fulfilled").length,
+    1,
+    JSON.stringify(race.map((r) => r.reason?.message)),
+  );
+  assert.match(race.find((r) => r.status === "rejected").reason.message, /WINDOW_TAKEN/);
+  const [id, key, loser] = win === race[0] ? [A, keyA, B] : [B, keyB, A];
+  const receipt = JSON.parse(win.value);
+  assert.equal(receipt.total, 712.5);
+  assert.equal(receipt.status, "Confirmed");
+  assert.equal(JSON.parse(await db(submit(id, key))).reference, receipt.reference);
+  assert.equal(JSON.parse(await db(change(id, key, "check"))).reference, receipt.reference);
+  await assert.rejects(db(change(loser, key, "cancel")), /Unavailable/);
+  assert.equal(await db("select count(*) from home_collection_requests"), "1");
+  await assert.rejects(db(change(id, key, "reschedule", home)), /WINDOW_TAKEN/);
+  assert.equal(await db("select window_id from home_collection_requests"), lab);
+  await db(change(id, key, "reschedule", alt));
+  assert.equal(await db("select window_id from home_collection_requests"), alt);
+  await db(change(id, key, "cancel"));
+  assert.equal(await db("set role anon;select jsonb_array_length(nova_windows('lab','','{CBC,THYROID}'))"), "2");
+  const idHome = randomUUID();
+  const bookHome = JSON.parse(await db(submit(A, idHome, home, payload(A, "home"))));
+  assert.equal(bookHome.total, 750);
+  assert.equal(
+    await db("select assigned_collector from home_collection_requests where id='" + idHome + "'"),
+    "Demo",
+  );
+  await db("update home_collection_requests set change_before=now() where id='" + idHome + "'");
+  await assert.rejects(db(change(A, idHome, "cancel")), /CHANGE_CLOSED/);
+  const register = "insert into lab_visits(home_collection_id,sample_source) values('" + idHome + "','home')";
+  await db(register);
+  await assert.rejects(db(register), /Already registered/);
+  assert.equal(
+    await db("select status from home_collection_requests where id='" + idHome + "'"),
+    "Sample Collected",
+  );
+  const quote = randomUUID();
+  await db(auth(A) + `insert into prescription_requests values('${quote}');`);
+  assert.equal(await db(auth(B) + "select count(*) from booking_reviews"), "0");
+  await assert.rejects(db(auth(B) + `select nova_review('${quote}','{CBC}','Test message');`), /Unavailable/);
+  const proposal = await db(
+    auth(B) + `set mock.staff='yes'; select nova_review('${quote}','{CBC}','Test message');`,
+  );
+  await assert.rejects(db(auth(B) + `select nova_review('${quote}',approved=>'${proposal}')`), /latest quote/);
+  assert.equal(await db(auth(A) + `select nova_review('${quote}',approved=>'${proposal}')`), proposal);
+  const invoice = randomUUID();
+  await db(`insert into lab_invoices select '${invoice}',id,750,'patient' from lab_visits;
+ insert into lab_payments values ('${invoice}',750);`);
+  assert.equal(await db(auth(A) + "select total-paid from nova_payments()"), "0");
+  assert.equal(await db(auth(B) + "select count(*) from nova_payments()"), "0");
+  console.log("PASS staff proposal, patient acceptance and private payment status.");
+  console.log(
+    "PASS account isolation, guest privacy, conflicts, prices, eligibility, capacity race, retry recovery, replacement, cancellation, cutoff, home assignment and one lab order.",
+  );
+} finally {
+  docker("rm", "-f", container);
+}

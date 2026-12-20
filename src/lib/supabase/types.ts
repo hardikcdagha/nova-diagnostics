@@ -105,6 +105,8 @@ export interface Database {
       };
       home_collection_requests: {
         Row: {
+          online_reference?:string|null;window_id?:string|null;change_before?:string|null;pincode?:string|null;
+          assigned_collector?:string|null;booking_contact_email?:string|null;
           visit_mode?: VisitMode | null;
           booking_quote?: BookingQuote | null;
           id: string;
