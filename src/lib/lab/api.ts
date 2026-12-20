@@ -318,7 +318,7 @@ export async function loadVisit(id: string): Promise<VisitBundle> {
   let balance = 0;
   if (inv) {
     payments = must(await db.from("lab_payments").select("*").eq("invoice_id", inv.id).order("received_at"), "Couldn't load payments.") as LabPayment[];
-    balance = Number(inv.total_inr) - payments.reduce((s, p) => s + Number(p.amount_inr), 0);
+    balance = Math.round((Number(inv.total_inr) - payments.reduce((s, p) => s + Number(p.amount_inr), 0)) * 100) / 100;
   }
   return {
     visit,

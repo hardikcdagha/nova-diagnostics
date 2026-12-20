@@ -727,7 +727,7 @@ function VisitInner() {
           </div>
         </>
       ) : (
-        <BillPanel key={bundle.invoice?.subtotal_inr} bundle={bundle} onChanged={load} />
+        <BillPanel key={`${bundle.invoice?.subtotal_inr}-${bundle.invoice?.discount_inr}`} bundle={bundle} onChanged={load} />
       )}
 
       {testsOpen ? (
@@ -891,10 +891,13 @@ function SectionRows({
 function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () => Promise<void> }) {
   const { toast, confirm } = useFeedback();
   const inv = bundle.invoice;
-  const [amount, setAmount] = useState(bundle.balance > 0 ? String(bundle.balance) : "");
-  const [mode, setMode] = useState<PaymentMode>("cash");
+  const [amount, setAmount] = useState(bundle.balance ? String(Math.abs(bundle.balance)) : "");
+  // Money goes back the way it last came in.
+  const paidBy = [...bundle.payments].reverse().find((p) => Number(p.amount_inr) > 0)?.mode ?? "cash";
+  const [mode, setMode] = useState<PaymentMode>(bundle.balance < 0 ? paidBy : "cash");
   const [ref, setRef] = useState("");
-  const [refund, setRefund] = useState(false);
+  // Paid more than the bill: start on the refund.
+  const [refund, setRefund] = useState(bundle.balance < 0);
   const [busy, setBusy] = useState(false);
   const [discount, setDiscount] = useState(inv ? String(Number(inv.discount_inr)) : "0");
   const [printing, setPrinting] = useState<"" | "letterhead" | "plain">("");
@@ -933,12 +936,28 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
 
   const saveDiscount = async () => {
     const d = Math.max(0, Math.min(Number(discount) || 0, Number(inv.subtotal_inr)));
+    const total = Number(inv.subtotal_inr) - d;
+    // Already paid more than the new total: the extra goes back as a refund, so the bill still adds up.
+    const back = Math.round((paid - total) * 100) / 100;
+    if (back > 0) {
+      const ok = await confirm({
+        title: `Give back ${rupees(back)}?`,
+        description: `${rupees(paid)} is already paid and the new total is ${rupees(total)}. The extra ${rupees(back)} is recorded as a refund (${PAYMENT_MODES.find((m) => m.value === paidBy)?.label}), so the bill shows ${rupees(total)} paid.`,
+        confirmLabel: "Save discount and refund",
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
     try {
       await updateInvoice(inv.id, { discount_inr: d });
-      await onChanged();
-      toast({ tone: "success", title: "Discount updated" });
+      // If this fails, the bill shows the refund as still due and this panel opens on it.
+      if (back > 0) await addPayment(inv.id, -back, paidBy, null);
+      toast({ tone: "success", title: "Discount updated", description: back > 0 ? `${rupees(back)} refund recorded.` : undefined });
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't update", description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setBusy(false);
+      await onChanged();
     }
   };
 
@@ -992,7 +1011,7 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
                   Discount
                   <Input aria-label="Discount" inputMode="decimal" className="h-8 w-24" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ""))} />
                   {Number(discount) !== Number(inv.discount_inr) ? (
-                    <Button size="sm" variant="ghost" onClick={() => void saveDiscount()}>
+                    <Button size="sm" variant="ghost" loading={busy} onClick={() => void saveDiscount()}>
                       Save
                     </Button>
                   ) : null}
@@ -1014,8 +1033,8 @@ function BillPanel({ bundle, onChanged }: { bundle: VisitBundle; onChanged: () =
               </TR>
             ))}
             <TR>
-              <TD className="font-semibold">Balance</TD>
-              <TD className={`text-right text-lg font-semibold tabular ${bundle.balance > 0 ? "text-danger" : "text-success"}`}>{rupees(bundle.balance)}</TD>
+              <TD className="font-semibold">{bundle.balance < 0 ? "To give back" : "Balance"}</TD>
+              <TD className={`text-right text-lg font-semibold tabular ${bundle.balance ? "text-danger" : "text-success"}`}>{rupees(Math.abs(bundle.balance))}</TD>
             </TR>
           </TBody>
         </Table>
