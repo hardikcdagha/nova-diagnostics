@@ -732,6 +732,23 @@ function LabRegisterForm() {
   // Money goes back the way it last came in.
   const refundMode = [...(was?.payments ?? [])].reverse().find((x) => Number(x.amount_inr) > 0)?.mode ?? "cash";
 
+  // Back, reload and staff navigation all leave the current document.
+  const hasUnsavedEdit = Boolean(editing && !done && (
+    labNo || paying > 0 || feeTyped !== null ||
+    filledIn(p, picked, discount, discountNote, orderDate) !== editing.start
+  ));
+  const leaveApproved = useRef(false);
+  useEffect(() => {
+    if (!hasUnsavedEdit) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (leaveApproved.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedEdit]);
+
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     // "Create and enter results" goes straight to result entry for the new order;
@@ -867,6 +884,7 @@ function LabRegisterForm() {
       if (enterResults) {
         if (editing) toast({ tone: "success", title: `Saved · ${res.lab_no}`, description: again.trim() || undefined });
         else toast({ tone: "success", title: `Order created · ${res.lab_no}`, description: `Bill ${res.bill_no}. Enter the results below.` });
+        leaveApproved.current = true;
         openPage(`/admin/lab/visit/?id=${res.visit_id}`);
         return;
       }
@@ -1052,8 +1070,8 @@ function LabRegisterForm() {
   /** Back to the order's own page, leaving it as it was. */
   const cancelEdit = async () => {
     if (!editing) return;
-    const changed = labNo || paying > 0 || feeTyped !== null || filledIn(p, picked, discount, discountNote, orderDate) !== editing.start;
-    if (changed && !(await confirm({ title: "Leave without saving?", description: `Your changes to ${editing.bundle.visit.lab_no} are dropped. The order stays as it was.`, confirmLabel: "Leave", cancelLabel: "Keep editing" }))) return;
+    if (hasUnsavedEdit && !(await confirm({ title: "Leave without saving?", description: `Your changes to ${editing.bundle.visit.lab_no} are dropped. The order stays as it was.`, confirmLabel: "Leave", cancelLabel: "Keep editing" }))) return;
+    leaveApproved.current = true;
     openPage(`/admin/lab/visit/?id=${editing.bundle.visit.id}`);
   };
   const editedOrder = editing?.bundle.visit;
