@@ -8,6 +8,7 @@ import { siteConfig } from "@/config/site";
 import { applyLetterhead } from "@/lib/pdf/applyLetterhead";
 import { displayName, isStaffNumber, last10, todayIST, whatsappLink } from "@/lib/staff";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
+import { onlineProfiles, personKey, type PatientRecord } from "@/lib/lab/people";
 import type { Patient } from "@/lib/supabase/types";
 import { cn, isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { openPage } from "@/lib/lab/openPage";
@@ -82,7 +83,9 @@ export default function UploadReportPage() {
 
   // Patient lookup
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
-  const [suggestions, setSuggestions] = useState<Patient[]>([]);
+  type Suggestion = Patient | (PatientRecord & { online: true });
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const searchId = useRef(0);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,25 +96,34 @@ export default function UploadReportPage() {
     return () => URL.revokeObjectURL(url);
   }, [processedFile]);
 
-  const searchPatients = useCallback(async (query: string) => {
+  const searchPatients = useCallback(async (query: string, id: number) => {
     const q = sanitizeSearch(query);
     if (q.length < 2) {
       setSuggestions([]);
       setShowSuggestions(false);
       return;
     }
-    const { data } = await supabase
-      .from("patients")
-      .select("*")
-      .or(`full_name.ilike.%${q}%,mobile.ilike.%${q}%,normalized_mobile.ilike.%${q}%,email.ilike.%${q}%`)
-      .limit(6);
-    setSuggestions((data ?? []) as Patient[]);
+    const [{ data }, profiles] = await Promise.all([
+      supabase.from("patients").select("*")
+        .or(`full_name.ilike.%${q}%,mobile.ilike.%${q}%,normalized_mobile.ilike.%${q}%,email.ilike.%${q}%`)
+        .limit(6),
+      onlineProfiles(q),
+    ]);
+    if (id !== searchId.current) return;
+    const patients = (data ?? []) as Patient[];
+    const online = profiles.filter(p => !patients.some(r =>
+      personKey(r.full_name, r.mobile) === personKey(p.full_name, p.mobile) &&
+      r.email?.trim().toLowerCase() === p.email?.trim().toLowerCase()
+    )).map(p => ({ ...p, online: true as const }));
+    setSuggestions([...patients, ...online].slice(0, 6));
     setShowSuggestions(true);
   }, []);
 
   const triggerSearch = (value: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => void searchPatients(value), 280);
+    const id = ++searchId.current;
+    setSuggestions([]);
+    debounceRef.current = setTimeout(() => void searchPatients(value, id), 280);
   };
 
   const update = (key: keyof FormState, value: string) => {
@@ -120,9 +132,12 @@ export default function UploadReportPage() {
     if (selectedPatient && (key === "patientName" || key === "patientMobile" || key === "patientEmail")) setSelectedPatient(null);
   };
 
-  const selectPatient = (p: Patient) => {
-    setSelectedPatient(p);
-    setForm((f) => ({ ...f, patientName: displayName(p.full_name), patientMobile: p.mobile, patientEmail: p.email ?? "" }));
+  const selectPatient = (p: Suggestion) => {
+    ++searchId.current;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    // Only a register entry can supply a report's clinical patient ID.
+    setSelectedPatient("online" in p ? null : p);
+    setForm((f) => ({ ...f, patientName: displayName(p.full_name), patientMobile: p.mobile ?? "", patientEmail: p.email ?? "" }));
     setErrors((e) => ({ ...e, patientName: undefined, patientMobile: undefined }));
     setSuggestions([]);
     setShowSuggestions(false);
@@ -452,16 +467,17 @@ export default function UploadReportPage() {
                   <li key={p.id} role="option" aria-selected={false}>
                     <button
                       type="button"
-                      onMouseDown={() => selectPatient(p)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectPatient(p)}
                       className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-surface-muted"
                     >
                       <UserCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-fg">{displayName(p.full_name)}</span>
                         <span className="block text-xs text-fg-subtle">
-                          {p.mobile}
+                          {"online" in p && "Online profile · "}{p.mobile || "No mobile"}
                           {p.email ? ` · ${p.email}` : ""}
-                          {isStaffNumber(p.mobile, p.full_name) ? " · lab number" : ""}
+                          {p.mobile && isStaffNumber(p.mobile, p.full_name) ? " · lab number" : ""}
                         </span>
                       </span>
                     </button>

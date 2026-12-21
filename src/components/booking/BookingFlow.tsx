@@ -603,7 +603,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
                 </div>
                 {me && profile?.recordedAge && d.edits.age === undefined && (
                   <small>
-                    Age from your lab record
+                    {profile.recordedDay ? "Age from your lab record" : "Saved age"}
                     {profile.recordedDay
                       ? " · " + when(profile.recordedDay) + " " + profile.recordedDay.slice(0, 4)
                       : ""}

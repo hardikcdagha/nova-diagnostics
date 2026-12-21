@@ -16,19 +16,20 @@ type Props = {
 };
 export function VerifyProfile({ state, email, onChange, checkout, editing }: Props) {
   const [open, expand] = useState(false);
-  const [method, choose] = useState<"receipt" | "staff">("receipt");
+  const [method, choose] = useState<"receipt" | "staff">(state === "unlinked" ? "staff" : "receipt");
   const [proof, enter] = useState("");
   const [mobile, phone] = useState("");
   const [busy, wait] = useState(false);
   const [error, say] = useState("");
   const linked = state === "linked";
+  const paused = state === "disconnected";
   const receipt = method === "receipt";
   const valid = receipt
     ? proof.trim().length >= 6 && isValidIndianMobile(mobile)
     : /^[0-9A-F]{12}$/i.test(proof.replace(/[ -]/g, ""));
 
   async function submit() {
-    if (busy || editing || (!linked && !valid)) return;
+    if (busy || editing || (!linked && !paused && !valid)) return;
     wait(true);
     say("");
     try {
@@ -36,14 +37,16 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
         "nova_my_profile",
         linked
           ? { operation: "disconnect" }
-          : {
-              operation: method,
-              proof: proof.trim(),
-              mobile: receipt ? normalizeIndianMobile(mobile) : null,
-            },
+          : paused
+            ? { operation: "resume" }
+            : {
+                operation: method,
+                proof: proof.trim(),
+                mobile: receipt ? normalizeIndianMobile(mobile) : null,
+              },
       );
       if (error || !data) throw Error();
-      if (["linked", "unlinked", "already_linked"].includes(data.state)) {
+      if (["linked", "unlinked", "already_linked", "disconnected", "ambiguous"].includes(data.state)) {
         enter("");
         phone("");
         expand(false);
@@ -73,6 +76,18 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
         Lab details couldn’t load. Refresh to retry or enter your details below.
       </p>
     );
+  if (paused)
+    return checkout ? null : (
+      <button
+        type="button"
+        className="mb-4 text-accent underline"
+        disabled={editing || busy}
+        onClick={submit}
+      >
+        Resume lab autofill
+      </button>
+    );
+  if (state === "unlinked" && checkout) return null;
   if (linked && checkout)
     return (
       <p role="status" className="flex items-center gap-2 text-sm">
@@ -100,7 +115,9 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
             ? "Verified lab record"
             : state === "reverify"
               ? "Verify your lab record again"
-              : "Already visited Nova? Use my lab details"}
+              : state === "unlinked"
+                ? "Have a lab code?"
+                : "Verify which lab record is yours"}
         </span>
         <ChevronDown className={open ? "rotate-180" : ""} size={18} aria-hidden />
       </button>
@@ -121,8 +138,9 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
           ) : (
             <>
               <p className="wrap-anywhere">
-                Verify your own record once for {email}. We’ll fill your profile and future bookings for Me.
-                Your saved edits take priority.
+                {state === "ambiguous" && "More than one record or conflicting details need checking. "}Verify
+                your own record once for {email}. We’ll fill your profile and future bookings for Me. Your
+                saved edits take priority.
               </p>
               <div className="choices">
                 {(["receipt", "staff"] as const).map((m) => (

@@ -33,7 +33,7 @@ type Item =
   | { kind: "order"; id: string; lab_no: string; name: string; date: string; status: string }
   | { kind: "all"; q: string };
 
-const COLUMNS = "id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status";
+const COLUMNS = "id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status, email, date_of_birth, address";
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const STATUS: Record<string, string> = { registered: "To collect", collected: "Collected", in_progress: "Results pending", ready: "Ready", published: "Released", cancelled: "Cancelled" };
 

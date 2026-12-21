@@ -18,7 +18,7 @@ import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST, whatsappLink } from "@/lib/staff";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
-import { countText, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { countText, duplicatesProfile, portalKey, portalHref, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
 import { ProfileCode } from "@/components/admin/ProfileCode";
 import { openPage } from "@/lib/lab/openPage";
 
@@ -57,6 +57,7 @@ type Person = {
   visits: Visit[];
   reports: UploadedReport[];
   record: PatientRecord | null;
+  online?: PatientRecord;
   last: string;
 };
 
@@ -181,7 +182,7 @@ export default function PatientsPage() {
       p.visits.push(v);
       m.set(k, p);
     }
-    const recById = new Map(records.map((r) => [r.id, r]));
+    const recById = new Map(records.filter(r=>!r.online).map((r) => [r.id, r]));
     for (const r of reports) {
       const k = personKey(r.patient_name, r.patient_mobile);
       const p = m.get(k) ?? blank(k, r.patient_name, r.patient_mobile);
@@ -197,6 +198,13 @@ export default function PatientsPage() {
       m.set(k, p);
     }
     for (const rec of records) {
+      if (rec.online) {
+        if (visits?.some(v=>duplicatesProfile(rec,v.patient_name,v.mobile,v.email,v.date_of_birth,v.sex,v.address,v.age_years))) continue;
+        const key = portalKey(rec.id);
+        m.set(key,{...blank(key,rec.full_name,rec.mobile), online:rec, dob:rec.date_of_birth, email:rec.email,
+          sex:rec.gender??"", age:rec.age==null?"":rec.age+" Y",address:rec.address??null,last:istDay(rec.created_at)});
+        continue;
+      }
       const k = personKey(rec.full_name, rec.mobile);
       const p = m.get(k) ?? blank(k, rec.full_name, rec.mobile);
       p.record ??= rec;
@@ -274,7 +282,7 @@ export default function PatientsPage() {
   };
 
   const orderHref = (p: Person) =>
-    p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
+    p.online ? portalHref(p.online.id) : p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
   const balanceOf = (v: Visit) => {
     const inv = Array.isArray(v.lab_invoices) ? v.lab_invoices[0] : v.lab_invoices;
     return inv ? (balances[inv.id] ?? 0) : 0;
@@ -343,8 +351,8 @@ export default function PatientsPage() {
                       {found ? <span className="font-mono text-xs font-semibold text-fg">{found.lab_no}</span> : null}
                       <span className="text-xs text-fg-subtle">{[p.age, p.sex, p.mobile].filter(Boolean).join(" · ") || "No details yet"}</span>
                       <span className="text-xs text-fg-subtle">
-                        {countText(p.visits.length, p.reports.length)}
-                        {p.last ? ` · last ${day(p.last)}` : ""}
+                        {p.online ? "Online profile" : countText(p.visits.length, p.reports.length)}
+                        {p.last && !p.online ? ` · last ${day(p.last)}` : ""}
                       </span>
                     </button>
                   </li>
@@ -358,6 +366,7 @@ export default function PatientsPage() {
               <Card>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
+                    {person.online && <Badge tone="accent">Online profile</Badge>}
                     <h2 className="text-xl font-semibold text-fg">{person.name}</h2>
                     <p className="mt-1 text-sm text-fg-muted">{[person.age, person.sex, person.mobile, person.email].filter(Boolean).join(" · ") || "No details yet"}</p>
                     {person.dob ? <p className="text-sm text-fg-subtle">Born {day(person.dob)}</p> : null}
@@ -368,10 +377,10 @@ export default function PatientsPage() {
                     <Button href={orderHref(person)} size="sm" icon={<Plus />}>
                       New report
                     </Button>
-                    <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
+                    {!person.online && <Button size="sm" variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>
                       Edit details
-                    </Button>
-                    {canEdit ? (
+                    </Button>}
+                    {canEdit && !person.online ? (
                       <Button size="sm" variant="secondary" icon={<Trash2 />} onClick={() => void deletePerson(person)} className="border-danger/40 text-danger hover:bg-danger-soft hover:text-danger">
                         Delete
                       </Button>
@@ -389,7 +398,7 @@ export default function PatientsPage() {
                 )}
               </Card>
 
-              {editing ? (
+              {editing && !person.online ? (
                 <EditPatientDrawer
                   person={person}
                   onClose={() => setEditing(false)}

@@ -19,7 +19,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { LabNoBox } from "@/components/lab/LabNoBox";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, loadPerson, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, loadPerson, onlinePerson, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { openPage } from "@/lib/lab/openPage";
 
@@ -115,13 +115,13 @@ const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "C
 
 const blank = { name: "", dob: "", years: "", months: "", days: "", sex: "" as Sex | "", mobile: "", email: "", address: "", doctor: "", notes: "" };
 
-// The patient to start from comes in the address (?from=, ?name=, ?patient=, ?home=, or ?edit= for an order). Next remembers
+// The patient to start from comes in the address (?from=, ?name=, ?patient=, ?portal=, ?home=, or ?edit= for an order). Next remembers
 // the address a page was first loaded with, and when that held a patient it reopened the same patient
 // on every later New order click. So: read the address with useSearchParams (Next then knows the page
 // depends on it), clear it in a way the router sees, open picked patients without a full reload, and
 // when the page is loaded fresh with a patient in the address (a new tab), keep the patient for a moment
 // and load the plain address instead.
-const PREFILL = /[?&](edit|from|name|mobile|patient|home|sex|age|dob|address)=/;
+const PREFILL = /[?&](edit|from|name|mobile|patient|portal|home|sex|age|dob|address)=/;
 const STASH = "nova-new-order-prefill";
 
 function readArrival() {
@@ -260,6 +260,34 @@ function LabRegisterForm() {
       email: x.email || email || "",
     }));
   };
+
+  // Wait for the exact suggestion before allowing edits. A portal ID must
+  // never be passed to the clinical patient register as a patient ID.
+  const portal = !editId && !search.has("from") && !search.has("patient") && !search.has("home")
+    ? search.get("portal") : null;
+  useEffect(() => {
+    if (!portal) return;
+    let stale = false;
+    void onlinePerson(portal).then((person) => {
+      if (stale) return;
+      setPatientId(null);
+      setNameTyped(false);
+      setMobileTyped(false);
+      setP((x) => ({
+        ...x, name: person.name, mobile: person.mobile, email: person.email, dob: person.dob,
+        sex: (["female", "male", "other"].includes(person.sex) ? person.sex : "") as Sex | "",
+        years: person.years, months: "", days: "", address: person.address, doctor: "",
+      }));
+      setStash(null);
+      clearPrefillUrl();
+    }).catch(() => {
+      if (stale) return;
+      setStash(null);
+      clearPrefillUrl();
+      toast({ tone: "danger", title: "Couldn’t load the online profile", description: "Search for the patient again." });
+    });
+    return () => { stale = true; };
+  }, [portal, toast]);
 
   // Repeat patient: /admin/lab/register/?from=<earlier visit id> fills in their details.
   useEffect(() => {
@@ -534,7 +562,7 @@ function LabRegisterForm() {
     let stale = false;
     const t = window.setTimeout(async () => {
       const [visits, other] = await Promise.all([
-        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex").neq("status", "cancelled").ilike("patient_name", `%${s}%`).order("created_at", { ascending: false }).limit(100),
+        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address").neq("status", "cancelled").ilike("patient_name", `%${s}%`).order("created_at", { ascending: false }).limit(100),
         loadOtherSources(s, { reports: 60, records: 20 }),
       ]);
       if (stale) return;
@@ -591,7 +619,7 @@ function LabRegisterForm() {
     let stale = false;
     const t = window.setTimeout(async () => {
       const [visits, other] = await Promise.all([
-        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex").neq("status", "cancelled").ilike("mobile", `%${digits}%`).order("created_at", { ascending: false }).limit(100),
+        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address").neq("status", "cancelled").ilike("mobile", `%${digits}%`).order("created_at", { ascending: false }).limit(100),
         loadOtherSources(digits, { reports: 60, records: 20 }),
       ]);
       if (stale) return;
@@ -1059,7 +1087,7 @@ function LabRegisterForm() {
       </div>
     );
   }
-  if (!master || (editId && !editing)) {
+  if (!master || portal || (editId && !editing)) {
     return (
       <div className="flex flex-col gap-4" aria-busy="true">
         <Skeleton className="h-8 w-56" />

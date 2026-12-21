@@ -39,7 +39,7 @@ export const titleSex = (v: string | null) => (v ? v.charAt(0).toUpperCase() + v
 const first = (...values: unknown[]) =>
   String(values.find((v) => typeof v === "string" && v.trim()) || "").trim();
 type LinkedDefaults = {
-  state: "linked" | "unlinked" | "unverified" | "reverify" | "conflict" | "unmatched";
+  state: "linked" | "ambiguous" | "disconnected" | "unlinked" | "unverified" | "reverify" | "conflict" | "unmatched";
   details?: {
     person: string;
     phone: string | null;
@@ -55,7 +55,7 @@ export async function loadDetails(user: User) {
   const [saved, legacy, family, addresses, verified] = await Promise.all([
     db
       .from("patient_details")
-      .select("full_name,mobile,birth_date,sex")
+      .select("full_name,mobile,birth_date,sex,age_years")
       .eq("owner_id", user.id)
       .maybeSingle(),
     db.from("profiles").select("full_name,phone").eq("id", user.id).maybeSingle(),
@@ -83,6 +83,7 @@ export async function loadDetails(user: User) {
   const record = linkState === "linked" ? response?.details : undefined;
   const savedName = first(d?.full_name);
   const birth = first(d?.birth_date, record?.dob);
+  const years = d?.age_years ?? record?.years;
   return {
     name:
       savedName || record?.person || first(meta.full_name, legacy.data?.full_name, me?.full_name, meta.name),
@@ -94,8 +95,8 @@ export async function loadDetails(user: User) {
     dob: d || record ? birth : first(me?.date_of_birth, meta.date_of_birth, meta.dob),
     sex: titleSex(d || record ? first(d?.sex, record?.sex) : first(me?.sex, meta.sex, meta.gender)),
     linkState,
-    recordedAge: !birth && record?.years != null ? String(record.years) : "",
-    recordedDay: record?.observed || "",
+    recordedAge: !birth && years != null ? String(years) : "",
+    recordedDay: d?.age_years != null ? "" : record?.observed || "",
     recordedAddress: record?.address || "",
     family: members.filter((m) => m !== me),
     addresses: (addresses.data ?? []) as (Address & { id: string })[],

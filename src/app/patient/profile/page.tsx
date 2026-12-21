@@ -59,10 +59,11 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone);
   const [dob,setDob]=useState(user.dob);
+  const [years,setYears]=useState(user.recordedAge);
   const [sex,setSex]=useState(user.sex);
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
   const [saving, setSaving] = useState(false);
-  const dirty = dob!==user.dob || sex!==user.sex || name.trim() !== user.name || normalizeIndianMobile(phone) !== user.phone;
+  const dirty = (!dob && years!==user.recordedAge) || dob!==user.dob || sex!==user.sex || name.trim() !== user.name || normalizeIndianMobile(phone) !== user.phone;
 
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -75,9 +76,12 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
       return;
     }
     if(dob && (dob>today() || dob<"1900-01-01")){toast({tone:"danger",title:"Check your date of birth"});return;}
+    if (!dob && years && (!/^\d{1,3}$/.test(years) || Number(years)>120)) {
+      toast({tone:"danger",title:"Enter an age from 0 to 120."}); return;
+    }
     setSaving(true);
     const {error}=await supabase.from("patient_details").upsert({
-      owner_id:user.id,full_name:name.trim(),mobile:normalizeIndianMobile(phone)||null,birth_date:dob||null,sex:sex.toLowerCase()||null,
+      owner_id:user.id,full_name:name.trim(),mobile:normalizeIndianMobile(phone)||null,birth_date:dob||null,age_years:!dob && years ? Number(years) : null,sex:sex.toLowerCase()||null,
     }).select("owner_id").single();
     setSaving(false);
     if (error) {
@@ -89,7 +93,7 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
   };
 
   return (
-    <Section icon={<UserRound />} title="Your details" description="Used to greet you and to contact you about bookings.">
+    <Section icon={<UserRound />} title="Your details" description="Nova staff can find your saved details when registering you for tests.">
       <VerifyProfile state={user.linkState} email={user.email} onChange={onSaved} editing={dirty} />
       <form onSubmit={(e) => void save(e)} noValidate className="flex flex-col gap-5">
         <div className="grid gap-5 sm:grid-cols-2">
@@ -127,7 +131,17 @@ function DetailsCard({ user, onSaved }: { user: PatientUser; onSaved: () => Prom
           <Field id="pf-sex" label="Sex" optional>
             <PatientSelect id="pf-sex" value={sex} clearable options={["Female","Male","Other"]} onChange={setSex}/>
           </Field>
+          {!dob && <Field id="pf-years" label="Age in years" optional hint="If you know your date of birth, enter it above to keep your age up to date.">
+            <Input id="pf-years" inputMode="numeric" maxLength={3} value={years} onChange={e=>setYears(e.target.value)}/>
+          </Field>}
         </div>
+        {user.recordedAddress && (
+          <div className="wrap-anywhere text-sm">
+            <p className="font-semibold">Address on your lab record</p>
+            <p className="mt-1">{user.recordedAddress}</p>
+            <p className="mt-1 text-fg-subtle">You can change the collection address when booking a home visit.</p>
+          </div>
+        )}
         <p className="text-sm text-fg-subtle">
           The name printed on a report comes from the lab&apos;s records. To correct it, WhatsApp or call the lab.
         </p>

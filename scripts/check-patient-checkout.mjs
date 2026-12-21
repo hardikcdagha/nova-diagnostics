@@ -368,6 +368,75 @@ alter table public.lab_visits add column patient_id uuid,add column patient_name
   console.log(
     "PASS verified contacts, shared families, scoped receipt, staff code, expiry, wrong owner, replay, opt-out, revocation and attempt limits.",
   );
+  await db(`alter table auth.users add column created_at timestamptz default now();alter table lab_visits add column created_at timestamptz default now();
+    begin; ${migration("_verified_email_directory")} commit;`);
+  const E = randomUUID(),
+    F = randomUUID(),
+    entry = randomUUID(),
+    order = randomUUID();
+  await db(`insert into auth.users(id,email,email_confirmed_at) values
+    ('${E}','test-person@example.invalid',now()),('${F}','new-user@example.invalid',null);
+    insert into patients(id,full_name,mobile,email,gender,date_of_birth) values
+    ('${entry}','Mr. Example User','9000000002',' Test-Person@example.invalid ','male','1995-04-01');`);
+  const auto = await check(E);
+  assert.equal(auto.method, "email");
+  assert.equal(auto.details.phone, "9000000002");
+  assert.equal(auto.details.dob, "1995-04-01");
+  assert.equal(auto.details.sex, "male");
+  assert.equal(auto.details.person, "Mr. Example User");
+  assert.equal((await check(C)).state, "disconnected");
+  assert.equal((await check(C, "'resume'")).state, "linked");
+  await db(`insert into lab_visits(id,patient_name,mobile,email,visit_date,address,status) values
+     ('${order}','Example User','+91-9000000002','test-person@example.invalid',current_date,'Example Street','registered');
+     insert into reports(patient_name,patient_mobile,patient_email,patient_sex,report_number)
+     values('Example User','9000000002','test-person@example.invalid','male','NOVA-EXAMPLE');`);
+  assert.equal((await check(E)).details.address, "Example Street");
+  await db("update lab_visits set patient_name='Someone Else' where id='" + order + "';");
+  assert.deepEqual(await check(E), { state: "ambiguous" });
+  assert.equal((await check(E, "'receipt','NOVA-EXAMPLE','9000000002'")).state, "linked");
+  assert.equal((await check(E)).details.address, null);
+  await check(E, "'disconnect'");
+  await db(
+    "update lab_visits set patient_name='Example User',date_of_birth='1995-04-02' where id='" + order + "';",
+  );
+  assert.deepEqual(await check(E, "'resume'"), { state: "ambiguous" });
+  await db("update lab_visits set status='cancelled' where id='" + order + "';");
+  assert.equal((await check(E)).method, "email");
+  await db("update auth.users set email_confirmed_at=null where id='" + E + "';");
+  assert.deepEqual(await check(E), { state: "unverified" });
+  await db(
+    auth(F) +
+      "insert into patient_details(full_name,mobile,birth_date,sex) values('Varshu','9000000003','2000-01-01','female');insert into patient_addresses(label,house,building,locality,pincode) values('Home','21','Example','Sector','400703');",
+  );
+  const directory = async (term) => JSON.parse(await db(asStaff + "select nova_directory('" + term + "')"));
+  await assert.rejects(db("set role anon;select nova_directory('Varshu')"), /permission denied/);
+  await assert.rejects(db(auth(E) + "select nova_directory('', '" + F + "')"), /Unavailable/);
+  await assert.rejects(
+    db(auth(F) + "select nova_checkout.email_defaults('test-person@example.invalid','" + E + "')"),
+    /permission denied/,
+  );
+  assert.deepEqual(await directory("varsh"), []);
+  await db("update auth.users set email_confirmed_at=now() where id='" + F + "'");
+  const [suggestion] = await directory("vArSh");
+  assert.equal(suggestion.full_name, "Varshu");
+  assert.equal(suggestion.email, "new-user@example.invalid");
+  assert.equal(suggestion.mobile, "9000000003");
+  assert.equal(suggestion.gender, "female");
+  assert.equal(suggestion.address, "21, Example, Sector, 400703");
+  assert(suggestion.age >= 25);
+  assert.deepEqual(await directory("9000000003"), [suggestion]);
+  assert.deepEqual(await directory(""), []);
+  await db(auth(F) + "update patient_details set birth_date=null,age_years=31 where owner_id='" + F + "'");
+  assert.equal((await directory("varsh"))[0].age, 31);
+  assert.equal(await db("select count(*) from patients where full_name='Varshu'"), "0");
+  assert.deepEqual(await check(F), { state: "unlinked" });
+  await db(
+    "insert into lab_visits(patient_name,email,age_years,sex,status) values('Varshu','new-user@example.invalid',31,'female','registered')",
+  );
+  assert.equal((await check(F)).details.years, 31);
+  console.log(
+    "PASS verified email, repeated visits, conflict fallback, opt-out, both creation orders, staff search, profile updates and access control.",
+  );
 } finally {
   docker("rm", "-f", container);
 }

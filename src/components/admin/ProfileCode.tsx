@@ -68,8 +68,7 @@ export function ProfileCode({ source }: { source: Source }) {
               </p>
               <strong className="font-mono text-xl tracking-wider">{code.match(/.{1,4}/g)?.join(" ")}</strong>
               <p>
-                Ask the patient to open Edit profile or Me at checkout, choose Use my lab details, then Lab
-                code.
+                Ask the patient to open Edit profile, expand the lab verification section and select Lab code.
               </p>
             </div>
           ) : (

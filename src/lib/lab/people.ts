@@ -138,7 +138,7 @@ export type UploadedReport = {
   file_path?: string | null;
   created_at: string;
 };
-export type PatientRecord = { id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; date_of_birth: string | null; created_at: string };
+export type PatientRecord = { online?: boolean; address?:string|null; id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; date_of_birth: string | null; created_at: string };
 
 export const REPORT_COLUMNS = "id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, file_path, created_at";
 export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, date_of_birth, created_at";
@@ -147,12 +147,43 @@ export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, date_o
 export function filtersFor(term: string) {
   const s = term.replace(/[,()"\\%*:]/g, " ").trim();
   const digits = s.replace(/\D/g, "");
-  if (/^\d{6}-?\d*$/.test(s)) return null;
+  if (/^\d{6}-\d*$/.test(s)) return null;
   const byMobile = digits.length >= 4 && digits.length >= s.replace(/\s/g, "").length - 2;
   return {
     reports: byMobile ? `patient_mobile.ilike.%${digits}%` : `patient_name.ilike.%${s}%,report_number.ilike.%${s}%`,
     records: byMobile ? `mobile.ilike.%${digits}%` : `full_name.ilike.%${s}%`,
   };
+}
+
+// Accounts are suggestions only. In particular, a profile ID must never
+// be used as a clinical patient_id, even when names or phone numbers match.
+export async function onlineProfiles(term: string, profileKey?: string): Promise<PatientRecord[]> {
+  if (!profileKey && term.trim().length < 2) return [];
+  const { data, error } = await db.rpc("nova_directory", { term, profile_key: profileKey ?? null });
+  if (error || !Array.isArray(data)) return [];
+  return data.filter((r) => r.online === true) as PatientRecord[];
+}
+
+export const portalKey = (id: string) => "online:" + id;
+export const portalHref = (id: string) => "/admin/lab/register/?portal=" + encodeURIComponent(id);
+
+export async function onlinePerson(key: string): Promise<PersonDetails> {
+  const [p] = await onlineProfiles("",key);
+  if (!p || p.id !== key) throw Error("This online profile is no longer available. Search again.");
+  return {
+    patientId: null, name:p.full_name, dob:p.date_of_birth ?? "", years:p.age == null?"":String(p.age),
+    months:"",days:"",sex:p.gender ?? "",mobile:p.mobile ?? "", email:p.email ?? "",address:p.address ?? ""
+  };
+}
+
+// Keep distinct people separate. Suppress an online duplicate only when
+// the existing entry already holds these same contact and personal details.
+export function duplicatesProfile(p:PatientRecord, name:string, mobile:string|null,
+  email?:string|null, dob?:string|null, sex?:string|null, address?:string|null, age?:number|null) {
+  return Boolean(p.email && p.email.trim().toLowerCase()===email?.trim().toLowerCase()
+    && personKey(p.full_name,p.mobile)===personKey(name,mobile)
+    && (!p.date_of_birth || p.date_of_birth===dob) && (!p.gender || p.gender===sex)
+    && (!p.address || p.address===address) && (p.date_of_birth || p.age==null || p.age===age));
 }
 
 /** Uploaded reports and patient records matching a search (or the most recent ones). */
@@ -167,16 +198,24 @@ export async function loadOtherSources(term: string, limits = { reports: 300, re
   let pq = db.from("patients").select(RECORD_COLUMNS).order("created_at", { ascending: false }).limit(limits.records);
   if (f.records) pq = pq.or(f.records);
   // Gender, birthdate and address on reports exist once their migrations are applied; fall back without them.
-  const [first, p] = await Promise.all([reportsQuery(`${REPORT_COLUMNS}, patient_sex, patient_dob, patient_address, patient_age`), pq]);
+  const [first, p, profiles] = await Promise.all([reportsQuery(`${REPORT_COLUMNS}, patient_sex, patient_dob, patient_address, patient_age`), pq, onlineProfiles(term)]);
   let r = first;
   if (r.error) r = await reportsQuery(`${REPORT_COLUMNS}, patient_sex`);
   if (r.error) r = await reportsQuery(REPORT_COLUMNS);
-  return { reports: (r.data ?? []) as unknown as UploadedReport[], records: (p.data ?? []) as PatientRecord[] };
+  const records = (p.data ?? []) as PatientRecord[];
+  const reports = (r.data ?? []) as unknown as UploadedReport[];
+  const suggestions = profiles.filter(profile =>
+    !records.some(rec => duplicatesProfile(profile,rec.full_name,rec.mobile,rec.email,rec.date_of_birth,rec.gender,null,rec.age)) &&
+    !reports.some(rep => duplicatesProfile(profile,rep.patient_name,rep.patient_mobile,rep.patient_email,rep.patient_dob,rep.patient_sex,rep.patient_address,rep.patient_age)));
+  return { reports, records: [...records,...suggestions] };
 }
 
 type VisitLike = {
   id: string;
   patient_name: string;
+  email?:string|null;
+  address?:string|null;
+  date_of_birth?:string|null;
   mobile: string | null;
   visit_date: string;
   age_years: number | null;
@@ -219,7 +258,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
       hasVisit: true,
     });
   }
-  const recById = new Map(records.map((r) => [r.id, r]));
+  const recById = new Map(records.filter(r=>!r.online).map((r) => [r.id, r]));
   for (const r of reports) {
     const key = personKey(r.patient_name, r.patient_mobile);
     const p = m.get(key);
@@ -254,6 +293,13 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
     });
   }
   for (const rec of records) {
+    if (rec.online) {
+      if (visits.some(v=>duplicatesProfile(rec,v.patient_name,v.mobile,v.email,v.date_of_birth,v.sex,v.address,v.age_years))) continue;
+      const key=portalKey(rec.id);
+      m.set(key, {key, name:rec.full_name,mobile:rec.mobile,detail:["Online profile",rec.age!=null ? rec.age+" Y" : "",rec.gender,rec.mobile].filter(Boolean).join(" · "),
+        last:istDay(rec.created_at),visits:0,reports:0,orderHref:portalHref(rec.id),hasVisit:false});
+      continue;
+    }
     const key = personKey(rec.full_name, rec.mobile);
     if (m.has(key)) continue;
     m.set(key, {
@@ -288,6 +334,8 @@ export type PersonDetails = { patientId: string | null; name: string; years: str
  */
 export async function loadPerson(hit: QuickPerson): Promise<PersonDetails> {
   const qs = new URLSearchParams(hit.orderHref.split("?")[1] ?? "");
+  const portal = qs.get("portal");
+  if (portal) return onlinePerson(portal);
   const text = (x: unknown) => (x == null ? "" : String(x));
   const out: PersonDetails = { patientId: qs.get("patient"), name: hit.name, years: text(qs.get("age")), months: "", days: "", sex: text(qs.get("sex")), mobile: text(hit.mobile), email: "", address: text(qs.get("address")), dob: text(qs.get("dob")) };
   const from = qs.get("from");
