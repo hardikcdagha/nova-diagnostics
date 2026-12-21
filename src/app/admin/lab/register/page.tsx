@@ -15,6 +15,7 @@ import { testMatches } from "@/lib/lab/testSearch";
 import { PAYMENT_MODES, type LabTest, type LabVisit, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { todayIST } from "@/lib/staff";
+import { formatDateOnly } from "@/lib/format";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { LabNoBox } from "@/components/lab/LabNoBox";
@@ -55,7 +56,9 @@ function ageFromDob(dob: string, today: string) {
   let d = td - bd;
   if (d < 0) {
     m -= 1;
-    d += new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
+    const lastDay = new Date(Date.UTC(ty, tm - 1, 0)).getUTCDate();
+    // If the birth day was the 31st, the previous month may have ended earlier.
+    d = td + lastDay - Math.min(bd, lastDay);
   }
   if (m < 0) {
     y -= 1;
@@ -276,7 +279,8 @@ function LabRegisterForm() {
       setP((x) => ({
         ...x, name: person.name, mobile: person.mobile, email: person.email, dob: person.dob,
         sex: (["female", "male", "other"].includes(person.sex) ? person.sex : "") as Sex | "",
-        years: person.years, months: "", days: "", address: person.address, doctor: "",
+        ...(ageFromDob(person.dob, todayIST()) ?? { years: person.years, months: "", days: "" }),
+        address: person.address, doctor: "",
       }));
       setStash(null);
       clearPrefillUrl();
@@ -586,7 +590,8 @@ function LabRegisterForm() {
       try {
         const d = await loadPerson(hit);
         const sex = (["female", "male", "other"].includes(d.sex) ? d.sex : "") as Sex | "";
-        const person = { name: d.name, dob: d.dob, years: d.years, months: d.months, days: d.days, sex, mobile: d.mobile, email: d.email, address: d.address };
+        const age = hit.key.startsWith("online:") ? ageFromDob(d.dob, todayIST()) : null;
+        const person = { name: d.name, dob: d.dob, ...(age ?? { years: d.years, months: d.months, days: d.days }), sex, mobile: d.mobile, email: d.email, address: d.address };
         setP((x) => ({ ...x, ...person }));
         setPatientId(d.patientId);
         setEditing((x) => (x ? { ...x, person: { ...person, patientId: d.patientId, age: ageOf(person) } } : x));
@@ -1351,6 +1356,9 @@ function LabRegisterForm() {
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-fg-subtle">years</span>
                 </div>
+                {p.dob && isSame && (
+                  <p className="mt-1 text-xs text-fg-subtle">Born {formatDateOnly(p.dob)}</p>
+                )}
                 {/* A baby's age, saved earlier. Normal ranges depend on it. */}
                 {editing && !Number(p.years) ? (
                   <div className="mt-2 grid grid-cols-2 gap-2">
