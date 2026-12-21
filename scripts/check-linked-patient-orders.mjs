@@ -87,6 +87,7 @@ try {
     ${migration("_verified_profile_autofill")}
     ${migration("_verified_email_directory")}
     begin;${migration("_linked_patient_orders")} commit;
+    begin;${migration("_historical_patient_reports")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -280,6 +281,130 @@ insert into patients(full_name,mobile,email) values ('Mr. Third','9000000004','t
   );
   assert.equal(await count("lab_visits"), n);
   console.log("PASS ambiguous match stops before a new chart or order.");
+
+  // Ten pre-signup reports. Two have only a visit chart key, one is a
+  // standalone upload and one has a previous address. No self-edited data.
+  const chart = randomUUID(),
+    newcomer = randomUUID(),
+    relativeChart = randomUUID();
+  await db(`insert into patients(id,full_name,mobile,email,gender,date_of_birth)
+    values('${chart}','Mrs. Varshu','9000000011',' Varshu.History@example.invalid ','female','1999-01-01');
+    insert into reports(report_number,patient_id,patient_name,patient_mobile,patient_email,patient_sex,patient_dob,test_name,report_date)
+    select 'PAST-0'||g,case when g not in (7,8,10) then '${chart}'::uuid end,
+      case when g=3 then 'Ms. Varshu' else 'Varshu' end,'9000000011',
+      case when g in (1,5,10) then 'VARSHU.HISTORY@example.invalid' when g=6 then 'prior-address@example.invalid' end,
+      'female','1999-01-01','Past test '||g,current_date-g
+    from generate_series(1,10) g;
+    insert into lab_visits(lab_no,patient_id,patient_name,age_years,sex,email,report_id,status,published_at)
+    select report_number,'${chart}','Varshu',26,'female',null,id,'published',now()
+    from reports where report_number in ('PAST-07','PAST-08','PAST-09');
+    insert into reports(report_number,patient_id,patient_name,patient_mobile,test_name,report_date)
+    select 'OMIT-'||g,'${chart}',case when g=1 then 'A relative' else 'Varshu' end,'9000000011','Excluded',current_date
+    from generate_series(1,7) g;
+    update reports set revoked_at=now() where report_number='OMIT-2';
+    update reports set expires_at=now() where report_number='OMIT-3';
+    update reports set status='draft' where report_number='OMIT-4';
+    update reports set patient_dob='1990-01-01' where report_number='OMIT-5';
+    update reports set patient_sex='male' where report_number='OMIT-6';
+    insert into lab_visits(lab_no,patient_id,patient_name,age_years,sex,report_id,status)
+    select report_number,'${chart}','Varshu',26,'female',id,'cancelled' from reports where report_number='OMIT-7';`);
+  await db(`insert into auth.users(id,email) values('${newcomer}','varshu.history@example.invalid');`);
+  const direct = async (id) => Number(await db(asUser(id) + "select count(*) from reports;"));
+  const verify = async (args = "") =>
+    JSON.parse(await db(asUser(newcomer) + "select nova_my_profile(" + args + ");"));
+  assert.deepEqual(await visible(newcomer), []);
+  assert.deepEqual(await history(newcomer), []);
+  assert.equal(await direct(newcomer), 0);
+  await db("update auth.users set email_confirmed_at=now() where id='" + newcomer + "'");
+  // Check directly after confirmation, before even reading the profile.
+  await db(`insert into reports(report_number,patient_id,patient_name,patient_mobile,patient_email,test_name,report_date,file_path)
+    values('REPLACED','${chart}','Varshu','9000000011','varshu.history@example.invalid','Superseded',current_date,'REPLACED/PAST-07.pdf');
+    update reports set patient_mobile='' where report_number='PAST-07';`);
+  const numbers = async () => (await visible(newcomer)).map((r) => r.report_number);
+  const expected = Array.from({ length: 10 }, (_, i) => "PAST-0" + (i + 1));
+  assert.deepEqual(await numbers(), expected);
+  assert.equal(await direct(newcomer), 10);
+  assert.equal((await history(newcomer)).length, 3);
+  const auto = await verify();
+  assert.equal(auto.state, "linked");
+  assert(!("chart" in auto));
+  assert.deepEqual(await numbers(), expected);
+  assert.equal(await count("nova_checkout.profile_links"), 0);
+  assert.equal(await count("patient_details where owner_id='" + newcomer + "'"), 0);
+  assert.equal(await count("nova_checkout.patient_accounts where owner_id='" + newcomer + "'"), 0);
+  await assert.rejects(
+    db(
+      asUser(other) +
+        "select * from nova_checkout.report_identity('" +
+        newcomer +
+        "','varshu.history@example.invalid',null)",
+    ),
+    /permission denied/,
+  );
+  await db("update auth.users set banned_until=now()+interval '1 day' where id='" + newcomer + "'");
+  assert.equal(await direct(newcomer), 0);
+  await db("update auth.users set banned_until=null where id='" + newcomer + "'");
+  console.log(
+    "PASS signup and verification 0 to 10 historical reports, three lab visits, no duplicates or new patient, no draft, revoked, expired, cancelled or conflicting records.",
+  );
+  await db(`insert into patients(id,full_name,mobile,email,gender)
+    values('${relativeChart}','Another patient','9000000011','varshu.history@example.invalid','female');
+    insert into reports(report_number,patient_id,patient_name,patient_mobile,patient_email,test_name,report_date)
+    values('SIBLING','${relativeChart}','Another patient','9000000011','varshu.history@example.invalid','Private sibling test',current_date);`);
+  assert.equal((await verify()).state, "ambiguous");
+  assert.equal(await direct(newcomer), 0);
+  assert.deepEqual(await numbers(), []);
+  assert.deepEqual(await history(newcomer), []);
+  assert.equal((await verify("'receipt','PAST-01','9000000099'")).state, "unmatched");
+  assert.equal((await verify("'receipt','PAST-01','9000000011'")).state, "linked");
+  // Only the verified chart, never the sibling or the unattached upload.
+  assert.deepEqual(await numbers(), expected.slice(0, 9));
+  assert.equal(await direct(newcomer), 9);
+  assert.equal((await history(newcomer)).length, 3);
+  await db("update reports set revoked_at=now() where report_number='PAST-01'");
+  assert.equal((await verify()).state, "reverify");
+  assert.equal(await direct(newcomer), 0);
+  const staffCode = await db(
+    asStaff +
+      "select nova_issue_profile_code('record','" +
+      chart +
+      "','varshu.history@example.invalid','Varshu');",
+  );
+  assert.equal((await verify("'staff','" + staffCode + "',null")).state, "linked");
+  assert.deepEqual(await numbers(), expected.slice(1, 9));
+  assert.equal((await verify("'disconnect'")).state, "disconnected");
+  assert.equal(await direct(newcomer), 0);
+  await db(
+    "update patients set full_name='Varshu' where id='" +
+      relativeChart +
+      "';update reports set patient_name='Varshu' where report_number='SIBLING';",
+  );
+  assert.equal((await verify("'resume'")).state, "ambiguous");
+  assert.deepEqual(await numbers(), []);
+  console.log(
+    "PASS shared inbox, same-name patients, report proof, invalidation, staff verification and disconnect.",
+  );
+
+  const contactA = randomUUID(),
+    contactB = randomUUID(),
+    noMail = randomUUID();
+  await db(`insert into patients(id,full_name,mobile) values ('${noMail}','New Example','9000000012');
+    insert into reports(report_number,patient_id,patient_name,patient_mobile,patient_email,test_name,report_date)
+      select 'CONTACT-'||g,'${noMail}','New Example','9000000012',case when g<>3 then 'contact'||g||'@example.invalid' end,'Past',current_date
+      from generate_series(1,3) g;
+    insert into auth.users(id,email,email_confirmed_at) values ('${contactA}','contact1@example.invalid',now()),('${contactB}','contact2@example.invalid',now());`);
+  assert.deepEqual(
+    (await visible(contactA)).map((r) => r.report_number),
+    ["CONTACT-1"],
+  );
+  assert.deepEqual(
+    (await visible(contactB)).map((r) => r.report_number),
+    ["CONTACT-2"],
+  );
+  await db("update patients set email='contact2@example.invalid' where id='" + noMail + "';");
+  assert.deepEqual(await visible(contactA), []);
+  assert.deepEqual((await visible(contactB)).map((r) => r.report_number).sort(), ["CONTACT-2", "CONTACT-3"]);
+  console.log("PASS conflicting historical recipients cannot inherit each other's PDFs.");
 } catch (e) {
   console.error(e.message.slice(0, 520));
   process.exitCode = 1;

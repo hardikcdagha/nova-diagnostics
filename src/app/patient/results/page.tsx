@@ -55,15 +55,14 @@ function ResultsInner() {
     if (!visit) return;
     setPdf({ phase: "loading" });
     try {
-      const { data: rep } = await patientSupabase.rpc("nova_my_reports").select("report_number, patient_mobile").eq("report_number", visit.report_number).maybeSingle();
       const {
         data: { session },
       } = await patientSupabase.auth.getSession();
-      if (!rep || !session) throw new Error("missing");
+      if (!session) throw new Error("missing");
       const res = await fetch(`${SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ reportNumber: rep.report_number, mobile: rep.patient_mobile }),
+        body: JSON.stringify({ reportNumber: visit.report_number, fromAccount: true }),
       });
       const json = await res.json();
       if (!json.signedUrl) throw new Error("no url");

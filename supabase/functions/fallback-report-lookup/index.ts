@@ -1,4 +1,4 @@
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
 // Allowed origins for CORS
 const ALLOWED_ORIGINS = [
@@ -30,14 +30,32 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const { reportNumber, mobile } = await req.json();
+    const { reportNumber, mobile, fromAccount } = await req.json();
+    const account = fromAccount === true;
+    const normalizedMobile = String(mobile ?? '').replace(/\D/g, '').slice(-10);
 
-    if (!reportNumber || !mobile) {
+    if (!reportNumber || (!account && normalizedMobile.length !== 10)) {
       return json({ error: 'not_found' }, 400, cors);
     }
 
-    const normalizedMobile = String(mobile).replace(/\D/g, '').slice(-10);
-    const normalizedNumber = String(reportNumber).trim().toUpperCase();
+    const normalizedNumber = account ? String(reportNumber) : String(reportNumber).trim().toUpperCase();
+    const genericError = { error: 'not_found' };
+    let allowedId: string | undefined;
+    if (account) {
+      // Recheck the release under the caller's JWT and patient scope. Never
+      // authorize a download with an ID, email or phone supplied by the client.
+      const authorization = req.headers.get('Authorization');
+      if (!authorization || !/^Bearer \S+$/i.test(authorization)) return json(genericError, 401, cors);
+      const patient = createClient(
+        Deno.env.get('SUPABASE_URL')!,
+        Deno.env.get('SUPABASE_ANON_KEY')!,
+        { global: { headers: { Authorization: authorization } }, auth: { persistSession: false, autoRefreshToken: false } },
+      );
+      const { data, error } = await patient.rpc('nova_my_reports')
+        .select('id,report_number').eq('report_number', normalizedNumber).maybeSingle();
+      if (error || !data?.id || data.report_number !== normalizedNumber) return json(genericError, 404, cors);
+      allowedId = data.id;
+    }
 
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
@@ -94,9 +112,7 @@ Deno.serve(async (req: Request) => {
       .eq('report_number', normalizedNumber)
       .single();
 
-    const genericError = { error: 'not_found' };
-
-    if (error || !report) {
+    if (error || !report || (account && (report.id !== allowedId || report.status !== 'ready'))) {
       await supabase.from('report_access_logs').insert({
         action: 'fallback_lookup',
         success: false,
@@ -108,7 +124,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const storedMobile = String(report.patient_mobile).replace(/\D/g, '').slice(-10);
-    if (storedMobile !== normalizedMobile) {
+    if (!account && storedMobile !== normalizedMobile) {
       await logAccess(supabase, report.id, 'fallback_lookup', false, ip, ua, `fallback_form:${normalizedNumber}`);
       return json(genericError, 404, cors);
     }
@@ -141,7 +157,7 @@ Deno.serve(async (req: Request) => {
       .update({ download_count: report.download_count + 1 })
       .eq('id', report.id);
 
-    await logAccess(supabase, report.id, 'fallback_lookup', true, ip, ua, 'fallback_form');
+    await logAccess(supabase, report.id, 'fallback_lookup', true, ip, ua, account ? 'patient_account' : 'fallback_form');
 
     return json({
       reportNumber: report.report_number,
@@ -158,7 +174,7 @@ Deno.serve(async (req: Request) => {
 });
 
 async function logAccess(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   reportId: string,
   action: string,
   success: boolean,

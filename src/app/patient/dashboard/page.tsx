@@ -6,8 +6,8 @@ import { PatientSelect } from "@/components/forms/PatientSelect";
  *
  * Security:
  * - Requires Supabase auth session; redirects to /patient/login if absent.
- * - The reports RPC scopes releases to the signed-in account with a verified
- *   email fallback for older reports without an account link.
+ * - The reports RPC resolves explicit releases and verified clinical history.
+ *   The browser never supplies an email or chart ID to select reports.
  * - Downloads use the fallback-report-lookup Edge Function (signed URL, 8-min TTL).
  * - Service role key is never used in frontend code.
  *
@@ -25,14 +25,15 @@ import type { Report } from "@/lib/supabase/types";
 // Narrow type — only the columns we SELECT (avoids exposing token/file_path to the bundle)
 type PatientReport = Pick<
   Report,
-  "id" | "report_number" | "patient_name" | "patient_mobile" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
+  "id" | "report_number" | "patient_name" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
 >;
 
 import { CalendarCheck, CircleAlert, CircleCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
-import { usePatientSession } from "@/components/patient/usePatientSession";
+import { VerifyProfile } from "@/components/patient/VerifyProfile";
+import { usePatientSession, type PatientUser } from "@/components/patient/usePatientSession";
 import { loadLabHistory } from "@/lib/patientResults";
 import { formatDateOnly } from "@/lib/format";
 import { displayName } from "@/lib/names";
@@ -50,7 +51,18 @@ type DlState =
   | { phase: "error"; msg: string };
 
 export default function PatientDashboardPage() {
-  const { user } = usePatientSession();
+  const { user, refresh } = usePatientSession();
+  // Reset old rows, signed URLs and search state when the account or proof changes.
+  return (
+    <ReportList
+      key={JSON.stringify([user?.id, user?.email, user?.linkState])}
+      user={user}
+      refreshProfile={refresh}
+    />
+  );
+}
+
+function ReportList({ user, refreshProfile }: { user: PatientUser | null; refreshProfile: () => Promise<void> }) {
   const [reports, setReports] = useState<PatientReport[]>([]);
   const [reportQuery, setReportQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -70,7 +82,7 @@ export default function PatientDashboardPage() {
       if (!active || pending || document.hidden) return;
       pending = true;
       try {
-        const { data, error } = await supabase.rpc("nova_my_reports");
+        const { data, error } = await supabase.rpc("nova_my_reports").select("id, report_number, patient_name, test_name, report_date, status, download_count, created_at");
         if (!active) return;
         if (error) throw error;
         const items = (data ?? []) as PatientReport[];
@@ -128,6 +140,7 @@ export default function PatientDashboardPage() {
     setDl(report.id, { phase: "loading" });
     try {
       const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Missing session");
       const res = await fetch(
         `${SUPABASE_URL}/functions/v1/fallback-report-lookup`,
         {
@@ -135,11 +148,11 @@ export default function PatientDashboardPage() {
           headers: {
             "Content-Type": "application/json",
             apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${session?.access_token}`,
+            Authorization: `Bearer ${session.access_token}`,
           },
           body: JSON.stringify({
             reportNumber: report.report_number,
-            mobile: report.patient_mobile,
+            fromAccount: true,
           }),
         }
       );
@@ -171,6 +184,8 @@ export default function PatientDashboardPage() {
   );
 
   const busy = !user || loading;
+  const needsProof = user?.linkState === "ambiguous" || user?.linkState === "reverify";
+  const showVerification = needsProof || (reports.length === 0 && user?.linkState === "unlinked");
 
   return (
     <AccountFrame
@@ -182,6 +197,9 @@ export default function PatientDashboardPage() {
         </Button>
       }
     >
+      {!busy && !loadFailed && showVerification && (
+        <VerifyProfile state={user.linkState} email={user.email} onChange={refreshProfile} reports />
+      )}
       {busy ? (
         <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading your reports">
           <Skeleton className="h-20 w-full" />
@@ -204,8 +222,10 @@ export default function PatientDashboardPage() {
         <Card padded={false}>
           <EmptyState
             icon={<FileText />}
-            title="No reports here yet"
-            description="Your reports will appear here when the lab publishes them. If the lab sent you a report link, open it directly, or find a report by its number."
+            title={needsProof ? "Confirm your record to see past reports" : "No reports here yet"}
+            description={needsProof
+              ? "Use your report number and mobile number above, or ask the lab for a verification code."
+              : "Reports from before you signed up appear here when we can match them to your lab record. New reports appear once the lab releases them."}
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <Button href="/reports" variant="secondary" icon={<FileSearch />}>

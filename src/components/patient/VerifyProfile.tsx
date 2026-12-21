@@ -12,9 +12,10 @@ type Props = {
   email: string;
   onChange: () => Promise<void>;
   checkout?: boolean;
+  reports?: boolean;
   editing?: boolean;
 };
-export function VerifyProfile({ state, email, onChange, checkout, editing }: Props) {
+export function VerifyProfile({ state, email, onChange, checkout, reports, editing }: Props) {
   const [open, expand] = useState(false);
   const [method, choose] = useState<"receipt" | "staff">(state === "unlinked" ? "staff" : "receipt");
   const [proof, enter] = useState("");
@@ -52,7 +53,7 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
         expand(false);
         await onChange();
       } else if (data.state === "limited") {
-        say("Too many attempts. Try again in 15 minutes or continue by entering your details.");
+        say(reports ? "Too many attempts. Try again in 15 minutes." : "Too many attempts. Try again in 15 minutes or continue by entering your details.");
       } else if (data.state === "conflict") {
         say("Your saved profile differs from this record. Check your profile or ask the lab for help.");
       } else {
@@ -129,7 +130,7 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
             <>
               <p>
                 Your lab record fills missing details in your profile and when you select Me. Disconnecting
-                keeps details you saved yourself and leaves reports unchanged.
+                keeps details you saved yourself. Some earlier reports may require verification again.
               </p>
               <Button type="button" variant="secondary" size="sm" loading={busy} onClick={submit}>
                 Disconnect lab record
@@ -139,8 +140,8 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
             <>
               <p className="wrap-anywhere">
                 {state === "ambiguous" && "More than one record or conflicting details need checking. "}Verify
-                your own record once for {email}. We’ll fill your profile and future bookings for Me. Your
-                saved edits take priority.
+                your own record for {email}. We’ll show matching reports and fill missing profile and booking
+                details. Your saved edits take priority.
               </p>
               <div className="choices">
                 {(["receipt", "staff"] as const).map((m) => (
@@ -196,7 +197,7 @@ export function VerifyProfile({ state, email, onChange, checkout, editing }: Pro
                 </label>
               )}
               <Button type="button" disabled={!valid} loading={busy} onClick={submit}>
-                Verify and fill my details
+                {reports ? "Verify and show my reports" : "Verify and fill my details"}
               </Button>
             </>
           )}
