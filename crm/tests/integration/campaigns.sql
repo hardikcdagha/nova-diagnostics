@@ -5,7 +5,7 @@ insert into crm_records(workspace,title,kind,related,stage,details)
  select 'nova',full_name,'consents','patients:'||id,'Granted',jsonb_build_object('Email',email,'Phone',mobile,'Evidence','opt-in','Channel',ch,'Purpose','Marketing')
  from patients cross join (values('Email'),('WhatsApp'))v(ch) where full_name in ('One','Two');
 do $$
-declare secret jsonb; a jsonb; b jsonb; j jsonb;
+declare cid uuid; secret jsonb; a jsonb; b jsonb; j jsonb;
 begin
  select jsonb_build_object('secret',config.secret) into secret from crm_messaging.config;
  perform crm_dispatch('ready',secret||jsonb_build_object('email',true,'whatsapp',true));
@@ -47,11 +47,12 @@ begin
  perform crm_dispatch('ready',secret||jsonb_build_object('email',true,'whatsapp',true));
  update patients set mobile=null where full_name='One';
  j:=crm_dispatch('claim',secret);
- if j?'skip' then j:=crm_dispatch('claim',secret);else assert crm_dispatch('claim',secret)?'skip';end if;
+ if j?'skip' then j:=crm_dispatch('claim',secret);end if;
  assert j->>'destination'='919876543211' and j->>'body'='Offer';
  perform crm_dispatch('unsubscribe',j);
  assert not crm_messaging.allowed((select id from patients where full_name='Two'),'WhatsApp','Marketing','919876543211');
  assert crm_dispatch('claim',secret)='null'::jsonb;
+ perform crm_patient_campaign('cancel',a);
  -- Verify the bulk limit against an isolated, synthetic WhatsApp list.
  insert into patients(full_name,mobile) select 'Bulk '||i,(9000000000+i)::text from generate_series(1,501) i;
  insert into crm_records(workspace,title,kind,related,stage,details)
@@ -64,8 +65,31 @@ begin
  b:=jsonb_set(b,'{audience}',(b->'audience')-500);
  perform crm_patient_campaign('schedule',b);
  assert crm_patient_campaign('history')->'items' @> '[{"channel":"WhatsApp","pending":500}]';
- perform crm_patient_campaign('cancel',b);
  reset role;
+ -- Earlier campaign must block this separate 500-person queue.
+ assert crm_dispatch('claim',secret)='null'::jsonb;
+ update crm_messaging.delivery set claimed=clock_timestamp()-interval '9 minutes 55 seconds' where id=(j->>'id')::uuid;
+ assert crm_dispatch('claim',secret)='null'::jsonb;
+ update crm_messaging.delivery set claimed=clock_timestamp()-interval '10 minutes' where id=(j->>'id')::uuid;
+ for i in 2..50 loop
+   j:=crm_dispatch('claim',secret);
+   assert j->>'channel'='WhatsApp' and j?'id';
+   perform crm_dispatch('finish',secret||jsonb_build_object('id',j->>'id','state',case when i%2=0 then 'failed' else 'unknown' end));
+   assert crm_dispatch('claim',secret)='null'::jsonb;
+   update crm_messaging.delivery set claimed=claimed-interval '10 minutes' where claimed is not null;
+ end loop;
+ assert crm_dispatch('claim',secret)='null'::jsonb;
+ assert (select count(*) from crm_messaging.delivery where state='pending')=451;
+ -- Email must continue when WhatsApp is capped.
+ insert into crm_messaging.campaign(id,creator,channel,purpose,subject,body,due)
+ values(gen_random_uuid(),auth.uid(),'Email','Marketing','Other','Test',now()) returning id into strict cid;
+ insert into crm_messaging.delivery(campaign,patient,destination) select cid,id,email from patients where full_name='One';
+ update crm_records set stage='Granted' where title='One' and details->>'Channel'='Email';
+ assert crm_dispatch('claim',secret)->>'channel'='Email';
+ update crm_messaging.delivery set claimed=clock_timestamp()-interval '24 hours' where destination='919876543211' and claimed is not null;
+ assert crm_dispatch('claim',secret)->>'channel'='WhatsApp';
+ assert crm_dispatch('claim',secret)='null'::jsonb;
+ perform crm_patient_campaign('cancel',b);
  assert crm_dispatch('claim',secret)='null'::jsonb;
  set local role authenticated;
  set local request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002"}';

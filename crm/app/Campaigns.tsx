@@ -248,7 +248,16 @@ export default function Campaigns() {
               onChange={(e) => schedule(e.target.value)}
             />
           </label>
-          <p>Leave blank to start with the next dispatch.</p>
+          {mail ? (
+            <p>Leave blank to start with the next dispatch.</p>
+          ) : (
+            <p>
+              All WhatsApp campaigns share a limit of 50 attempts in any 24
+              hours, at least 10 minutes apart. Your start time is the earliest
+              send time. Remaining messages stay queued. Allow about 10 days for
+              500 recipients, longer if other campaigns are waiting.
+            </p>
+          )}
         </div>
         <div>
           <h3>Recipients · {selected.length} of 500 selected</h3>

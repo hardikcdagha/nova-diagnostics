@@ -14,3 +14,23 @@ for f in crm/tests/integration/{roundtrip,campaigns}.sql;do
  docker exec -i "$name" psql -qX -U postgres -v ON_ERROR_STOP=1 < "$f"
  echo "$f passed"
 done
+# Race two independent dispatch transactions against the same synthetic sender.
+sql(){ docker exec -i "$name" psql -qXAt -U postgres -v ON_ERROR_STOP=1 "$@"; }
+sql <<'SQL'
+set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001"}';
+update crm_messaging.config set whatsapp=true,email=true,checked=now() where singleton;
+insert into patients(full_name,mobile) values ('Concurrent A','9999999981'),('Concurrent B','9999999982');
+insert into crm_records(workspace,title,kind,related,stage,details)
+ select 'nova',full_name,'consents','patients:'||id,'Granted',jsonb_build_object('Phone',mobile,'Evidence','fixture','Channel','WhatsApp','Purpose','Marketing')
+ from patients where full_name like 'Concurrent %';
+select count(crm_patient_campaign('schedule',jsonb_build_object('id',gen_random_uuid(),'channel','WhatsApp','purpose','Marketing','body','Offer','subject','Test','audience',jsonb_build_array(jsonb_build_object('id',id,'destination','91'||mobile)))))
+ from patients where full_name like 'Concurrent %';
+SQL
+claim="select crm_dispatch('claim',jsonb_build_object('secret',secret))->>'channel' from crm_messaging.config"
+sql -c "begin; $claim; select pg_sleep(1); commit;" >/dev/null &
+first=$!
+sql -c "$claim" >/dev/null
+wait "$first"
+test "$(sql -c "select count(*) from crm_messaging.delivery where state='sending'")" = 1
+test "$(sql -c "select count(*) from crm_messaging.delivery where state='pending'")" = 1
+echo 'Concurrent WhatsApp claims passed'

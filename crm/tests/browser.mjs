@@ -281,6 +281,7 @@ try {
   await click("Cancel pending");
   await page.getByText("Pending messages cancelled.").waitFor();
   await click("WhatsApp");
+  await page.getByText(/50 attempts in any 24 hours/).waitFor();
   await page.getByText("Nova WhatsApp connected", { exact: false }).waitFor();
   await page.locator(".audience label").last().waitFor();
   await click("Select eligible on page");
