@@ -93,3 +93,29 @@ for (const [rpc, body] of [
 console.log(
   "Live mobile sign-in gates, Worker access and nine anonymous database denials OK",
 );
+const receiptRpc = await fetch(
+  config.SUPABASE_URL + "/rest/v1/rpc/crm_receipts",
+  {
+    method: "POST",
+    headers: {
+      apikey: config.SUPABASE_ANON_KEY,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ action: "poll", args: {} }),
+  },
+);
+assert.equal(receiptRpc.status, 401);
+const receiptUrl = config.SUPABASE_URL + "/functions/v1/crm-receipts";
+assert.equal((await fetch(receiptUrl, { method: "POST" })).status, 403);
+const image = await fetch(receiptUrl + "?open=" + crypto.randomUUID());
+assert.equal(image.status, 200);
+assert.match(image.headers.get("content-type"), /image\/gif/);
+assert.equal(
+  Buffer.from(await image.arrayBuffer())
+    .subarray(0, 3)
+    .toString(),
+  "GIF",
+);
+console.log(
+  "Receipt RPC and scheduler reject anonymous access. Nonexistent image token returns a generic GIF.",
+);

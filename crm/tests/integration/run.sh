@@ -7,10 +7,10 @@ until docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1;do
 run_sql(){ docker exec -i "$name" psql -1 -qX -U postgres -v ON_ERROR_STOP=1 < "$1"; }
 for f in crm/tests/integration/base.sql supabase/migrations/*.sql crm/tests/integration/seed.sql;do
  if [[ "$f" == *online_test_booking* ]]; then run_sql crm/tests/integration/catalogue.sql; fi
- if [[ "$f" == *crm_campaign_clock* ]]; then continue; fi
+ if [[ "$f" == *crm_campaign_clock* || "$f" == *crm_receipt_clock* ]]; then continue; fi
  run_sql "$f"
 done
-for f in crm/tests/integration/{roundtrip,campaigns,email,status,retries}.sql;do
+for f in crm/tests/integration/{roundtrip,campaigns,email,status,retries,receipts}.sql;do
  docker exec -i "$name" psql -qX -U postgres -v ON_ERROR_STOP=1 < "$f"
  echo "$f passed"
 done

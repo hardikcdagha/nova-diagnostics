@@ -246,8 +246,9 @@ export default function Campaigns({ admin }: { admin: boolean }) {
                 />
               </label>
               <p>
-                Keep medical details out of group messages. An unsubscribe link
-                is added automatically.
+                Keep medical details out of group messages.{" "}
+                {mail && "Campaign emails measure opens when images load."} An
+                unsubscribe link is added automatically.
               </p>
               <label>
                 Schedule in India time

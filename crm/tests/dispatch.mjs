@@ -18,7 +18,8 @@ const jobs = ["Email", "WhatsApp", "Email", "WhatsApp"].map((channel) => ({
   channel,
   revision: 1,
   subject: "Offer",
-  body: "Special",
+  body: channel === "Email" ? "Special <script>" : "Special",
+  open_key: randomUUID(),
   token: randomUUID(),
   destination: channel === "Email" ? "fixture@example.invalid" : "919999999999",
 }));
@@ -95,6 +96,8 @@ assert(!outcomes[2].reason.includes("recipient information"));
 assert.match(outcomes[3].reason, /Connection interrupted/);
 assert.equal(outcomes[0].revision, 1);
 assert.equal(calls[0].headers["Idempotency-Key"], outcomes[0].id + "-1");
+assert.ok(calls[0].data.html.includes("crm-receipts?open="));
+assert.ok(calls[0].data.html.includes("&lt;script&gt;"));
 assert.match(calls[0].data.text, /api\/unsubscribe/);
 assert.deepEqual(calls[0].data.to, ["fixture@example.invalid"]);
 assert.equal(

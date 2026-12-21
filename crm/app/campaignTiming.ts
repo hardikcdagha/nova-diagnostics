@@ -9,6 +9,10 @@ export type Job = {
   total: number;
   pending: number;
   accepted: number;
+  delivered: number;
+  engaged: number;
+  bounced: number;
+  undelivered: number;
   sending: number;
   skipped: number;
   failed: number;

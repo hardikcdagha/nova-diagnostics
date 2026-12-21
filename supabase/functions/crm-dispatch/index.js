@@ -108,6 +108,28 @@ async function rejection(r, mail) {
     reason = "Provider rejected the recipient or message format";
   return { state: "failed", reason: reason + " (HTTP " + status + ")" };
 }
+function campaignHTML(job, link) {
+  const body = job.body
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\n", "<br>");
+  const image = job.open_key
+    ? '<img width="1" height="1" alt="" src="' +
+      base +
+      "/functions/v1/crm-receipts?open=" +
+      encodeURIComponent(job.open_key) +
+      '">'
+    : "";
+  return (
+    '<div style="font:16px/1.5 sans-serif">' +
+    body +
+    '</div><p><a href="' +
+    link +
+    '">Unsubscribe from Nova campaign emails</a></p><small>This campaign measures email opens when images load.</small>' +
+    image
+  );
+}
 async function send(job) {
   const mail = job.channel === "Email";
   const link =
@@ -117,6 +139,7 @@ async function send(job) {
         from: "Nova Diagnostics <contact@novadiagnosticslab.com>",
         to: [job.destination],
         subject: job.subject,
+        html: campaignHTML(job, link),
         text: job.body + "\n\nStop Nova campaign emails\n" + link,
         headers: {
           "List-Unsubscribe": "<" + link + ">",

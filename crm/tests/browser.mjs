@@ -69,7 +69,17 @@ try {
     let json = [];
     if (path.endsWith("crm_campaign_recipients")) {
       assert.equal(req.postDataJSON().campaign_id, scheduled.id);
-      json = recipients;
+      const stamp = "2026-12-21T12:02:00Z";
+      json = recipients.map((r, i) =>
+        i === 0 ? { ...r, engaged: stamp, delivered: stamp } : r,
+      );
+      if (scheduled.channel === "Email")
+        json.push({
+          ...recipients[0],
+          id: "bounced",
+          name: "Bounce fixture",
+          bounced: stamp,
+        });
     }
     if (path.endsWith("crm_retry_campaign")) {
       const { campaign_id, failures } = req.postDataJSON();
@@ -352,6 +362,13 @@ try {
   await page.getByText("Campaign queued.", { exact: false }).waitFor();
   assert.equal(scheduled.due, "2030-12-24T07:30:00.000Z");
   assert.equal(scheduled.audience.length, 2);
+  await click("View recipients for Special offer");
+  await page.getByLabel("Delivery status").selectOption("bounced");
+  await page.getByText("Bounce fixture").waitFor();
+  await page.getByLabel("Delivery status").selectOption("opened");
+  await page.getByText(/Opened ·/).waitFor();
+  await page.getByText(/Delivered ·/).waitFor();
+  await click("Close recipients");
   page.once("dialog", (d) => d.accept());
   await click("Cancel pending");
   await page.getByText("Pending messages cancelled.").waitFor();
@@ -607,6 +624,10 @@ try {
   await click("View recipients for Holiday");
   const drawer = page.getByRole("dialog");
   await drawer.getByText("Patient 1", { exact: true }).waitFor();
+  await page.getByLabel("Delivery status").selectOption("read");
+  await drawer.getByText(/Read ·/).waitFor();
+  await drawer.getByText(/Delivered ·/).waitFor();
+  await shot("read");
   await page.getByLabel("Delivery status").selectOption("accepted");
   assert.equal(await drawer.locator(".recipientItem").count(), 1);
   assert.equal(await drawer.getByRole("button", { name: /Retry/ }).count(), 0);

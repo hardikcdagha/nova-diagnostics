@@ -24,6 +24,10 @@ Active staff can open [Patient campaigns](https://crm.novadiagnosticslab.com/#Pa
 
 Sent counts reflect provider acceptance for patient campaigns attempted during the last 24 hours. Pending includes future scheduled recipients. The queue lists all active campaigns and the latest 100 completed or cancelled campaigns. Estimates use India time, the server clock, due dates, queue order, dispatch ticks and rolling limits. They assume continued provider capacity. An outage or exhausted provider reserve hides the estimated finish until sending can resume. The available allowance may be lower than unused daily attempts because of monthly limits and the email reserve.
 
+Open a patient campaign for delivery receipts. Sent counts provider acceptances. Delivered, read, opened and bounced counts overlap with sent. The time shown for a receipt is the first observation by Nova. Missing receipts are inconclusive. Resend delivery means acceptance by the receiving mail server. Email opens measure image loads, which can be automated or blocked. Only new CRM campaign HTML emails include the per-attempt tracking image and notice. WhatsApp read status depends on shared receipts. Bounces and delivery failures after acceptance do not enable a duplicate retry.
+
+The receipt scheduler checks for work every minute for up to 30 days after each send, independently of the send queue. It checks Resend and Evolution by individual outbound message ID. Checks slow down as messages age. The staff panel refreshes every 30 seconds. The receipt processor stores timestamps and outcomes, without copying provider message bodies. It does not change shared webhook or domain settings.
+
 Administrators can create a campaign in the same view. Record patient permission in Patients → Related activity → Contact preferences. Use the exact destination, Granted, the correct channel and purpose, and documented evidence. Update the preference to Withdrawn for opt-outs, including WhatsApp replies. A shared destination receives one copy within a campaign.
 
 Choose Email or WhatsApp, select Marketing or Service, and search by name, mobile or email. Select eligible patients across pages up to 500 unique destinations. Review the recipients and content, then queue for the next dispatch or schedule in India time. Keep clinical information out of messages. Review the latest 100 campaigns, reuse text with a new audience or cancel pending messages. In-flight messages cannot be recalled.
@@ -44,6 +48,7 @@ Use Node 22 or newer from the repository root. Install dependencies with `npm ci
 
 - `bash crm/tests/integration/run.sh` replays the application migrations on disposable, network-isolated PostgreSQL 16 with synthetic pre-migration tables and users. It checks booking changes, registration, offline cash and campaign behavior. The hosted cron extension is excluded.
 - `node --experimental-strip-types crm/tests/timing.mjs` checks finish projections and pause reasons.
+- `node crm/tests/receipts.mjs` simulates Resend and Evolution receipt lookups, mismatched IDs, timeouts and email image loads.
 - `node crm/tests/dispatch.mjs` uses mock providers to check email and WhatsApp requests and failure handling.
 - `node crm/tests/database.mjs` runs the migrations against synthetic PostgreSQL fixtures in memory.
 - `node crm/tests/worker.mjs` checks request routing, authentication, permissions, AI data boundaries and the email relay with simulated services.

@@ -77,6 +77,14 @@ export default function CampaignProgress({
             <strong>Waiting for provider confirmation</strong>
           )}
         </div>
+        {j.accepted > 0 && (
+          <p>
+            {j.delivered} delivered · {j.engaged}{" "}
+            {j.channel === "Email" ? "opened" : "read"}
+            {j.channel === "Email" && " · " + j.bounced + " bounced"} ·{" "}
+            {j.undelivered} undelivered
+          </p>
+        )}
         <progress
           value={done}
           max={j.total}

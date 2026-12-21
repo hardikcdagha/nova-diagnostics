@@ -6,6 +6,11 @@ import { formatTime, type Job } from "./campaignTiming";
 
 const labels = {
   accepted: "Sent",
+  delivered: "Delivered",
+  read: "Read",
+  opened: "Opened",
+  bounced: "Bounced",
+  undelivered: "Undelivered",
   pending: "Pending",
   failed: "Failed",
   sending: "Sending",
@@ -18,6 +23,12 @@ type Recipient = {
   name: string;
   contact: string;
   state: keyof typeof labels;
+  delivered?: string | null;
+  engaged?: string | null;
+  bounced?: string | null;
+  undelivered?: string | null;
+  checked?: string | null;
+  check_failed?: boolean;
   revision: number;
   attempted: string | null;
   resolved: string | null;
@@ -69,9 +80,26 @@ export default function CampaignRecipients({
       clearInterval(timer);
     };
   }, [job.id, version]);
+  const mail = job.channel === "Email";
+  const engagement = mail ? "opened" : "read";
+  function matches(r: Recipient, k: string) {
+    if (r.state !== "accepted") return r.state === k;
+    if (k === "delivered") return !!r.delivered;
+    if (k === "bounced") return !!r.bounced;
+    if (k === "undelivered") return !!r.undelivered;
+    if (k === engagement) return !!r.engaged;
+    return k === "accepted";
+  }
+  function result(r: Recipient) {
+    if (r.state !== "accepted") return labels[r.state];
+    if (r.bounced) return "Bounced";
+    if (r.undelivered) return "Undelivered";
+    if (r.engaged) return labels[engagement];
+    return r.delivered ? "Delivered" : "Sent";
+  }
   const visible = (rows || []).filter(
     (r) =>
-      (filter === "all" || r.state === filter) &&
+      (filter === "all" || matches(r, filter)) &&
       (r.name + " " + r.contact)
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -155,11 +183,15 @@ export default function CampaignRecipients({
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="all">All statuses ({rows?.length ?? 0})</option>
-            {Object.entries(labels).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v} ({rows?.filter((r) => r.state === k).length ?? 0})
-              </option>
-            ))}
+            {Object.entries(labels)
+              .filter(([k]) =>
+                mail ? k !== "read" : !["opened", "bounced"].includes(k),
+              )
+              .map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v} ({rows?.filter((r) => matches(r, k)).length ?? 0})
+                </option>
+              ))}
           </Select>
         </div>
         {rows && (
@@ -184,21 +216,54 @@ export default function CampaignRecipients({
       ) : (
         <>
           <p>
-            Sent means the provider accepted the message. Only confirmed
-            failures can be retried. Bulk retry applies to the filtered list.
+            Sent includes all provider acceptances. Receipt times show when Nova
+            first observed each update.{" "}
+            {mail
+              ? "Image loading can signal an open even without a human reader. Blocked images can hide opens."
+              : "Read status depends on WhatsApp receipts."}{" "}
+            Only confirmed send failures can be retried.
           </p>
           {!visible.length && <p>No matching recipients.</p>}
           {visible.map((r) => (
             <section className="recipientItem" key={r.id}>
               <div className="row">
                 <h3>{r.name}</h3>
-                <strong>{labels[r.state]}</strong>
+                <strong>{result(r)}</strong>
               </div>
               <p>
                 {r.contact}
                 {(r.resolved || r.attempted) &&
                   " · " + formatTime((r.resolved || r.attempted)!)}
               </p>
+              {r.state === "accepted" && (
+                <div className="receiptLog">
+                  {r.delivered && <p>Delivered · {formatTime(r.delivered)}</p>}
+                  {r.engaged && (
+                    <p>
+                      {labels[engagement]} · {formatTime(r.engaged)}
+                    </p>
+                  )}
+                  {r.bounced && (
+                    <p>
+                      Bounced · {formatTime(r.bounced)}. Check the address
+                      before sending another email.
+                    </p>
+                  )}
+                  {r.undelivered && (
+                    <p>
+                      Provider reported a delivery failure ·{" "}
+                      {formatTime(r.undelivered)}
+                    </p>
+                  )}
+                  {!r.delivered && !r.bounced && !r.undelivered && (
+                    <p>Delivery unconfirmed</p>
+                  )}
+                  {r.check_failed && <p>Receipt lookup unavailable</p>}
+                  {r.checked && (
+                    <small>Last check · {formatTime(r.checked)}</small>
+                  )}
+                </div>
+              )}
               {r.reason ? (
                 <p>{r.reason}</p>
               ) : r.state === "failed" ? (
