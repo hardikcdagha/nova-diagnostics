@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-const template = {
-  name: "test",
-  language: "en",
-  body: "Special",
-  purpose: "Marketing",
-};
 const config = {
   SUPABASE_URL: "https://fixture.invalid",
   SUPABASE_SERVICE_ROLE_KEY: "synthetic",
   RESEND_API_KEY: "mock",
-  WHATSAPP_PHONE_NUMBER_ID: "fixture",
-  WHATSAPP_ACCESS_TOKEN: "mock",
-  CRM_WHATSAPP_TEMPLATES: JSON.stringify([template]),
+  EVOLUTION_API_URL: "https://evolution.invalid/",
+  EVOLUTION_API_KEY: "mock-evolution",
+  EVOLUTION_INSTANCE: "temporary number",
 };
 let handler;
 globalThis.Deno = {
@@ -22,7 +16,7 @@ globalThis.Deno = {
 const jobs = ["Email", "WhatsApp", "Email", "WhatsApp"].map((channel) => ({
   id: randomUUID(),
   channel,
-  template,
+
   subject: "Offer",
   body: "Special",
   token: randomUUID(),
@@ -30,20 +24,32 @@ const jobs = ["Email", "WhatsApp", "Email", "WhatsApp"].map((channel) => ({
 }));
 const states = [],
   calls = [];
+let online = true,
+  checks = 0;
 globalThis.fetch = async (url, opts) => {
+  if (opts.method === "GET") {
+    checks++;
+    assert.equal(
+      url,
+      "https://evolution.invalid/instance/connectionState/temporary%20number",
+    );
+    assert.equal(opts.headers.apikey, "mock-evolution");
+    return Response.json({ instance: { state: online ? "open" : "close" } });
+  }
   const data = JSON.parse(opts.body);
   if (url.startsWith(config.SUPABASE_URL)) {
     const { action, args } = data;
     if (args.secret !== "mock") return new Response(null, { status: 403 });
-    if (action === "ready") assert.deepEqual(args.templates, [template]);
-    if (action === "claim") return Response.json(jobs.shift() || null);
+    if (action === "ready") assert.equal(args.whatsapp, online);
+    if (action === "claim")
+      return Response.json(online ? jobs.shift() || null : null);
     if (action === "finish") states.push(args.state);
     return Response.json(true);
   }
-  calls.push({ url, data });
+  calls.push({ url, data, headers: opts.headers });
   if (calls.length === 3) return new Response(null, { status: 400 });
   if (calls.length === 4) throw Error("timeout");
-  return Response.json({ id: "mail", messages: [{ id: "wa" }] });
+  return Response.json({ id: "mail", key: { id: "wa" } });
 };
 await import("../../supabase/functions/crm-dispatch/index.js");
 const run = (secret) =>
@@ -55,12 +61,25 @@ const run = (secret) =>
   );
 assert.equal((await run("wrong")).status, 403);
 assert.equal(calls.length, 0);
+assert.equal(checks, 0);
+online = false;
+assert.equal((await run("mock")).status, 204);
+assert.equal(calls.length, 0);
+online = true;
 assert.equal((await run("mock")).status, 204);
 assert.deepEqual(states, ["accepted", "accepted", "failed", "unknown"]);
 assert.match(calls[0].data.text, /api\/unsubscribe/);
 assert.deepEqual(calls[0].data.to, ["fixture@example.invalid"]);
-assert.equal(calls[1].data.template.name, "test");
-assert.equal(calls[1].data.to, "919999999999");
+assert.equal(
+  calls[1].url,
+  "https://evolution.invalid/message/sendText/temporary%20number",
+);
+assert.equal(calls[1].headers.apikey, "mock-evolution");
+assert.equal(calls[1].headers.Authorization, undefined);
+assert.equal(calls[1].data.number, "919999999999");
+assert.match(calls[1].data.text, /^Special[\s\S]*api\/unsubscribe/);
+assert.equal(checks, 2);
+assert.ok(calls.every((c) => !c.url.includes("sendMedia")));
 console.log(
   "Simulated email and WhatsApp provider acceptance, failure, timeout and authorization passed",
 );

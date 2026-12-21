@@ -24,17 +24,13 @@ Nova administrators can open [Patient campaigns](https://crm.novadiagnosticslab.
 
 Choose Email or WhatsApp, select Marketing or Service, and search by name, mobile or email. Select eligible patients across pages up to 500 unique destinations. Review the recipients and content, then queue for the next dispatch or schedule in India time. Keep clinical information out of messages. Review the latest 100 campaigns, reuse text with a new audience or cancel pending messages. In-flight messages cannot be recalled.
 
-The database clock runs every minute. It wakes the Edge Function for due work and periodic health checks. Each invocation processes up to 12 destinations, so a large campaign can take multiple minutes. The worker checks administrator access, current contact details, recorded consent and email suppression before dispatch. Provider acceptance does not establish delivery or reading. Investigate unknown outcomes in provider logs before sending again. There is no automatic retry for uncertain sends.
+The database clock runs every minute. It wakes the Edge Function for due work and periodic health checks. Each invocation processes up to 12 destinations, so a large campaign can take multiple minutes. The worker checks administrator access, current contact details, recorded consent and destination suppression before dispatch. Provider acceptance does not establish delivery or reading. Investigate unknown outcomes in provider logs before sending again. There is no automatic retry for uncertain sends.
 
-Email uses the server-side RESEND_API_KEY and the existing Nova sender. The unsubscribe page requires confirmation and suppresses the destination for future patient email campaigns. It does not affect diagnostic reports or the separate contact draft workflow.
+Email uses the server-side RESEND_API_KEY and the existing Nova sender. The unsubscribe link on either channel requires confirmation and suppresses the destination for future patient campaigns on that channel. It does not affect diagnostic reports or the separate contact draft workflow.
 
-WhatsApp requires a Meta Cloud API sender. Set WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN and CRM_WHATSAPP_TEMPLATES as Supabase Edge Function secrets. The last is a JSON array of approved static text templates. For example, replace this illustrative entry with exact approved content before enabling it.
+WhatsApp uses the same server-side EVOLUTION_API_URL, EVOLUTION_API_KEY and EVOLUTION_INSTANCE as Nova report delivery. The campaign dispatcher reads the connection state and sends individual plain text through Evolution sendText. It never calls the report function. The campaign name is internal. The message includes a link to unsubscribe. Incoming replies are not synced, so record opt-outs received by reply in Contact preferences.
 
-```json
-[{"name":"nova_offer","language":"en","purpose":"Marketing","body":"Example offer text"}]
-```
-
-Use the approved language code and either Marketing or Service. Templates containing variables or requiring header or button parameters are unsupported. Provide an opt-out method and record withdrawals promptly. Incoming WhatsApp replies are not synced. After changing secrets, verify the available templates and scheduler heartbeat before scheduling. The existing report sender runs independently.
+The sender follows Nova’s configured instance. Cancel pending campaigns before replacing the linked number. During a detected disconnection pending sends pause and can resume automatically after reconnection. Messages already submitted with uncertain outcomes are never automatically resent. The scheduler polls for due work every minute and refreshes idle connection status about every six minutes.
 
 Patient support runs at https://crm.novadiagnosticslab.com/portal/ with a separate patient login. Signed-in customers can see linked bookings and balances, change eligible appointments and submit service questions. Staff publish customer-visible responses under **Customer requests**. Reports remain in the main patient portal.
 

@@ -38,7 +38,7 @@ const worker = {
       if (!token || !/^[a-f0-9-]{36}$/.test(token)) return reply({}, 400);
       if (request.method === "GET")
         return new Response(
-          '<!doctype html><meta name="viewport" content="width=device-width"><title>Nova Diagnostics</title><body style="background:#291a22;color:#fff6eb;padding:10%;font:18px sans-serif"><h1>Nova Diagnostics</h1><form method="post"><button style="font:inherit;padding:1em;border-radius:2em;background:#f6b79f">Unsubscribe from campaign emails</button></form>',
+          '<!doctype html><meta name="viewport" content="width=device-width"><title>Nova Diagnostics</title><body style="background:#291a22;color:#fff6eb;padding:10%;font:18px sans-serif"><h1>Nova Diagnostics</h1><form method="post"><button style="font:inherit;padding:1em;border-radius:2em;background:#f6b79f">Unsubscribe from these Nova campaigns</button></form>',
           {
             headers: {
               "content-type": "text/html",

@@ -8,18 +8,11 @@ type Patient = {
   destination: string;
   eligible: boolean;
 };
-type Template = {
-  name: string;
-  language: string;
-  body: string;
-  purpose: string;
-};
 type Job = {
   id: string;
   subject: string;
   channel: string;
   body: string;
-  template?: Template;
   purpose: string;
   due: string;
   total: number;
@@ -33,7 +26,7 @@ type Job = {
 type Status = {
   items: Job[];
   email: boolean;
-  templates: Template[];
+  whatsapp: boolean;
   online: boolean;
 };
 const time = (s: string) =>
@@ -47,7 +40,6 @@ export default function Campaigns() {
     [purpose, setPurpose] = useState("Marketing"),
     [subject, title] = useState(""),
     [body, write] = useState(""),
-    [template, pick] = useState<Template>(),
     [when, schedule] = useState(""),
     [search, find] = useState(""),
     [offset, page] = useState(0),
@@ -95,13 +87,12 @@ export default function Campaigns() {
     };
   }, [channel, purpose, search, offset, version]);
   const mail = channel === "Email",
-    templates = status?.templates.filter((t) => t.purpose === purpose) || [],
-    ready = status?.online && (mail ? status.email : templates.length > 0);
+    ready = status?.online && (mail ? status.email : status.whatsapp);
   function reset() {
     choose([]);
     show([]);
     page(0);
-    pick(undefined);
+
     write("");
     tell("");
     confirmReview("");
@@ -129,7 +120,7 @@ export default function Campaigns() {
         purpose,
         subject,
         body,
-        template,
+
         due,
         id: review,
         audience: selected.map(({ id, destination }) => ({ id, destination })),
@@ -212,7 +203,7 @@ export default function Campaigns() {
                 ? "Scheduler offline."
                 : mail
                   ? "Email provider setup pending."
-                  : "WhatsApp setup pending. Connect Meta and add approved templates for this purpose."}
+                  : "Nova WhatsApp is disconnected. Check the linked device before scheduling."}
             </p>
           )}
           <label>
@@ -224,28 +215,10 @@ export default function Campaigns() {
               onChange={(e) => title(e.target.value)}
             />
           </label>
-          {!mail && (
-            <label>
-              Approved WhatsApp template
-              <Select
-                disabled={!!review}
-                value={template ? JSON.stringify(template) : ""}
-                onChange={(e) => {
-                  const t = templates.find(
-                    (t) => JSON.stringify(t) === e.target.value,
-                  );
-                  pick(t);
-                  write(t?.body || "");
-                }}
-              >
-                <option value="">Choose a template</option>
-                {templates.map((t) => (
-                  <option key={t.name + t.language} value={JSON.stringify(t)}>
-                    {t.name} · {t.language}
-                  </option>
-                ))}
-              </Select>
-            </label>
+          {!mail && ready && (
+            <p role="status">
+              Nova WhatsApp connected · Messages are sent individually
+            </p>
           )}
           <label>
             Message
@@ -253,16 +226,18 @@ export default function Campaigns() {
               rows={6}
               maxLength={4000}
               placeholder={
-                mail ? "Write an offer or update…" : "Template preview"
+                mail
+                  ? "Write an offer or update…"
+                  : "Write a WhatsApp offer or update…"
               }
-              readOnly={!mail || !!review}
+              readOnly={!!review}
               value={body}
               onChange={(e) => write(e.target.value)}
             />
           </label>
           <p>
-            Keep medical details out of group messages.{" "}
-            {mail && "An unsubscribe link is added automatically."}
+            Keep medical details out of group messages. An unsubscribe link is
+            added automatically.
           </p>
           <label>
             Schedule in India time
@@ -416,7 +391,7 @@ export default function Campaigns() {
                 setPurpose(j.purpose);
                 title(j.subject);
                 write(j.body);
-                pick(j.template);
+
                 schedule("");
                 window.scrollTo(0, 0);
               }}

@@ -51,14 +51,7 @@ try {
         json = {
           email: true,
           online: true,
-          templates: [
-            {
-              name: "promo",
-              language: "en",
-              purpose: "Marketing",
-              body: "Offer text",
-            },
-          ],
+          whatsapp: true,
           items: scheduled
             ? [
                 {
@@ -77,7 +70,10 @@ try {
         json = ["One", "Two", "Three", "Four"].map((full_name, i) => ({
           id: String(i),
           full_name,
-          destination: (i === 3 ? 0 : i) + "@example.invalid",
+          destination:
+            args.channel === "WhatsApp"
+              ? "91999999999" + (i === 3 ? 0 : i)
+              : (i === 3 ? 0 : i) + "@example.invalid",
           eligible: i !== 2,
         }));
       if (action === "schedule") {
@@ -285,12 +281,26 @@ try {
   await click("Cancel pending");
   await page.getByText("Pending messages cancelled.").waitFor();
   await click("WhatsApp");
-  await page
-    .getByLabel("Approved WhatsApp template")
-    .selectOption({ index: 1 });
+  await page.getByText("Nova WhatsApp connected", { exact: false }).waitFor();
+  await page.locator(".audience label").last().waitFor();
+  await click("Select eligible on page");
+  await page.getByLabel("Campaign name").fill("Holiday");
+  await page.locator(".campaign textarea").fill("Our weekend offer 🎁");
+  await page.getByLabel("Schedule in India time").fill("2030-12-24T13:00");
+  await click("Review campaign");
+  await click("Schedule · 2");
+  await page.getByText("Campaign queued.", { exact: false }).waitFor();
+  assert.equal(scheduled.due, "2030-12-24T07:30:00.000Z");
+  assert.equal(scheduled.body, "Our weekend offer 🎁");
+  assert.equal(scheduled.channel, "WhatsApp");
+  assert.deepEqual(
+    scheduled.audience.map((a) => a.destination),
+    ["919999999990", "919999999991"],
+  );
+  await click("Reuse message");
   assert.equal(
     await page.locator(".campaign textarea").inputValue(),
-    "Offer text",
+    "Our weekend offer 🎁",
   );
   await page.setViewportSize({ width: 390, height: 790 });
   await shot("whatsapp");

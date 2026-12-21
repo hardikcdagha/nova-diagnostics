@@ -2,19 +2,28 @@ const env = (name) => Deno.env.get(name);
 const base = env("SUPABASE_URL");
 const key = env("SUPABASE_SERVICE_ROLE_KEY");
 const email = env("RESEND_API_KEY");
-const wa = env("WHATSAPP_ACCESS_TOKEN"),
-  phone = env("WHATSAPP_PHONE_NUMBER_ID");
-const templates =
-  wa && phone
-    ? JSON.parse(env("CRM_WHATSAPP_TEMPLATES") || "[]").filter(
-        (t) =>
-          /^[a-z0-9_]+$/.test(t.name) &&
-          t.language &&
-          t.body &&
-          ["Service", "Marketing"].includes(t.purpose) &&
-          !t.body.includes("{{"),
-      )
-    : [];
+const evolution = env("EVOLUTION_API_URL")?.replace(/\/+$/, "");
+const apiKey = env("EVOLUTION_API_KEY");
+const instance = encodeURIComponent(env("EVOLUTION_INSTANCE") || "");
+async function connected() {
+  if (!evolution || !apiKey || !instance) return false;
+  try {
+    const response = await fetch(
+      evolution + "/instance/connectionState/" + instance,
+      {
+        method: "GET",
+        headers: { apikey: apiKey },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.instance?.state ?? data.state) === "open";
+  } catch {
+    return false;
+  }
+}
 async function rpc(action, args) {
   const r = await fetch(base + "/rest/v1/rpc/crm_dispatch", {
     method: "POST",
@@ -55,24 +64,21 @@ async function send(job) {
         },
       }
     : {
-        messaging_product: "whatsapp",
-        to: job.destination,
-        type: "template",
-        template: {
-          name: job.template.name,
-          language: { code: job.template.language },
-        },
+        number: job.destination,
+        text: job.body + "\n\nStop Nova WhatsApp campaigns\n" + link,
       };
   const r = await fetch(
     mail
       ? "https://api.resend.com/emails"
-      : "https://graph.facebook.com/v23.0/" + phone + "/messages",
+      : evolution + "/message/sendText/" + instance,
     {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer " + (mail ? email : wa),
-        ...(mail ? { "Idempotency-Key": job.id } : {}),
+        ...(mail
+          ? { Authorization: "Bearer " + email, "Idempotency-Key": job.id }
+          : { apikey: apiKey }),
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
@@ -80,7 +86,7 @@ async function send(job) {
   );
   if (!r.ok) return { state: r.status >= 500 ? "unknown" : "failed" };
   const data = await r.json();
-  const provider = mail ? data.id : data.messages?.[0]?.id;
+  const provider = mail ? data.id : data.key?.id;
   return { state: provider ? "accepted" : "unknown", provider };
 }
 Deno.serve(async (req) => {
@@ -88,17 +94,19 @@ Deno.serve(async (req) => {
   if (stop && /^[a-f0-9-]{36}$/.test(stop)) {
     if (req.method === "POST") {
       await rpc("unsubscribe", { token: stop });
-      return new Response("Nova campaign emails stopped.");
+      return new Response("Nova campaigns stopped for this destination.");
     }
   }
   const secret = req.headers.get("x-crm-dispatch");
   if (req.method !== "POST" || !secret)
     return new Response(null, { status: 403 });
   try {
-    await rpc("ready", { secret, email: !!email, templates });
+    await rpc("authorize", { secret });
   } catch {
     return new Response(null, { status: 403 });
   }
+  const whatsapp = await connected();
+  await rpc("ready", { secret, email: !!email, whatsapp });
   const start = Date.now();
   for (let i = 0; i < 12 && Date.now() - start < 40000; i++) {
     const job = await rpc("claim", { secret });
@@ -106,7 +114,10 @@ Deno.serve(async (req) => {
     if (job.skip) continue;
     const result = await send(job).catch(() => ({ state: "unknown" }));
     await rpc("finish", { secret, id: job.id, ...result });
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (job.channel === "WhatsApp" && result.state === "unknown") break;
+    await new Promise((resolve) =>
+      setTimeout(resolve, job.channel === "WhatsApp" ? 2000 : 600),
+    );
   }
   return new Response(null, { status: 204 });
 });
