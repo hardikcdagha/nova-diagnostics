@@ -185,7 +185,7 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
 
   const busy = !user || loading;
   const needsProof = user?.linkState === "ambiguous" || user?.linkState === "reverify";
-  const showVerification = needsProof || (reports.length === 0 && user?.linkState === "unlinked");
+  const showVerification = reports.length === 0 && (needsProof || user?.linkState === "unlinked");
 
   return (
     <AccountFrame
@@ -222,9 +222,9 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
         <Card padded={false}>
           <EmptyState
             icon={<FileText />}
-            title={needsProof ? "Confirm your record to see past reports" : "No reports here yet"}
+            title="No reports here yet"
             description={needsProof
-              ? "Use your report number and mobile number above, or ask the lab for a verification code."
+              ? "New reports sent to your email appear here once released. To find older records, use the verification option above."
               : "Reports from before you signed up appear here when we can match them to your lab record. New reports appear once the lab releases them."}
             action={
               <div className="flex flex-wrap justify-center gap-2">
@@ -359,6 +359,12 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
         </section>
       )}
 
+      {!busy && !loadFailed && needsProof && reports.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-3 font-semibold text-accent">Missing an older report?</summary>
+          <VerifyProfile state={user.linkState} email={user.email} onChange={refreshProfile} reports />
+        </details>
+      )}
       <div className="border-t border-line pt-8">
         <PatientHelp />
       </div>

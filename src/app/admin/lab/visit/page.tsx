@@ -369,7 +369,9 @@ function VisitInner() {
     const again = bundle.visit.status === "published" || Boolean(bundle.visit.report_id);
     const critical = filled.filter((x) => x.flag === "LL" || x.flag === "HH");
     const jumps = filled.filter((x) => x.delta != null && x.dirty);
+    const recipient = bundle.visit.email?.trim().toLowerCase();
     const notes = [
+      recipient ? `Check the delivery address. The verified account at ${recipient} can open ${bundle.visit.patient_name}’s report.` : "",
       critical.length ? `${critical.length} critical value${critical.length === 1 ? "" : "s"}: ${critical.map((x) => x.p.name).join(", ")}. Make sure the doctor is informed.` : "",
       jumps.length ? `Big change since the last report: ${jumps.map((x) => `${x.p.name} (${x.delta! > 0 ? "+" : ""}${x.delta}%)`).join(", ")}. Check the sample and entry.` : "",
       pendingCount ? `${pendingCount} blank result${pendingCount === 1 ? " is" : "s are"} left off the report.` : "",
@@ -391,9 +393,17 @@ function VisitInner() {
     try {
       await persist();
       const fresh = await loadVisit(id);
+      const checkRecipient = (visit: typeof fresh.visit) => {
+        if (visit.email?.trim().toLowerCase() !== recipient || visit.patient_id !== bundle.visit.patient_id ||
+            visit.patient_name !== bundle.visit.patient_name) {
+          throw new Error("The patient or delivery address changed. Check the updated order before publishing.");
+        }
+      };
+      checkRecipient(fresh.visit);
       const ids = fresh.results.filter((r) => r.status === "entered").map((r) => r.id);
       if (ids.length) await setResultStatus(ids, "verified");
       const b = await loadVisit(id);
+      checkRecipient(b.visit);
       const bytes = await pdfFor(b, false);
       const label = b.tests.filter((t) => t.status !== "cancelled").map((t) => t.test_name).join(", ");
       const res = await publishReport(b, bytes, label.length > 120 ? `${label.slice(0, 117)}...` : label);

@@ -88,6 +88,7 @@ try {
     ${migration("_verified_email_directory")}
     begin;${migration("_linked_patient_orders")} commit;
     begin;${migration("_historical_patient_reports")} commit;
+    begin;${migration("_staff_order_report_delivery")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -405,6 +406,148 @@ insert into patients(full_name,mobile,email) values ('Mr. Third','9000000004','t
   assert.deepEqual(await visible(contactA), []);
   assert.deepEqual((await visible(contactB)).map((r) => r.report_number).sort(), ["CONTACT-2", "CONTACT-3"]);
   console.log("PASS conflicting historical recipients cannot inherit each other's PDFs.");
+
+  // The mailbox is only the recipient of new releases. A relative never
+  // becomes "Me", even if both people use the same phone as well.
+  const daughter = randomUUID(),
+    stranger = randomUUID();
+  await db(`insert into auth.users(id,email,email_confirmed_at) values
+    ('${daughter}','household@example.invalid',now()),('${stranger}','different@example.invalid',now());
+    insert into patient_details(owner_id,full_name,mobile,birth_date,sex)
+    values ('${daughter}','Varshu','9111111111','1999-01-01','female');`);
+  const selfOrder = await reg({
+    ...order,
+    mobile: "9111111111",
+    online_profile_id: daughter,
+    email: "household@example.invalid",
+  });
+  const selfReport = await publish(await releaseData(selfOrder.visit_id));
+  const parent = {
+    ...order,
+    online_profile_id: null,
+    patient_name: "Mrs. Harshu",
+    date_of_birth: "1970-01-01",
+    age_years: 56,
+    mobile: "9111111111",
+    email: "  HOUSEHOLD@EXAMPLE.INVALID ",
+  };
+  const beforeDelivery = await count("nova_checkout.profile_links");
+  const mother = await reg(parent);
+  const momId = (await get(mother.visit_id)).patient_id;
+  assert.notEqual(momId, (await get(selfOrder.visit_id)).patient_id);
+  assert.equal(await count("nova_checkout.patient_accounts where patient_id='" + momId + "'"), 0);
+  assert.deepEqual(
+    (await visible(daughter)).map((r) => r.id),
+    [selfReport],
+  );
+  await db(
+    asStaff +
+      "update lab_results set value_num=12,status='verified' where visit_id='" +
+      mother.visit_id +
+      "';",
+  );
+  const momReport = await publish(await releaseData(mother.visit_id));
+  const mine = async () => (await visible(daughter)).map((r) => r.id).sort();
+  assert.deepEqual(await mine(), [selfReport, momReport].sort());
+  assert.equal((await visible(daughter)).find((r) => r.id === momReport).patient_name, "Mrs. Harshu");
+  assert.equal(
+    (await history(daughter)).find((v) => v.visit_id === mother.visit_id).results[0].value_num,
+    12,
+  );
+  assert.equal(await direct(daughter), 2);
+  assert.equal(await direct(stranger), 0);
+  assert.deepEqual(await history(stranger), []);
+  assert.equal(await count("nova_checkout.profile_links"), beforeDelivery);
+  assert.equal(await db("select full_name from patient_details where owner_id='" + daughter + "'"), "Varshu");
+  await assert.rejects(
+    db(asUser(daughter) + "select * from nova_checkout.mail_releases"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    db(asUser(daughter) + "select * from nova_checkout.order_delivery"),
+    /permission denied/,
+  );
+  await db("update auth.users set email_confirmed_at=null where id='" + daughter + "'");
+  assert.equal(await direct(daughter), 0);
+  await db("update auth.users set email_confirmed_at=now() where id='" + daughter + "'");
+  const replacement = await publish(await releaseData(mother.visit_id));
+  assert.deepEqual(await mine(), [selfReport, replacement].sort());
+  await db("update reports set revoked_at=now() where id='" + replacement + "'");
+  assert.deepEqual(await mine(), [selfReport]);
+  await db(
+    "update reports set revoked_at=null,expires_at=now()-interval '1 second' where id='" + replacement + "'",
+  );
+  assert.deepEqual(await mine(), [selfReport]);
+  assert.equal((await history(daughter)).length, 1);
+  console.log(
+    "PASS staff release to shared email without Family or a second proof, separate patients, direct access, results, corrections, revocation and expiry.",
+  );
+
+  const emailOnly = await reg({ ...parent, mobile: null });
+  const withoutChart = await publish(await releaseData(emailOnly.visit_id));
+  assert.deepEqual(await mine(), [selfReport, withoutChart].sort());
+  await db(
+    asStaff +
+      "update lab_visits set email='different@example.invalid' where id='" +
+      emailOnly.visit_id +
+      "';",
+  );
+  assert.deepEqual(await mine(), [selfReport]);
+  assert.deepEqual(await visible(stranger), []);
+  const correctedAddress = await publish(await releaseData(emailOnly.visit_id));
+  assert.deepEqual(
+    (await visible(stranger)).map((r) => r.id),
+    [correctedAddress],
+  );
+  const typo = await reg({ ...parent, patient_id: momId, email: "different@example.invalid" });
+  await db(
+    asStaff + "update lab_visits set email='household@example.invalid' where id='" + typo.visit_id + "';",
+  );
+  const correctedBeforeRelease = await publish(await releaseData(typo.visit_id));
+  assert.deepEqual(await mine(), [selfReport, correctedBeforeRelease].sort());
+  assert.deepEqual(
+    (await visible(stranger)).map((r) => r.id),
+    [correctedAddress],
+  );
+  const otherAccount = randomUUID();
+  await db(`update auth.users set email='renamed@example.invalid' where id='${daughter}';
+    insert into auth.users(id,email,email_confirmed_at) values('${otherAccount}','household@example.invalid',now());`);
+  assert.deepEqual(await mine(), [selfReport, correctedBeforeRelease].sort());
+  assert.deepEqual(await visible(otherAccount), []);
+  assert.deepEqual(await history(otherAccount), []);
+  console.log(
+    "PASS email-only orders, address corrections before/after release, no transfer to a recycled address.",
+  );
+
+  // Adding a recipient on a walk-in registration must neither hide the
+  // recipient's old reports nor unlock the relative's other chart history.
+  const oldAccount = randomUUID(),
+    ownChart = randomUUID();
+  await db(`insert into patients(id,full_name,mobile,email) values
+    ('${ownChart}','Varshu','9111111113','past-owner@example.invalid');
+    insert into reports(report_number,patient_id,patient_name,patient_mobile,test_name,report_date)
+    values ('OLDER-OWN','${ownChart}','Varshu','9111111113','Earlier release',current_date);
+    insert into auth.users(id,email,email_confirmed_at) values('${oldAccount}','past-owner@example.invalid',now());`);
+  const oldNumbers = async () => (await visible(oldAccount)).map((r) => r.report_number).sort();
+  assert.deepEqual(await oldNumbers(), ["OLDER-OWN"]);
+  const newParent = await reg({ ...parent, mobile: "9111111115", email: "past-owner@example.invalid" });
+  const newChart = (await get(newParent.visit_id)).patient_id;
+  await db(
+    "insert into reports(report_number,patient_id,patient_name,patient_mobile,test_name,report_date) values ('OLDER-OTHER','" +
+      newChart +
+      "','Harshu','9111111115','Unaddressed',current_date);",
+  );
+  assert.deepEqual(await oldNumbers(), ["OLDER-OWN"]);
+  const addressed = await releaseData(newParent.visit_id);
+  await publish(addressed);
+  assert.deepEqual(await oldNumbers(), ["OLDER-OWN", addressed.number].sort());
+  assert.equal(
+    JSON.parse(await db(asUser(oldAccount) + "select nova_my_profile();")).details.person,
+    "Varshu",
+  );
+  console.log(
+    "PASS older personal history and Me retained. A new delivery does not unlock a relative's other reports.",
+  );
 } catch (e) {
   console.error(e.message.slice(0, 520));
   process.exitCode = 1;

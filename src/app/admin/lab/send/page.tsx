@@ -269,7 +269,9 @@ function SendInner() {
         <>
           {justPublished ? (
             <Alert tone="success" title="Report published">
-              It&apos;s in the patient&apos;s account. Send it below.
+              {report.patient_email
+                ? `Report delivery address — ${report.patient_email}. You can also send a link below.`
+                : "You can send a link, download the report or print it below."}
             </Alert>
           ) : null}
           {report.status === "revoked" ? (

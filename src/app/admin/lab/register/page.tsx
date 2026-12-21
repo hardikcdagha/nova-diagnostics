@@ -1483,15 +1483,21 @@ function LabRegisterForm() {
                 </Field>
                 {mobileHits.length ? <PatientHits hits={mobileHits} active={mobileActive} onActive={setMobileActive} onPick={(h) => void pickPatient(h)} footer="Not listed? Carry on to add a new patient." /> : null}
               </div>
-              <Field id="rg-email" label="Email" optional error={err("email")}>
+              <Field
+                id="rg-email"
+                label="Report delivery email"
+                optional
+                error={err("email")}
+                hint="The account at this address can open the report, even if the patient’s name differs."
+              >
                 <Input
                   id="rg-email"
                   type="email"
-                  placeholder="Report link is also emailed here"
+                  placeholder="name@example.com"
                   value={p.email}
                   onChange={(e) => set("email", e.target.value)}
                   aria-invalid={errors.email ? true : undefined}
-                  aria-describedby={describedBy("rg-email", { error: errors.email })}
+                  aria-describedby={describedBy("rg-email", { hint: !errors.email, error: errors.email })}
                 />
               </Field>
               <Field
