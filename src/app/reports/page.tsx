@@ -2,8 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Download, Search } from "lucide-react";
-import { Alert, Button, Field, Input, buttonClasses, describedBy } from "@/components/ds";
+import { ReportPdfButton } from "@/components/patient/ReportPdfButton";
+import { Search } from "lucide-react";
+import { Alert, Button, Field, Input, describedBy } from "@/components/ds";
 import { PatientHelp } from "@/components/patient/PatientShell";
 import { ReportCard } from "@/components/patient/ReportCard";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
@@ -65,10 +66,7 @@ export default function ReportLookupPage() {
       {result ? (
         <>
           <ReportCard title="Report found" patientName={result.patientName} testName={result.testName} reportNumber={result.reportNumber} reportDate={result.reportDate}>
-            <a href={result.signedUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "accent", size: "lg", block: true })}>
-              <Download className="size-5" aria-hidden="true" />
-              Open PDF
-            </a>
+            <ReportPdfButton block size="lg" reportNumber={result.reportNumber} getUrl={async () => result.signedUrl} />
             <p className="mt-3 text-center text-sm text-fg-subtle">This download link works for 8 minutes.</p>
           </ReportCard>
           <Button

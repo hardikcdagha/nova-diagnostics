@@ -10,15 +10,9 @@ import { PatientSelect } from "@/components/forms/PatientSelect";
  *   The browser never supplies an email or chart ID to select reports.
  * - Downloads use the fallback-report-lookup Edge Function (signed URL, 8-min TTL).
  * - Service role key is never used in frontend code.
- *
- * Download UX note:
- * Mobile Safari/Chrome block any programmatic navigation (window.open, anchor.click)
- * that happens after an async/await gap. The solution: fetch the signed URL in the
- * background, store it in state, then render a real <a href> that the user taps
- * directly. A real tap is always a genuine user gesture and is never blocked.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
 import type { Report } from "@/lib/supabase/types";
 
@@ -28,7 +22,7 @@ type PatientReport = Pick<
   "id" | "report_number" | "patient_name" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
 > & { person_key: string; member_id: string | null };
 
-import { CalendarCheck, CircleAlert, CircleCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
+import { CalendarCheck, CircleAlert, CircleCheck, FileSearch, FileText, LineChart, Search } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
@@ -38,21 +32,11 @@ import { loadLabHistory } from "@/lib/patientResults";
 import { formatDateOnly } from "@/lib/format";
 import { displayName } from "@/lib/names";
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-
-// Signed URLs have an 8-minute TTL — expire UI state at 7 min to be safe.
-const SIGNED_URL_TTL_MS = 7 * 60 * 1000;
-
-type DlState =
-  | { phase: "idle" }
-  | { phase: "loading" }
-  | { phase: "ready"; url: string }
-  | { phase: "error"; msg: string };
+import { ReportPdfButton } from "@/components/patient/ReportPdfButton";
 
 export default function PatientDashboardPage() {
   const { user, refresh } = usePatientSession();
-  // Reset old rows, signed URLs and search state when the account or proof changes.
+  // Reset old rows and search state when the account or proof changes.
   return (
     <ReportList
       key={JSON.stringify([user?.id, user?.email, user?.linkState])}
@@ -68,9 +52,6 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
   const [reportQuery, setReportQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  // Per-report download state keyed by report.id
-  const [dlStates, setDlStates] = useState<Record<string, DlState>>({});
-  const expiryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const accountId = user?.id;
   // Reports made in Nova Lab can also be read on screen, with trends.
   const [smart, setSmart] = useState<Record<string, { visitId: string; flagged: number; total: number }>>();
@@ -126,61 +107,6 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [accountId]);
-
-  // Clear all expiry timers on unmount
-  useEffect(() => {
-    const timers = expiryTimers.current;
-    return () => {
-      Object.values(timers).forEach(clearTimeout);
-    };
-  }, []);
-
-  const setDl = (id: string, state: DlState) =>
-    setDlStates((prev) => ({ ...prev, [id]: state }));
-
-  const handleGetLink = async (report: PatientReport) => {
-    const current = dlStates[report.id];
-    // If a URL is already ready, nothing to do — the user just needs to tap the link.
-    if (current?.phase === "loading" || current?.phase === "ready") return;
-
-    setDl(report.id, { phase: "loading" });
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error("Missing session");
-      const res = await fetch(
-        `${SUPABASE_URL}/functions/v1/fallback-report-lookup`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({
-            reportNumber: report.report_number,
-            fromAccount: true,
-          }),
-        }
-      );
-      const json = await res.json();
-
-      if (json.signedUrl) {
-        setDl(report.id, { phase: "ready", url: json.signedUrl });
-
-        // Auto-expire the link state when the signed URL becomes invalid
-        clearTimeout(expiryTimers.current[report.id]);
-        expiryTimers.current[report.id] = setTimeout(() => {
-          setDl(report.id, { phase: "idle" });
-        }, SIGNED_URL_TTL_MS);
-      } else {
-        setDl(report.id, { phase: "error", msg: "We couldn't prepare this report. Please try again." });
-        setTimeout(() => setDl(report.id, { phase: "idle" }), 5000);
-      }
-    } catch {
-      setDl(report.id, { phase: "error", msg: "We couldn't connect. Check your connection and try again." });
-      setTimeout(() => setDl(report.id, { phase: "idle" }), 5000);
-    }
-  };
 
   const people = new Map(reports.map((r) => [r.person_key, displayName(r.patient_name)]));
   const options = Array.from(people, ([value, label]) => ({ value, label }));
@@ -304,7 +230,6 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
           ) : (
             <ul className="flex flex-col gap-3">
               {filteredReports.map((report) => {
-                const dl = dlStates[report.id] ?? { phase: "idle" };
                 const summary = smart?.[report.report_number];
                 return (
                   <li key={report.id}>
@@ -331,16 +256,6 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
                               : "All within normal range"}
                           </p>
                         )}
-                        {dl.phase === "error" ? (
-                          <p role="alert" className="mt-2 text-sm font-medium text-danger">
-                            {dl.msg}
-                          </p>
-                        ) : null}
-                        {dl.phase === "ready" ? (
-                          <p role="status" className="mt-2 text-sm text-success">
-                            Ready. Tap Open PDF. The link works for a few minutes.
-                          </p>
-                        ) : null}
                       </div>
                       <div className="nova-report-actions">
                         {!smart && <Skeleton className="h-11 w-full rounded-full" />}
@@ -350,25 +265,7 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
                             <span>View results<span className="nova-on-screen"> on screen</span></span>
                           </a>
                         )}
-                        {dl.phase === "ready" ? (
-                          <a
-                            href={dl.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={buttonClasses({ variant: "accent" })}
-                          >
-                            <ExternalLink className="size-[1.125rem]" aria-hidden="true" />
-                            Open PDF
-                          </a>
-                        ) : (
-                          <Button
-                            icon={<Download />}
-                            loading={dl.phase === "loading"}
-                            onClick={() => void handleGetLink(report)}
-                          >
-                            {dl.phase === "loading" ? "Preparing…" : "Download PDF"}
-                          </Button>
-                        )}
+                        <ReportPdfButton reportNumber={report.report_number} />
                       </div>
                     </article>
                   </li>

@@ -121,6 +121,7 @@ export function foldNoMobile<T>(m: Map<string, T>, merge: (into: T, from: T) => 
 }
 
 export type UploadedReport = {
+  current_chart?: PatientRecord | null;
   id: string;
   report_number: string;
   patient_id: string | null;
@@ -138,10 +139,26 @@ export type UploadedReport = {
   file_path?: string | null;
   created_at: string;
 };
-export type PatientRecord = { online?: boolean; address?:string|null; id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; date_of_birth: string | null; created_at: string };
+export type PatientRecord = { family_mobile_changed_at?: string | null; online?: boolean; address?:string|null; id: string; full_name: string; mobile: string | null; email: string | null; age: number | null; gender: string | null; date_of_birth: string | null; created_at: string };
 
-export const REPORT_COLUMNS = "id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, file_path, created_at";
-export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, date_of_birth, created_at";
+export const RECORD_COLUMNS = "id, full_name, mobile, email, age, gender, date_of_birth, created_at, family_mobile_changed_at";
+export const CURRENT_CHART = `current_chart:patients!patient_id(${RECORD_COLUMNS})`;
+export const REPORT_COLUMNS = `id, report_number, patient_id, patient_name, patient_mobile, patient_email, test_name, report_date, status, file_path, created_at, ${CURRENT_CHART}`;
+
+// Project the current contact into search and repeat-order forms. Never
+// rewrite who received an old report, or adopt a relative's contact.
+export function patientRecordKey(record: PatientRecord) {
+  return record.family_mobile_changed_at ? "patient:" + record.id : personKey(record.full_name, record.mobile);
+}
+export function currentContact(chart: PatientRecord | null | undefined, id: string | null | undefined,
+  name: string, mobile: string | null, dob?: string | null, sex?: string | null) {
+  if (chart?.family_mobile_changed_at && chart.id === id && normName(name) && normName(chart.full_name) === normName(name)
+    && (!dob || !chart.date_of_birth || dob === chart.date_of_birth)
+    && (!sex || !chart.gender || sex === chart.gender)) {
+    return { key: patientRecordKey(chart), mobile: chart.mobile, record: chart };
+  }
+  return { key: personKey(name, mobile), mobile, record: null };
+}
 
 /** Search filters for uploaded reports and patient records; null when the term is a lab number. */
 export function filtersFor(term: string) {
@@ -207,13 +224,21 @@ export async function loadOtherSources(term: string, limits = { reports: 300, re
   if (r.error) r = await reportsQuery(REPORT_COLUMNS);
   const records = (p.data ?? []) as PatientRecord[];
   const reports = (r.data ?? []) as unknown as UploadedReport[];
+  // A patient's web profile can still contain the retired number. Keep
+  // the current staff record as the suggestion when all identifiers agree.
   const suggestions = profiles.filter(profile =>
+    !records.some(rec => rec.family_mobile_changed_at && rec.email && rec.date_of_birth
+      && rec.email.trim().toLowerCase() === profile.email?.trim().toLowerCase()
+      && rec.date_of_birth === profile.date_of_birth && normName(rec.full_name) === normName(profile.full_name)
+      && (!profile.gender || !rec.gender || rec.gender === profile.gender)) &&
     !records.some(rec => duplicatesProfile(profile,rec.full_name,rec.mobile,rec.email,rec.date_of_birth,rec.gender,null,rec.age)) &&
     !reports.some(rep => duplicatesProfile(profile,rep.patient_name,rep.patient_mobile,rep.patient_email,rep.patient_dob,rep.patient_sex,rep.patient_address,rep.patient_age)));
   return { reports, records: [...records,...suggestions] };
 }
 
 type VisitLike = {
+  patient_id?: string | null;
+  current_chart?: PatientRecord | null;
   id: string;
   patient_name: string;
   email?:string|null;
@@ -243,7 +268,7 @@ export type QuickPerson = {
 export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], records: PatientRecord[]): QuickPerson[] {
   const m = new Map<string, QuickPerson & { hasVisit: boolean }>();
   for (const v of visits) {
-    const key = personKey(v.patient_name, v.mobile);
+    const { key, mobile } = currentContact(v.current_chart,v.patient_id,v.patient_name,v.mobile,v.date_of_birth,v.sex);
     const p = m.get(key);
     if (p) {
       p.visits += 1;
@@ -252,8 +277,8 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
     m.set(key, {
       key,
       name: v.patient_name,
-      detail: [formatAge(v.age_years, v.age_months, v.age_days), v.sex, v.mobile].filter(Boolean).join(" · "),
-      mobile: v.mobile,
+      detail: [formatAge(v.age_years, v.age_months, v.age_days), v.sex, mobile].filter(Boolean).join(" · "),
+      mobile,
       last: v.visit_date,
       visits: 1,
       reports: 0,
@@ -263,7 +288,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
   }
   const recById = new Map(records.filter(r=>!r.online).map((r) => [r.id, r]));
   for (const r of reports) {
-    const key = personKey(r.patient_name, r.patient_mobile);
+    const { key, mobile, record } = currentContact(r.current_chart,r.patient_id,r.patient_name,r.patient_mobile,r.patient_dob,r.patient_sex);
     const p = m.get(key);
     const date = r.report_date ?? istDay(r.created_at);
     if (p) {
@@ -273,12 +298,12 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
     }
     // Only this person's own record, not a relative's that shares the family mobile.
     const linked = r.patient_id ? recById.get(r.patient_id) : undefined;
-    const rec = linked && personKey(linked.full_name, linked.mobile) === key ? linked : undefined;
+    const rec = record ?? (linked && patientRecordKey(linked) === key ? linked : undefined);
     m.set(key, {
       key,
       name: r.patient_name,
-      detail: [rec?.age != null ? `${rec.age} Y` : "", rec?.gender ?? r.patient_sex ?? "", r.patient_mobile].filter(Boolean).join(" · "),
-      mobile: r.patient_mobile,
+      detail: [rec?.age != null ? `${rec.age} Y` : "", rec?.gender ?? r.patient_sex ?? "", mobile].filter(Boolean).join(" · "),
+      mobile,
       last: date,
       visits: 0,
       reports: 1,
@@ -303,7 +328,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
         last:istDay(rec.created_at),visits:0,reports:0,orderHref:portalHref(rec.id, "register"),hasVisit:false});
       continue;
     }
-    const key = personKey(rec.full_name, rec.mobile);
+    const key = patientRecordKey(rec);
     if (m.has(key)) continue;
     m.set(key, {
       key,
@@ -349,7 +374,7 @@ export async function loadPerson(hit: QuickPerson): Promise<PersonDetails> {
     Object.assign(out, { patientId: (v.patient_id as string) ?? null, name: text(v.patient_name), years: text(v.age_years), months: text(v.age_months), days: text(v.age_days), sex: text(v.sex), mobile: text(v.mobile), email: text(v.email), address: text(v.address), dob: text(v.date_of_birth) });
   }
   const m = mobile10(out.mobile);
-  const link = [out.patientId ? `patient_id.eq.${out.patientId}` : "", m ? `patient_mobile.eq.${m}` : ""].filter(Boolean).join(",");
+  const link = out.patientId ? `patient_id.eq.${out.patientId}` : m ? `patient_mobile.eq.${m}` : "";
   const records = db.from("patients").select(RECORD_COLUMNS).order("created_at");
   const [rec, reps] = await Promise.all([
     out.patientId ? records.eq("id", out.patientId) : m ? records.eq("mobile", m).limit(20) : Promise.resolve({ data: [], error: null }),
@@ -366,7 +391,7 @@ export async function loadPerson(hit: QuickPerson): Promise<PersonDetails> {
     patientId: out.patientId ?? own?.id ?? null,
     years: out.years || out.months || out.days ? out.years : text(own?.age) || report("patient_age"),
     sex: out.sex || text(own?.gender) || report("patient_sex"),
-    mobile: out.mobile || text(own?.mobile),
+    mobile: text(currentContact(own,out.patientId,out.name,out.mobile,out.dob,out.sex).mobile) || text(own?.mobile),
     email: out.email || text(own?.email) || report("patient_email"),
     address: out.address || report("patient_address"),
     dob: out.dob || text(own?.date_of_birth) || report("patient_dob"),

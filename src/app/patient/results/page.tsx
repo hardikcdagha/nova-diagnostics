@@ -9,18 +9,15 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, Download, ExternalLink, LineChart, TriangleAlert } from "lucide-react";
-import { Alert, Badge, Button, Card, Drawer, EmptyState, Segmented, Skeleton, buttonClasses } from "@/components/ds";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, LineChart, TriangleAlert } from "lucide-react";
+import { Alert, Badge, Button, Card, Drawer, EmptyState, Segmented, Skeleton } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
 import { RangeBar, Sparkline, TrendChart } from "@/components/patient/ResultVisuals";
 import { usePatientSession } from "@/components/patient/usePatientSession";
 import { displayName } from "@/lib/names";
 import { displayValue, flagWord, isNumeric, watchLabHistory, shortDate, trendFor, type PatientResult, type PatientVisit } from "@/lib/patientResults";
-import { patientSupabase } from "@/lib/supabase/patientClient";
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+import { ReportPdfButton } from "@/components/patient/ReportPdfButton";
 
 function ResultsInner() {
   const visitId = useSearchParams().get("visit") ?? "";
@@ -28,7 +25,6 @@ function ResultsInner() {
   const [visits, setVisits] = useState<PatientVisit[] | null | undefined>(undefined);
   const [onlyFlagged, setOnlyFlagged] = useState<"all" | "flagged">("all");
   const [detail, setDetail] = useState<PatientResult | null>(null);
-  const [pdf, setPdf] = useState<{ phase: "idle" | "loading" | "ready" | "error"; url?: string }>({ phase: "idle" });
 
   useEffect(() => {
     if (!user) return;
@@ -36,7 +32,6 @@ function ResultsInner() {
       setVisits(rows);
       if (!rows?.some((row) => row.visit_id === visitId)) {
         setDetail(null);
-        setPdf({phase: "idle"});
       }
     });
   }, [user, visitId]);
@@ -56,27 +51,6 @@ function ResultsInner() {
     }
     return m;
   }, [visits, visit, person]);
-
-  const getPdf = async () => {
-    if (!visit) return;
-    setPdf({ phase: "loading" });
-    try {
-      const {
-        data: { session },
-      } = await patientSupabase.auth.getSession();
-      if (!session) throw new Error("missing");
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ reportNumber: visit.report_number, fromAccount: true }),
-      });
-      const json = await res.json();
-      if (!json.signedUrl) throw new Error("no url");
-      setPdf({ phase: "ready", url: json.signedUrl });
-    } catch {
-      setPdf({ phase: "error" });
-    }
-  };
 
   if (!user || visits === undefined) {
     return (
@@ -121,17 +95,7 @@ function ResultsInner() {
           {visit.doctor_name ? ` · Referred by ${visit.doctor_name}` : ""}
         </>
       }
-      actions={
-        pdf.phase === "ready" && pdf.url ? (
-          <a href={pdf.url} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "accent", size: "sm" })}>
-            <ExternalLink className="size-4" aria-hidden="true" /> Open PDF
-          </a>
-        ) : (
-          <Button size="sm" variant="secondary" icon={<Download />} loading={pdf.phase === "loading"} onClick={() => void getPdf()}>
-            {pdf.phase === "error" ? "Try PDF again" : "Get PDF"}
-          </Button>
-        )
-      }
+      actions={<ReportPdfButton size="sm" reportNumber={visit.report_number} />}
     >
       <a href="/patient/dashboard/" className="-mt-2 inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-medium text-accent hover:underline">
         <ArrowLeft className="size-4" aria-hidden="true" /> All reports

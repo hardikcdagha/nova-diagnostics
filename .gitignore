@@ -45,3 +45,6 @@ SECRETS.md
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# PDF.js assets copied from the pinned package for dev and static export
+/public/report-engine/

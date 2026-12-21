@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ClipboardList, Search, UserRound } from "lucide-react";
 import { findByLabNo, isFullLabNo, mayBeLabNo } from "@/lib/lab/labNo";
-import { countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
+import { CURRENT_CHART, countText, loadOtherSources, mergeQuick } from "@/lib/lab/people";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { openPage } from "@/lib/lab/openPage";
 
@@ -33,7 +33,7 @@ type Item =
   | { kind: "order"; id: string; lab_no: string; name: string; date: string; status: string }
   | { kind: "all"; q: string };
 
-const COLUMNS = "id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status, email, date_of_birth, address";
+const COLUMNS = `id, lab_no, visit_date, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, status, email, date_of_birth, address, ${CURRENT_CHART}`;
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const STATUS: Record<string, string> = { registered: "To collect", collected: "Collected", in_progress: "Results pending", ready: "Ready", published: "Released", cancelled: "Cancelled" };
 

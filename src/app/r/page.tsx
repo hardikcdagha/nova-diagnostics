@@ -13,15 +13,13 @@
  *    → Returns safe metadata (no file path, no raw token)
  * 3. On Download click, call the same function with ?action=download
  *    → Edge Function generates a signed URL (8 min TTL), increments download_count, logs access
- *    → The browser downloads the PDF from the signed URL (saved as a file)
- * 4. Links with &dl=1 (the email's Download button) start the download as
- *    soon as the page opens and show "Your report is downloading".
+ *    → One PDF powers both the preview and the download, including direct email links.
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Clock, Download, ShieldCheck, XCircle } from "lucide-react";
-import { Alert, Button, buttonClasses } from "@/components/ds";
+import { AlertTriangle, Clock, ShieldCheck, XCircle } from "lucide-react";
+import { ReportPdfButton } from "@/components/patient/ReportPdfButton";
 import { PatientHelp } from "@/components/patient/PatientShell";
 import { ReportCard } from "@/components/patient/ReportCard";
 
@@ -74,6 +72,7 @@ async function verify(token: string, download = false) {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY },
     body: JSON.stringify({ token }),
+    referrerPolicy: "no-referrer",
   });
   return res.json();
 }
@@ -81,11 +80,7 @@ async function verify(token: string, download = false) {
 export default function ReportPage() {
   const [state, setState] = useState<State>({ phase: "loading" });
   const [token, setToken] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
-  const [downloadFailed, setDownloadFailed] = useState(false);
   const [autoDownload, setAutoDownload] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -102,10 +97,7 @@ export default function ReportPage() {
         if (json.error) setState({ phase: "error", code: json.error });
         else {
           setState({ phase: "ready", data: json as ReportMeta });
-          if (wantsDownload) {
-            setAutoDownload(true);
-            await startDownload(t, (json as ReportMeta).reportNumber);
-          }
+          setAutoDownload(wantsDownload);
         }
       } catch {
         setState({ phase: "error", code: "server_error" });
@@ -113,36 +105,12 @@ export default function ReportPage() {
     })();
   }, []);
 
-  /** Get a short-lived signed link and save the PDF as a file. */
-  async function startDownload(t: string, reportNumber: string) {
-    setIsDownloading(true);
-    setDownloadFailed(false);
-    try {
-      const json = await verify(t, true);
-      if (json.signedUrl) {
-        const fileUrl = `${json.signedUrl}${json.signedUrl.includes("?") ? "&" : "?"}download=${encodeURIComponent(`Nova-Diagnostics-${reportNumber}.pdf`)}`;
-        // Signed links last about 8 minutes; the fallback link is hidden before then.
-        window.setTimeout(() => setPdfUrl(null), 7 * 60 * 1000);
-        setPdfUrl(fileUrl);
-        setDownloaded(true);
-        // A download link doesn't leave this page; the browser saves the file.
-        window.location.href = fileUrl;
-      } else if (json.error && json.error !== "server_error") {
-        setState({ phase: "error", code: json.error });
-      } else {
-        setDownloadFailed(true);
-      }
-    } catch {
-      setDownloadFailed(true);
-    } finally {
-      setIsDownloading(false);
-    }
+  async function getUrl() {
+    if (!token) throw new Error("Missing report link");
+    const json = await verify(token, true);
+    if (json.error && json.error !== "server_error") setState({ phase: "error", code: json.error });
+    return json.signedUrl;
   }
-
-  const handleDownload = async () => {
-    if (!token || state.phase !== "ready") return;
-    await startDownload(token, state.data.reportNumber);
-  };
 
   if (state.phase === "loading") {
     return (
@@ -183,79 +151,11 @@ export default function ReportPage() {
   if (state.phase !== "ready") return null;
   const { data } = state;
 
-  if (autoDownload) {
-    return (
-      <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
-        <div className="rounded-lg border border-line bg-surface p-6 text-center shadow-sm sm:p-8" role="status">
-          {isDownloading ? (
-            <>
-              <div className="mx-auto size-12 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-              <h1 className="mt-5 font-display text-display-md font-medium text-fg">Downloading your report…</h1>
-            </>
-          ) : downloaded ? (
-            <>
-              <span className="mx-auto grid size-14 place-items-center rounded-full bg-accent-soft text-accent">
-                <CheckCircle2 className="size-7" aria-hidden="true" />
-              </span>
-              <h1 className="mt-5 font-display text-display-md font-medium text-fg">Your report is downloading</h1>
-              <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
-                {data.testName} · {data.reportNumber}
-              </p>
-              <p className="mt-1 text-sm text-fg-subtle">Check your Downloads if it doesn&apos;t open by itself.</p>
-            </>
-          ) : (
-            <h1 className="font-display text-display-md font-medium text-fg">Your report is ready</h1>
-          )}
-          {!isDownloading ? (
-            <div className="mt-6 flex flex-col gap-3">
-              {pdfUrl ? (
-                <a href={pdfUrl} className={buttonClasses({ variant: "secondary", size: "lg", block: true })}>
-                  <Download className="size-5" aria-hidden="true" />
-                  Download again
-                </a>
-              ) : (
-                <Button size="lg" block icon={<Download />} onClick={() => void handleDownload()}>
-                  Download report
-                </Button>
-              )}
-            </div>
-          ) : null}
-          {downloadFailed ? (
-            <Alert tone="danger" className="mt-3">
-              We couldn&apos;t prepare the PDF. Please try again in a moment.
-            </Alert>
-          ) : null}
-          <p className="mt-5 flex items-start justify-center gap-2 text-sm leading-6 text-fg-subtle">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
-            This link is private to you. Please don&apos;t forward it.
-          </p>
-        </div>
-        <PatientHelp />
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-8 px-4 py-12 sm:py-16">
       <ReportCard title="Your report is ready" patientName={data.patientName} testName={data.testName} reportNumber={data.reportNumber} reportDate={data.reportDate}>
-        {pdfUrl ? (
-          <div className="flex flex-col gap-3">
-            <a href={pdfUrl} className={buttonClasses({ variant: "accent", size: "lg", block: true })}>
-              <Download className="size-5" aria-hidden="true" />
-              Download again
-            </a>
-            <p className="text-center text-sm text-fg-subtle">Your report is downloading. Check your Downloads if it doesn&apos;t open by itself.</p>
-          </div>
-        ) : (
-          <Button size="lg" block loading={isDownloading} icon={<Download />} onClick={() => void handleDownload()}>
-            {isDownloading ? "Preparing your report…" : "Download report"}
-          </Button>
-        )}
-        {downloadFailed ? (
-          <Alert tone="danger" className="mt-3">
-            We couldn&apos;t prepare the PDF. Please try again in a moment.
-          </Alert>
-        ) : null}
+        <ReportPdfButton block size="lg" label="Download report" reportNumber={data.reportNumber} getUrl={getUrl} auto={autoDownload} />
+        <p className="mt-3 text-center text-sm text-fg-subtle">Opens a preview and downloads a PDF.</p>
         <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-fg-subtle">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
           This link is private to you. Please don&apos;t forward it.

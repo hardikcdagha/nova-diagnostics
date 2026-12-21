@@ -97,6 +97,7 @@ try {
     grant select,insert,update,delete on family_members to authenticated;
     begin;${migration("_verify_family_contacts")} commit;
     begin;${migration("_stage_family_booking_codes")} commit;
+    begin;${migration("_verified_family_mobile_update")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -964,6 +965,148 @@ insert into patient_details(owner_id,full_name,mobile) values ('${guest}','Untru
   assert.equal(await count("patients where mobile='9101010102' and email='contact@example.invalid'"), 2);
   console.log(
     "PASS blank birth date, both directions, changed contact, conflicting details, failure recovery, single-contact save, member-scoped proof, ambiguous pairs, no staff or report changes.",
+  );
+  // Codes issued for bookings never retroactively authorize a patient record change.
+  const motherId = randomUUID(),
+    separateId = randomUUID(),
+    oldMobile = "9111020304",
+    sharedMobile = "9111020305";
+  const profile = {
+    full_name: "Demo Parent",
+    relation: "parent",
+    email: "unique-parent@example.invalid",
+    sex: "female",
+    date_of_birth: "1965-01-02",
+    mobile: oldMobile,
+  };
+  await db(`insert into patients(id,full_name,email,mobile,normalized_mobile,gender,date_of_birth)
+    values ('${motherId}','Mrs. Demo Parent','${profile.email}','${oldMobile}','${oldMobile}','female','1965-01-02'),
+    ('${separateId}','Different Person','separate@example.invalid','${sharedMobile}','${sharedMobile}','male','1975-01-02');
+    insert into reports(patient_id,report_number,patient_name,patient_mobile,patient_sex,test_name,report_date)
+      values ('${motherId}','PAST-ONE','Demo Parent','${oldMobile}','female','Example',current_date),
+             ('${separateId}','UNRELATED','Different Person','${sharedMobile}','male','Example',current_date);`);
+  const currentMobile = () => db("select mobile from patients where id='" + motherId + "'");
+  const wipeFamily = async () => {
+    await codeReset();
+    await db("delete from family_members where account_user_id='" + applicant + "'");
+  };
+  const dual = {
+    ...profile,
+    mobile: sharedMobile,
+    authorization: { purpose: "both", consent_ticket: "6".repeat(64) },
+    delivery: "email",
+  };
+  const bothProofs = async (form, beforeSecond = async () => {}) => {
+    await wipeFamily();
+    const a = randomUUID(),
+      b = randomUUID();
+    const started = await checkContact("start", form, a);
+    assert.equal(started.email, form.email);
+    assert.equal((await checkContact("finish", form, a, "a", null)).state, "more");
+    assert.equal(await roster(), 0);
+    assert.equal(
+      (await checkContact("next", { ...form, previous: a, delivery: "mobile" }, b)).mobile,
+      form.mobile,
+    );
+    await beforeSecond();
+    return checkContact("finish", form, b, null, "b");
+  };
+  const reportOnly = { ...profile, authorization: { purpose: "reports", consent_ticket: "7".repeat(64) } };
+  await wipeFamily();
+  const oldId = randomUUID();
+  await checkContact("start", profile, oldId);
+  assert.equal((await checkContact("finish", reportOnly, oldId)).state, "expired");
+  assert.equal((await checkContact("finish", profile, oldId)).reports_shared, false);
+  assert.deepEqual(await status(applicant), {});
+  await wipeFamily();
+  const consentId = randomUUID();
+  assert.equal((await checkContact("start", reportOnly, consentId)).requester, "self@example.invalid");
+  const singleGrant = await checkContact("finish", reportOnly, consentId, "a", null);
+  assert.equal(singleGrant.reports_shared, true);
+  assert.equal(singleGrant.mobile_updated, false);
+  assert.equal((await index(applicant)).length, 1);
+  assert.equal((await decide("revoke", null, "7".repeat(64))).state, "removed");
+  assert.deepEqual(await index(applicant), []);
+  const totalPatients = await count("patients");
+  const unchanged = await bothProofs({ ...dual, authorization: { purpose: "booking" } });
+  assert.equal(unchanged.mobile_updated, false);
+  assert.equal(unchanged.reports_shared, false);
+  for (const changes of [
+    { date_of_birth: null },
+    { date_of_birth: "1966-01-02" },
+    { sex: "male" },
+    { full_name: "Someone Else" },
+    { email: "unknown@example.invalid" },
+  ]) {
+    const refused = await bothProofs({ ...dual, ...changes });
+    assert.equal(refused.mobile_updated, false);
+    assert.equal(refused.reports_shared, false);
+    assert.equal(await currentMobile(), oldMobile);
+  }
+  const conflict = await bothProofs(dual, () =>
+    db("update patients set mobile='9111020398' where id='" + motherId + "'"),
+  );
+  assert.equal(conflict.state, "expired");
+  assert.equal(await roster(), 0);
+  await db("update patients set mobile='" + oldMobile + "' where id='" + motherId + "'");
+  const duplicateId = randomUUID();
+  await db(
+    "insert into patients(id,full_name,email,mobile) values('" +
+      duplicateId +
+      "','Another Parent','" +
+      profile.email +
+      "','9111020388')",
+  );
+  const ambiguousUpdate = await bothProofs(dual);
+  assert.equal(ambiguousUpdate.mobile_updated, false);
+  assert.equal(ambiguousUpdate.reports_shared, false);
+  await db("delete from patients where id='" + duplicateId + "'");
+  assert.equal(await count("nova_checkout.family_mobile_changes"), 0);
+  const approvedUpdate = await bothProofs(dual);
+  assert.equal(approvedUpdate.mobile_updated, true);
+  assert.equal(approvedUpdate.reports_shared, true);
+  assert.equal(await currentMobile(), sharedMobile);
+  assert.equal(await count("patients where mobile='" + sharedMobile + "' and normalized_mobile=mobile"), 2);
+  assert.equal(await count("patients"), totalPatients);
+  assert.equal(await count("nova_checkout.family_mobile_changes where patient_id='" + motherId + "'"), 1);
+  assert.equal(
+    await count("reports where patient_id='" + motherId + "' and patient_mobile='" + oldMobile + "'"),
+    1,
+  );
+  await assert.rejects(
+    db(asUser(applicant) + "select * from nova_checkout.family_mobile_changes"),
+    /permission denied/,
+  );
+  const nextOrder = {
+    ...order,
+    online_profile_id: null,
+    patient_name: profile.full_name,
+    mobile: sharedMobile,
+    email: profile.email,
+    date_of_birth: profile.date_of_birth,
+  };
+  const kept = await reg(nextOrder);
+  assert.equal((await get(kept.visit_id)).patient_id, motherId);
+  await assert.rejects(reg({ ...nextOrder, mobile: oldMobile }), /NOVA_PROFILE_CHANGED/);
+  assert.equal(await count("patients"), totalPatients);
+  await publish(await releaseData(kept.visit_id));
+  const granted = await index(applicant);
+  assert.equal(granted.length, 2);
+  assert(granted.every((r) => r.member_id === approvedUpdate.id && r.patient_name.includes("Demo Parent")));
+  assert.equal((await decide("revoke", null, "6".repeat(64))).state, "removed");
+  assert.deepEqual(await index(applicant), []);
+  const unused = await bothProofs({
+    ...dual,
+    date_of_birth: null,
+    mobile: "9111020306",
+    authorization: { purpose: "mobile" },
+  });
+  assert.equal(unused.mobile_updated, true);
+  assert.equal(unused.reports_shared, false);
+  assert.equal(await count("patients where id='" + separateId + "' and mobile='" + sharedMobile + "'"), 1);
+  assert.equal(await count("patients"), totalPatients);
+  console.log(
+    "PASS single email consent, revocation, dual-proof mobile sync, shared number + DOB, ambiguous email, stale chart, untouched reports, repeat order on original chart and family isolation.",
   );
 } catch (e) {
   console.error(e.message.slice(0, 520));

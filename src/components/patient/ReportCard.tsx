@@ -27,7 +27,7 @@ export function ReportCard({
         </span>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">Nova Diagnostics</p>
-          <h1 className="font-display text-display-md font-medium text-fg">{title}</h1>
+          <h1 className="mt-1 font-display font-medium text-fg" style={{ fontSize: "clamp(1.5rem, 5vw, 2rem)", lineHeight: 1.15 }}>{title}</h1>
         </div>
       </div>
       <dl className="divide-y divide-line px-6">
@@ -39,7 +39,7 @@ export function ReportCard({
         ].map(([label, value]) => (
           <div key={label} className="flex justify-between gap-6 py-3 text-sm">
             <dt className="text-fg-subtle">{label}</dt>
-            <dd className={label === "Report no." ? "text-right font-mono text-xs text-fg-muted" : "text-right font-medium text-fg"}>{value}</dd>
+            <dd style={{ overflowWrap: "anywhere" }} className={label === "Report no." ? "text-right font-mono text-xs text-fg-muted" : "text-right font-medium text-fg"}>{value}</dd>
           </div>
         ))}
       </dl>

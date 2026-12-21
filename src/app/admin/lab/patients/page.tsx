@@ -18,11 +18,12 @@ import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { todayIST, whatsappLink } from "@/lib/staff";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
-import { countText, duplicatesProfile, portalKey, portalHref, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
+import { CURRENT_CHART, REPORT_COLUMNS, currentContact, patientRecordKey, countText, duplicatesProfile, portalKey, portalHref, foldNoMobile, loadOtherSources, mobile10, personKey, properName, yearsFromDob, type PatientRecord, type UploadedReport } from "@/lib/lab/people";
 import { ProfileCode } from "@/components/admin/ProfileCode";
 import { openPage } from "@/lib/lab/openPage";
 
 type Visit = {
+  current_chart?: PatientRecord | null;
   id: string;
   lab_no: string;
   visit_date: string;
@@ -65,7 +66,7 @@ function verificationSource(person:Person) {
   const visit=person.visits.find(v=>v.status!=="cancelled"&&personKey(v.patient_name,v.mobile)===person.key);
   if (visit) return {kind:"visit" as const, id:visit.id,name:visit.patient_name,email:visit.email};
   const record=person.record;
-  if(record&&personKey(record.full_name,record.mobile)===person.key) return {kind:"record" as const,id:record.id,name:record.full_name,email:record.email};
+  if(record&&patientRecordKey(record)===person.key) return {kind:"record" as const,id:record.id,name:record.full_name,email:record.email};
   const report=person.reports.find(r=>r.status==="ready"&&personKey(r.patient_name,r.patient_mobile)===person.key);
   return report && {kind:"report" as const,id:report.id,name:report.patient_name,email:report.patient_email};
 }
@@ -127,7 +128,7 @@ export default function PatientsPage() {
     let stale = false;
     void (async () => {
       const columns =
-        "id, lab_no, visit_date, created_at, patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, date_of_birth, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)";
+        `id, lab_no, visit_date, created_at, patient_id, ${CURRENT_CHART}, patient_name, age_years, age_months, age_days, sex, mobile, email, address, date_of_birth, doctor_name, status, lab_visit_tests(test_name, status), lab_results(status), lab_invoices(id, total_inr)`;
       const s = query.replace(/[,()"\\%*:]/g, " ").trim();
       let req = db.from("lab_visits").select(columns).order("created_at", { ascending: false }).limit(s ? 300 : 60);
       // One to three digits can only be a lab number; more could also be part of a mobile.
@@ -137,7 +138,7 @@ export default function PatientsPage() {
       // Reports uploaded before Nova Lab and patient records come in alongside the orders.
       const [res, other, byNumber] = await Promise.all([
         req,
-        numberOnly ? { reports: [], records: [] } : loadOtherSources(s, s ? { reports: 300, records: 100 } : { reports: 120, records: 60 }),
+        numberOnly ? { reports: [] as UploadedReport[], records: [] as PatientRecord[] } : loadOtherSources(s, s ? { reports: 300, records: 100 } : { reports: 120, records: 60 }),
         findByLabNo<Visit>(s, columns),
       ]);
       if (stale) return;
@@ -154,6 +155,22 @@ export default function PatientsPage() {
         if (hit) {
           openPage(`/admin/lab/visit/?id=${hit.id}`);
           return;
+        }
+      }
+      // Searching the current number should also show this patient's earlier visits.
+      const changed = digits.length >= 4 ? other.records.filter(r=>r.family_mobile_changed_at).map(r=>r.id) : [];
+      if (changed.length) {
+        const [past, uploaded] = await Promise.all([
+          db.from("lab_visits").select(columns).in("patient_id",changed).order("created_at",{ascending:false}).limit(300),
+          db.from("reports").select(`${REPORT_COLUMNS}, patient_sex, patient_dob, patient_address, patient_age`).in("patient_id",changed).order("created_at",{ascending:false}).limit(300)
+        ]);
+        if (stale) return;
+        for(const v of (past.data??[]) as unknown as Visit[]) {
+          if(currentContact(v.current_chart,v.patient_id,v.patient_name,v.mobile,v.date_of_birth,v.sex).record && !rows.some(r=>r.id===v.id)) rows.push(v);
+        }
+        rows.sort((a,b)=>b.created_at.localeCompare(a.created_at));
+        for(const r of (uploaded.data??[]) as unknown as UploadedReport[]) {
+          if(currentContact(r.current_chart,r.patient_id,r.patient_name,r.patient_mobile,r.patient_dob,r.patient_sex).record && !other.reports.some(x=>x.id===r.id)) other.reports.push(r);
         }
       }
       setVisits(rows);
@@ -175,8 +192,9 @@ export default function PatientsPage() {
     const m = new Map<string, Person>();
     const blank = (key: string, name: string, mobile: string | null): Person => ({ key, name, mobile, email: null, age: "", sex: "", address: null, dob: null, doctor: null, visits: [], reports: [], record: null, last: "" });
     for (const v of visits ?? []) {
-      const k = personKey(v.patient_name, v.mobile);
-      const p = m.get(k) ?? blank(k, v.patient_name, v.mobile);
+      const {key:k, mobile, record} = currentContact(v.current_chart,v.patient_id,v.patient_name,v.mobile,v.date_of_birth,v.sex);
+      const p = m.get(k) ?? blank(k, v.patient_name, mobile);
+      p.record ??= record;
       if (!p.visits.length) Object.assign(p, { email: v.email, age: formatAge(v.age_years, v.age_months, v.age_days), sex: v.sex, address: v.address, doctor: v.doctor_name, last: v.visit_date });
       p.dob ??= v.date_of_birth ?? null;
       p.visits.push(v);
@@ -184,8 +202,9 @@ export default function PatientsPage() {
     }
     const recById = new Map(records.filter(r=>!r.online).map((r) => [r.id, r]));
     for (const r of reports) {
-      const k = personKey(r.patient_name, r.patient_mobile);
-      const p = m.get(k) ?? blank(k, r.patient_name, r.patient_mobile);
+      const {key:k, mobile, record} = currentContact(r.current_chart,r.patient_id,r.patient_name,r.patient_mobile,r.patient_dob,r.patient_sex);
+      const p = m.get(k) ?? blank(k, r.patient_name, mobile);
+      p.record ??= record;
       const date = r.report_date ?? istDay(r.created_at);
       if (date > p.last) p.last = date;
       p.email ??= r.patient_email;
@@ -193,7 +212,7 @@ export default function PatientsPage() {
       p.address ??= r.patient_address ?? null;
       // A report can be filed under a relative's record (shared family mobile); only use the record if it is this person's.
       const linked = r.patient_id ? recById.get(r.patient_id) : undefined;
-      if (!p.record && linked && personKey(linked.full_name, linked.mobile) === k) p.record = linked;
+      if (!p.record && linked && patientRecordKey(linked) === k) p.record = linked;
       p.reports.push(r);
       m.set(k, p);
     }
@@ -205,7 +224,7 @@ export default function PatientsPage() {
           sex:rec.gender??"", age:rec.age==null?"":rec.age+" Y",address:rec.address??null,last:istDay(rec.created_at)});
         continue;
       }
-      const k = personKey(rec.full_name, rec.mobile);
+      const k = patientRecordKey(rec);
       const p = m.get(k) ?? blank(k, rec.full_name, rec.mobile);
       p.record ??= rec;
       p.email ??= rec.email;
@@ -579,7 +598,7 @@ function EditPatientDrawer({ person, onClose, onSaved }: { person: Person; onClo
       } else {
         toast({ tone: "success", title: "Patient details saved", description: where ? `Updated on ${where}.` : undefined });
       }
-      onSaved(common.patient_name, personKey(common.patient_name, mobile));
+      onSaved(common.patient_name, person.record?.family_mobile_changed_at ? patientRecordKey(person.record) : personKey(common.patient_name, mobile));
     } catch (x) {
       toast({ tone: "danger", title: "Couldn't save", description: x instanceof Error ? x.message : undefined });
     } finally {

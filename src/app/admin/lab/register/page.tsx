@@ -20,7 +20,7 @@ import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { LabNoBox } from "@/components/lab/LabNoBox";
 import { ReferrerPicker, WALK_IN } from "@/components/lab/ReferrerPicker";
-import { countText, doctorName, loadOtherSources, loadPerson, onlinePerson, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
+import { countText, doctorName, loadOtherSources, loadPerson, CURRENT_CHART, currentContact, type PatientRecord, onlinePerson, mergeQuick, normName, patientName, sexFromTitle, stripTitle, titleYears, withTitle, type QuickPerson } from "@/lib/lab/people";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { openPage } from "@/lib/lab/openPage";
 
@@ -307,13 +307,14 @@ function LabRegisterForm() {
     const from = search.get("from");
     if (!from) return;
     void (async () => {
-      const cols = "patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name";
+      const cols = `patient_id, patient_name, age_years, age_months, age_days, sex, mobile, email, address, doctor_name, ${CURRENT_CHART}`;
       // The birthdate column exists once its migration is applied; fall back without it.
       let res = await staffSupabase.from("lab_visits").select(`${cols}, date_of_birth`).eq("id", from).maybeSingle();
       if (res.error) res = await staffSupabase.from("lab_visits").select(cols).eq("id", from).maybeSingle();
       const data = res.data;
       if (!data) return;
-      const v = data as Record<string, string | number | null>;
+      const v = data as unknown as Record<string, string | number | null>;
+      const { mobile } = currentContact((data as unknown as {current_chart?: PatientRecord}).current_chart, v.patient_id as string, String(v.patient_name), v.mobile as string, v.date_of_birth as string, v.sex as string);
       setPatientId((v.patient_id as string) ?? null);
       setP((x) => ({
         ...x,
@@ -323,14 +324,14 @@ function LabRegisterForm() {
         months: v.age_months != null ? String(v.age_months) : "",
         days: v.age_days != null ? String(v.age_days) : "",
         sex: (["female", "male", "other"].includes(String(v.sex)) ? v.sex : "") as Sex | "",
-        mobile: String(v.mobile ?? ""),
+        mobile: mobile ?? "",
         email: String(v.email ?? ""),
         address: String(v.address ?? ""),
         // The referrer belongs to each order, so a repeat patient starts as walk-in again.
         doctor: "",
       }));
       clearPrefillUrl();
-      await fillGaps(String(v.patient_name ?? ""), (v.mobile as string) ?? null, (v.patient_id as string) ?? null);
+      await fillGaps(String(v.patient_name ?? ""), mobile, (v.patient_id as string) ?? null);
     })();
   }, [search]);
 
@@ -575,11 +576,11 @@ function LabRegisterForm() {
     let stale = false;
     const t = window.setTimeout(async () => {
       const [visits, other] = await Promise.all([
-        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address").neq("status", "cancelled").ilike("patient_name", `%${s}%`).order("created_at", { ascending: false }).limit(100),
+        staffSupabase.from("lab_visits").select(`id, patient_id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address, ${CURRENT_CHART}`).neq("status", "cancelled").ilike("patient_name", `%${s}%`).order("created_at", { ascending: false }).limit(100),
         loadOtherSources(s, { reports: 60, records: 20 }),
       ]);
       if (stale) return;
-      setNameHits(mergeQuick((visits.data ?? []) as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
+      setNameHits(mergeQuick((visits.data ?? []) as unknown as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
       setNameActive(-1);
     }, 200);
     return () => {
@@ -633,11 +634,11 @@ function LabRegisterForm() {
     let stale = false;
     const t = window.setTimeout(async () => {
       const [visits, other] = await Promise.all([
-        staffSupabase.from("lab_visits").select("id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address").neq("status", "cancelled").ilike("mobile", `%${digits}%`).order("created_at", { ascending: false }).limit(100),
+        staffSupabase.from("lab_visits").select(`id, patient_id, patient_name, mobile, visit_date, age_years, age_months, age_days, sex, email, date_of_birth, address, ${CURRENT_CHART}`).neq("status", "cancelled").ilike("mobile", `%${digits}%`).order("created_at", { ascending: false }).limit(100),
         loadOtherSources(digits, { reports: 60, records: 20 }),
       ]);
       if (stale) return;
-      setMobileHits(mergeQuick((visits.data ?? []) as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
+      setMobileHits(mergeQuick((visits.data ?? []) as unknown as Parameters<typeof mergeQuick>[0], other.reports, other.records).slice(0, 6));
       setMobileActive(-1);
     }, 200);
     return () => {

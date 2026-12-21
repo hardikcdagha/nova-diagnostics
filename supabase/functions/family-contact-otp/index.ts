@@ -10,7 +10,7 @@ function code() {
   } while (a[0] >= 4294000000);
   return String(a[0] % 1000000).padStart(6, "0");
 }
-async function sendEmail(email: string, text: string) {
+async function sendEmail(email: string, text: string, reports: boolean) {
   const key = Deno.env.get("RESEND_API_KEY");
   if (!key) return false;
   const r = await fetch("https://api.resend.com/emails", {
@@ -19,7 +19,9 @@ async function sendEmail(email: string, text: string) {
     body: JSON.stringify({
       from: "Nova Diagnostics <contact@novadiagnosticslab.com>",
       to: [email],
-      subject: "Your Nova Family verification code",
+      subject: reports
+        ? "Review a Nova Family request to share your lab reports"
+        : "Your Nova Family verification code",
       text,
     }),
     signal: AbortSignal.timeout(10000),
@@ -98,9 +100,26 @@ Deno.serve(async (req) => {
     };
     const emailCode = delivering ? code() : body.emailCode;
     const phoneCode = delivering ? code() : body.phoneCode;
+    const purpose = entry.purpose ?? "booking";
+    if (!["booking", "mobile", "reports", "both"].includes(purpose)) return reply("invalid");
+    const changeMobile = purpose === "mobile" || purpose === "both";
+    const askReports = purpose === "reports" || purpose === "both";
+    if (changeMobile && (typeof entry.mobile !== "string" || !/^[6-9]\d{9}$/.test(entry.mobile))) {
+      return reply("invalid");
+    }
+    // The portal never receives a recipient's revocation token or submits a consent ticket.
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const token = askReports && op === "start" ? hex(crypto.getRandomValues(new Uint8Array(32))) : null;
+    const consent_ticket = token
+      ? hex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(token))))
+      : null;
     const args = {
       account: user.id,
-      entry: { ...entry, previous: op === "next" ? body.challenge : null },
+      entry: {
+        ...entry,
+        authorization: { purpose, consent_ticket },
+        previous: op === "next" ? body.challenge : null,
+      },
       challenge_id: challenge,
       email_hash: await digest("email", emailCode),
       phone_hash: await digest("mobile", phoneCode),
@@ -108,15 +127,40 @@ Deno.serve(async (req) => {
     const result = await service.rpc("nova_family_contact", { op, ...args });
     if (result.error || !result.data) return reply("failed", 503);
     const { state, email, mobile } = result.data;
+    if (state === "saved") {
+      return Response.json({
+        state,
+        mobileUpdated: result.data.mobile_updated === true,
+        reportsShared: result.data.reports_shared === true,
+      }, { headers });
+    }
     if (state === "choose") return Response.json({ state, email: !!email, mobile: !!mobile }, { headers });
     if (state !== "send" || !delivering) return reply(state);
     // Only a single, server-selected destination can receive a message.
     if (!!email === !!mobile) return reply("failed", 503);
-    const message = (otp: string) =>
-      `Nova Diagnostics • Your Family verification code is ${otp}. It expires in 10 minutes. Share it only with the person you want to add you to their Nova Family for bookings. This code does not share reports or sign anyone in. Ignore it if you did not expect this request.`;
+    const sharing = !!email && askReports;
+    if (sharing && (!token || !result.data.requester)) return reply("failed", 503);
+    const terms = sharing
+      ? `The Nova account ${result.data.requester} requests your permission to book tests and view ALL your past and future released lab reports, including results, trends and downloadable PDFs. Giving them this code approves sharing until either of you removes access. Downloaded copies cannot be recalled. If you want bookings only, ask for a booking-only code instead.`
+      : "Only share this code with someone you trust to add this contact to their Nova Family for bookings.";
+    const change = changeMobile
+      ? `With both codes, you also authorize Nova to set the lab mobile to the number ending in ${
+        entry.mobile.slice(-4)
+      } on a matching record. Future lab messages may go there. Only agree if this number is correct and safe to use.`
+      : "";
+    const message = [
+      "Nova Diagnostics",
+      terms,
+      change,
+      "If you did not request this or do not agree, do not share the code.",
+      `Your Family verification code is ${email ? emailCode : phoneCode}. It expires in 10 minutes.`,
+      sharing
+        ? `Keep this link private. After approval, use it to stop sharing at any time.\nhttps://www.novadiagnosticslab.com/patient/share/#${token}`
+        : "This code alone does not share reports or sign anyone in.",
+    ].filter(Boolean).join("\n\n");
     const sent = email
-      ? await sendEmail(email, message(emailCode)).catch(() => false)
-      : await sendPhone(mobile, message(phoneCode)).catch(() => false);
+      ? await sendEmail(email, message, sharing).catch(() => false)
+      : await sendPhone(mobile, message).catch(() => false);
     if (!sent) {
       await service.rpc("nova_family_contact", { op: "failed", ...args });
       return reply(mobile ? "phone_failed" : "email_failed");
