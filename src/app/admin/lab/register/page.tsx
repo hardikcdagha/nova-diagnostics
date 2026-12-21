@@ -614,8 +614,9 @@ function LabRegisterForm() {
       }
       return;
     }
-    // A fresh form for the picked patient, as a full reload used to give, without reloading the page.
-    reset();
+    // Choosing a suggestion fills the patient on this draft. Tests (including
+    // any price edits) may already have been entered before the name or mobile.
+    resetPatient();
     setNameTyped(false);
     setMobileTyped(false);
     setNameHits([]);
@@ -1015,7 +1016,7 @@ function LabRegisterForm() {
     }
   };
 
-  const reset = () => {
+  const resetPatient = () => {
     setDone(null);
     setEditing(null);
     setSamePatient(null);
@@ -1026,7 +1027,6 @@ function LabRegisterForm() {
     setAutoTitle(false);
     setPatientId(null);
     setOnlineProfile(null);
-    setPicked([]);
     setDiscount("");
     setDiscountNote("");
     setPayAmount(null);
@@ -1036,6 +1036,11 @@ function LabRegisterForm() {
     setBookingWarning("");
     setOrderDate(null);
     setErrors({});
+  };
+
+  const reset = () => {
+    resetPatient();
+    setPicked([]);
   };
 
   /** The order's A4 bill as a PDF, in a tab opened during the click (so the browser allows it). */

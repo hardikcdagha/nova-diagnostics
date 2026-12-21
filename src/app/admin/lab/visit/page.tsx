@@ -28,10 +28,13 @@ import { buildBillPdf } from "@/lib/lab/billPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { LabNoEditor } from "@/components/lab/LabNoEditor";
+import { ResultSelect } from "@/components/lab/ResultSelect";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
 import { normalizeIndianMobile } from "@/lib/utils";
 import { openPage } from "@/lib/lab/openPage";
+
+type ResultControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement;
 
 type Row = {
   r: LabResult;
@@ -161,7 +164,7 @@ function VisitInner() {
   // Spec rule 3: show the saved state on screen.
   const [saveState, setSaveState] = useState<{ kind: "idle" | "saving" | "saved" | "failed"; at?: string; msg?: string }>({ kind: "idle" });
   const [callFor, setCallFor] = useState<Row | null>(null);
-  const inputs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>>({});
+  const inputs = useRef<Record<string, ResultControl | null>>({});
   const saveBar = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -503,6 +506,7 @@ function VisitInner() {
   }
 
   const status = VISIT_STATUS[v.status];
+  const allowShortcuts = v.status !== "published" && v.status !== "cancelled" && !busy;
   // Group rows: visit test -> panel.
   const groups = bundle.tests
     .filter((t) => t.status !== "cancelled")
@@ -681,6 +685,12 @@ function VisitInner() {
                 );
               })}
             </ul>
+            {allowShortcuts && rows.some(x => x.p.result_type === "option" && x.r.status === "pending" && !x.shown) && (
+              <p className="border-t border-line px-4 py-2 text-sm text-fg-muted">
+                In a blank dropdown, <kbd className="font-semibold">Shift + Enter</kbd> selects the first option and moves forward.
+                {" "}<kbd className="font-semibold">Shift + Tab</kbd> moves back.
+              </p>
+            )}
           </Card>
           {groups.map(({ test, sections }) => {
             const showReference = sections.some((s) => s.rows.some((x) => !x.noReference));
@@ -707,6 +717,7 @@ function VisitInner() {
                   {sections.map((s, si) => (
                     <SectionRows
                       canEditVerified
+                      allowShortcuts={allowShortcuts}
                       showReference={showReference}
                       key={`${test.id}-${si}`}
                       title={sections.length > 1 || s.title !== test.test_name ? s.title : ""}
@@ -783,6 +794,7 @@ function VisitInner() {
 /* ---------- Result rows ---------- */
 
 function SectionRows({
+  allowShortcuts,
   title,
   rows,
   setRaw,
@@ -793,12 +805,13 @@ function SectionRows({
   canEditVerified,
   showReference,
 }: {
+  allowShortcuts: boolean;
   title: string;
   rows: Row[];
   setRaw: (id: string, v: string) => void;
   resetToFormula: (id: string) => void;
   differential: { total: number; complete: boolean; ok: boolean; missing: number } | null;
-  register: (id: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => void;
+  register: (id: string, el: ResultControl | null) => void;
   onEnter: (id: string, back?: boolean) => void;
   canEditVerified: boolean;
   showReference: boolean;
@@ -821,9 +834,10 @@ function SectionRows({
           "aria-label": p.name,
           disabled: locked,
           onKeyDown: (e: React.KeyboardEvent) => {
-            // Enter moves to the next result, Shift+Enter back. Enter never releases a report.
-            if (e.key === "Enter" && !(e.target instanceof HTMLTextAreaElement)) {
+            // A held shortcut must not move back from the next field.
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && !(e.target instanceof HTMLTextAreaElement)) {
               e.preventDefault();
+              if (e.repeat && e.shiftKey) return;
               onEnter(x.r.id, e.shiftKey);
             }
           },
@@ -840,6 +854,16 @@ function SectionRows({
                 <span className="font-semibold tabular" title={p.formula ?? undefined}>
                   {x.raw || <span className="text-fg-subtle">auto</span>}
                 </span>
+              ) : p.result_type === "option" && allowShortcuts && x.r.status === "pending" ? (
+                <ResultSelect
+                  id={common.id}
+                  label={p.name}
+                  ref={(el) => register(x.r.id, el)}
+                  options={p.options}
+                  value={x.shown}
+                  onChange={(value) => setRaw(x.r.id, value)}
+                  onEnter={(back) => onEnter(x.r.id, back)}
+                />
               ) : p.result_type === "option" ? (
                 <Select {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} value={x.shown} onChange={(e) => setRaw(x.r.id, e.target.value)} className="h-9">
                   <option value="">-</option>
