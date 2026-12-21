@@ -15,7 +15,7 @@ import { usePatientSession } from "@/components/patient/usePatientSession";
 import { patientSupabase as db } from "@/lib/supabase/patientClient";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
 
-type Member = { id: string; full_name: string; relation: string; date_of_birth: string | null; sex: string | null; mobile: string | null };
+type Member = { id: string; full_name: string; relation: string; date_of_birth: string | null; sex: string | null; mobile: string | null; email: string | null };
 
 const RELATIONS = [
   { value: "spouse", label: "Spouse" },
@@ -81,12 +81,12 @@ function Sharing({ member, state, refresh }: {
     <div className="flex flex-col items-start gap-2 border-t border-line pt-3">
       <p className="text-sm text-fg-muted" role="status">
         {approved ? "Past and future reports shared" : pending ? "Waiting for email approval · Link valid for 15 minutes" :
-          !member.mobile ? "Add the mobile number on file at the lab to request reports." : "Ask to see past and future reports in My reports."}
+          !member.mobile && !member.email ? "Add an email or mobile number on file at the lab to request reports." : "Ask to see past and future reports in My reports."}
       </p>
       <div className="flex flex-wrap gap-2">
         {approved ? (
           <Button size="sm" href={`/patient/dashboard/#member=${member.id}`}>View reports</Button>
-        ) : member.mobile ? (
+        ) : member.mobile || member.email ? (
           <Button size="sm" variant="secondary" loading={busy} onClick={() => void change("request")}>
             {pending ? "Resend email" : "Verify reports"}
           </Button>
@@ -129,7 +129,7 @@ export default function FamilyPage() {
   }, [user, refresh, waiting]);
 
   const load = useCallback(async () => {
-    const { data, error: err } = await db.from("family_members").select("id, full_name, relation, date_of_birth, sex, mobile").order("created_at");
+    const { data, error: err } = await db.from("family_members").select("id, full_name, relation, date_of_birth, sex, mobile, email").order("created_at");
     if (err) {
       setError(/schema cache|does not exist/i.test(err.message) ? "Family members aren't available yet." : "We couldn't load your family list. Please try again.");
       setMembers(null);
@@ -200,6 +200,7 @@ export default function FamilyPage() {
                     <p className="text-sm text-fg-muted">
                       {[relationLabel(m.relation), age != null ? `${age} y` : null, m.sex ? m.sex[0].toUpperCase() + m.sex.slice(1) : null].filter(Boolean).join(" · ")}
                     </p>
+                    {m.email ? <p className="break-all text-sm text-fg-subtle">{m.email}</p> : null}
                     {m.mobile ? <p className="text-sm text-fg-subtle">{m.mobile}</p> : null}
                   </div>
                   <div className="flex shrink-0 gap-1">
@@ -208,7 +209,7 @@ export default function FamilyPage() {
                   </div>
                   </div>
                   {m.relation !== "self" && (sharing ? (
-                    <Sharing key={[m.full_name, m.mobile, m.date_of_birth, m.sex, m.relation].join("|")} member={m} state={sharing[m.id]} refresh={refresh} />
+                    <Sharing key={[m.full_name, m.mobile, m.email, m.date_of_birth, m.sex, m.relation].join("|")} member={m} state={sharing[m.id]} refresh={refresh} />
                   ) : <Button size="sm" variant="ghost" onClick={() => void refresh()}>Check report access</Button>)}
                 </Card>
               </li>
@@ -220,12 +221,14 @@ export default function FamilyPage() {
         Book a test for someone
       </Button>
 
-      {edit && user ? <MemberDrawer userId={user.id} member={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={load} /> : null}
+      {edit && user ? <MemberDrawer member={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={load} /> : null}
     </AccountFrame>
   );
 }
 
-function MemberDrawer({ userId, member, onClose, onSaved }: { userId: string; member: Member | null; onClose: () => void; onSaved: () => Promise<void> }) {
+type Challenge = { challenge: string; email: boolean; mobile: boolean };
+
+function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast } = useFeedback();
   const [f, setF] = useState({
     full_name: member?.full_name ?? "",
@@ -233,7 +236,12 @@ function MemberDrawer({ userId, member, onClose, onSaved }: { userId: string; me
     date_of_birth: member?.date_of_birth ?? "",
     sex: member?.sex ?? "",
     mobile: member?.mobile ?? "",
+    email: member?.email ?? "",
+    preferred: "email",
   });
+  const [pending, setPending] = useState<Challenge | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => {
@@ -242,67 +250,143 @@ function MemberDrawer({ userId, member, onClose, onSaved }: { userId: string; me
   };
   const today = new Date().toISOString().slice(0, 10);
 
-  const save = async () => {
+  const save = async (resend = false) => {
+    if (busy) return;
+    const email = f.email.trim().toLowerCase();
+    const phone = f.mobile.trim();
     if (f.full_name.trim().length < 2) return setErr("Enter their full name.");
-    if (f.mobile && !isValidIndianMobile(f.mobile)) return setErr("Check the mobile number, or leave it blank.");
+    if (!email && !phone) return setErr("Add an email address or WhatsApp number.");
+    if (email && !/^[^\s,;<>@"()]+@[^\s,;<>@"()]+\.[^\s,;<>@"()]+$/.test(email)) return setErr("Check the email address.");
+    if (phone && !isValidIndianMobile(phone)) return setErr("Check the mobile number, or use email only.");
     if (f.date_of_birth && f.date_of_birth > today) return setErr("The date of birth can't be in the future.");
-    setBusy(true);
-    const row = {
-      full_name: f.full_name.trim(),
-      relation: f.relation,
-      date_of_birth: f.date_of_birth || null,
-      sex: f.sex || null,
-      mobile: f.mobile ? normalizeIndianMobile(f.mobile) : null,
-    };
-    const res = member ? await db.from("family_members").update(row).eq("id", member.id) : await db.from("family_members").insert({ ...row, account_user_id: userId });
-    setBusy(false);
-    if (res.error) {
-      setErr("We couldn't save this. Please try again.");
-      return;
+    const verify = pending && !resend;
+    if (verify && ((pending.email && emailCode.length !== 6) || (pending.mobile && phoneCode.length !== 6))) {
+      return setErr("Enter all six digits of each requested code.");
     }
-    await onSaved();
-    toast({ tone: "success", title: member ? "Saved" : "Added", description: row.full_name });
-    onClose();
+    setBusy(true);
+    setErr("");
+    try {
+      const entry = {
+        id: member?.id ?? null,
+        full_name: f.full_name.trim(),
+        relation: f.relation,
+        date_of_birth: f.date_of_birth || null,
+        sex: f.sex || null,
+        mobile: phone ? normalizeIndianMobile(phone) : null,
+        email: email || null,
+        preferred: f.preferred,
+      };
+      const { data, error } = await db.functions.invoke("family-contact-otp", {
+        body: verify ? { op: "finish", entry, challenge: pending.challenge, emailCode, phoneCode } : { op: "start", entry },
+      });
+      if (error || !data) throw new Error();
+      if (data.state === "saved") {
+        await onSaved();
+        toast({ tone: "success", title: member ? "Saved" : "Added", description: entry.full_name });
+        onClose();
+      } else if (data.state === "pending") {
+        setEmailCode("");
+        setPhoneCode("");
+        setPending(data);
+        if (resend) toast({tone: "success", title: "New codes sent"});
+      } else {
+        const messages: Record<string,string> = {
+          invalid: "Check their contact details and date of birth.",
+          duplicate: "This person is already in Family. Edit their saved details instead.",
+          limited: "Please wait at least a minute before asking for another code. If you’ve tried several times, try again later.",
+          incorrect: "Check the code and try again. Only the latest codes work.",
+          expired: "These codes are no longer valid. Request new codes.",
+          phone_failed: "We couldn’t deliver a WhatsApp code. Check the mobile number or use email only.",
+          email_failed: "We couldn’t deliver the email code. Check the address and try again.",
+        };
+        if (data.state === "phone_failed" || data.state === "email_failed") setPending(null);
+        setErr(messages[data.state] ?? "We couldn’t verify these details. Please try again.");
+      }
+    } catch {
+      setErr("We couldn’t complete the request. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <Drawer
       open
       onClose={onClose}
-      title={member ? `Edit ${member.full_name}` : "Add a family member"}
+      title={pending ? "Verify contact details" : member ? `Edit ${member.full_name}` : "Add a family member"}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
+          <Button variant="ghost" disabled={busy} onClick={() => {
+            if (!pending) return onClose();
+            setErr("");
+            setPending(null);
+          }}>
+            {pending ? "Edit details" : "Cancel"}
           </Button>
           <Button loading={busy} onClick={() => void save()}>
-            Save
+            {pending ? "Verify and save" : "Continue"}
           </Button>
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
-        {member && <p className="text-sm text-fg-muted">Changing these details ends report sharing. You can ask for approval again after saving.</p>}
+      <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         {err ? <Alert tone="danger">{err}</Alert> : null}
-        <Field id="fm-name" label="Full name">
-          <Input id="fm-name" value={f.full_name} onChange={(e) => set("full_name", e.target.value)} autoComplete="off" />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field id="fm-rel" label="Relation">
-            <PatientSelect id="fm-rel" value={f.relation} onChange={value => set("relation", value)} options={RELATIONS} />
-          </Field>
-          <Field id="fm-sex" label="Sex" hint="Normal ranges depend on it.">
-            <PatientSelect id="fm-sex" value={f.sex} onChange={value => set("sex", value)} aria-describedby="fm-sex-hint"
-              options={["Female", "Male", "Other"].map(label => ({ value: label.toLowerCase(), label }))} clearable />
-          </Field>
-        </div>
-        <Field id="fm-dob" label="Date of birth" optional hint="Used to fill in the age when booking.">
-          <Input id="fm-dob" type="date" max={today} value={f.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} aria-describedby="fm-dob-hint" />
-        </Field>
-        <Field id="fm-mobile" label="Their mobile" optional>
-          <Input id="fm-mobile" inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
-        </Field>
-      </div>
+        {pending ? (
+          <>
+            <p className="text-sm text-fg-muted" role="status">Enter the codes sent for <strong>{f.full_name}</strong>. They expire in 10 minutes.</p>
+            {pending.email && (
+              <Field id="fm-email-code" label="Email code" hint={f.email}>
+                <Input id="fm-email-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))} />
+              </Field>
+            )}
+            {pending.mobile && (
+              <Field id="fm-phone-code" label="WhatsApp code" hint={f.mobile}>
+                <Input id="fm-phone-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, ""))} />
+              </Field>
+            )}
+            <Button type="button" size="sm" variant="secondary" className="self-start" disabled={busy} onClick={() => void save(true)}>
+              {pending.email && pending.mobile ? "Resend codes" : "Resend code"}
+            </Button>
+            <p className="text-sm text-fg-muted">This verifies booking details. Sharing lab reports requires separate approval.</p>
+          </>
+        ) : (
+          <>
+            {member && <p className="text-sm text-fg-muted">Changing these details ends report sharing. You can ask for approval again after saving.</p>}
+            <Field id="fm-name" label="Full name">
+              <Input id="fm-name" value={f.full_name} maxLength={120} onChange={(e) => set("full_name", e.target.value)} autoComplete="off" />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field id="fm-rel" label="Relation">
+                <PatientSelect id="fm-rel" value={f.relation} onChange={value => set("relation", value)} options={RELATIONS} />
+              </Field>
+              <Field id="fm-sex" label="Sex" optional>
+                <PatientSelect id="fm-sex" value={f.sex} onChange={value => set("sex", value)}
+                  options={["Female", "Male", "Other"].map(label => ({ value: label.toLowerCase(), label }))} clearable />
+              </Field>
+            </div>
+            <Field id="fm-dob" label="Date of birth" optional hint="Used to fill in the age when booking.">
+              <Input id="fm-dob" type="date" max={today} value={f.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} aria-describedby="fm-dob-hint" />
+            </Field>
+            <fieldset className="flex min-w-0 flex-col gap-3 border-t border-line pt-4">
+              <legend className="pr-2 text-sm font-semibold">Enter at least one contact</legend>
+              <Field id="fm-email" label="Email address">
+                <Input id="fm-email" type="email" autoComplete="off" value={f.email} maxLength={254} onChange={(e) => set("email", e.target.value)} />
+              </Field>
+              <Field id="fm-mobile" label="Mobile number for WhatsApp">
+                <Input id="fm-mobile" inputMode="tel" autoComplete="off" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
+              </Field>
+              {f.mobile.trim() && f.email.trim() && (
+                <Field id="fm-prefer" label="Preferred code delivery">
+                  <PatientSelect id="fm-prefer" value={f.preferred} onChange={v => set("preferred",v)} options={[{value:"email",label:"Email"},{value:"mobile",label:"WhatsApp"}]} />
+                </Field>
+              )}
+              <p className="text-sm text-fg-muted">Continue to send a code to each new contact. If both match one lab record, one code is enough. Your own verified contacts are skipped.</p>
+            </fieldset>
+          </>
+        )}
+      </form>
     </Drawer>
   );
 }

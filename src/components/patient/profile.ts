@@ -7,6 +7,7 @@ export type Family = {
   full_name: string;
   date_of_birth: string | null;
   mobile: string | null;
+  email: string | null;
   sex: string | null;
   relation: string;
 };
@@ -61,7 +62,7 @@ export async function loadDetails(user: User) {
     db.from("profiles").select("full_name,phone").eq("id", user.id).maybeSingle(),
     db
       .from("family_members")
-      .select("id,full_name,mobile,date_of_birth,sex,relation")
+      .select("id,full_name,mobile,email,date_of_birth,sex,relation")
       .eq("account_user_id", user.id)
       .order("created_at"),
     db

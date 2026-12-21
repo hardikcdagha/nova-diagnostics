@@ -13,6 +13,15 @@ export const TITLE_SEX: Array<[RegExp, "male" | "female"]> = [
 /** Any title at the start of a name, including ones that don't give the sex (Dr, Baby, B/O). */
 const LEAD_TITLE = /^(mr|mrs|ms|miss|master|mast|shri|shree|sri|smt|shrimati|kumari|kum|km|kumar[iy]|dr|baby|b\/o)(\.\s*|\s+)(?=\S)/i;
 
+/** Use the given name and surname for a patient avatar, excluding honorifics. */
+export function patientInitials(name: string, email: string) {
+  const plain = name.trim().replace(LEAD_TITLE, "").trim();
+  const parts = (plain || email.split("@")[0]).split(/[\s._-]+/).filter(Boolean);
+  const first = Array.from(parts[0] ?? "")[0] ?? "";
+  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] : "";
+  return (first + last).toUpperCase() || "N";
+}
+
 /**
  * The title a patient gets from their sex and age when none was typed:
  * Mr. / Master (boys under 18) and Mrs. / Miss (girls under 18). None for Other.

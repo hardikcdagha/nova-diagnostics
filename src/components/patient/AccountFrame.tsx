@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { CalendarCheck, CalendarClock, LayoutGrid, MapPin, ChevronDown, FileText, LineChart, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
 import { Button, Skeleton, useFeedback } from "@/components/ds";
 import { patientSupabase as supabase } from "@/lib/supabase/patientClient";
+import { patientInitials } from "@/lib/lab/titles";
 import { displayName } from "@/lib/names";
 import { cn } from "@/lib/utils";
 import type { PatientUser } from "./usePatientSession";
@@ -23,12 +24,6 @@ const NAV = [
   { href: "/patient/addresses/", label: "Saved addresses", icon: MapPin },
   { href: "/patient/privacy/", label: "Privacy and data", icon: ShieldCheck },
 ];
-
-function initials(name: string, email: string) {
-  const source = displayName(name) !== "—" ? displayName(name) : email.split("@")[0];
-  const parts = source.split(/[\s._-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "N";
-}
 
 /** Signed-in patient frame: account card, section navigation and page heading. */
 export function AccountFrame({
@@ -67,7 +62,7 @@ export function AccountFrame({
       <div className="nova-account-nav">
         <div className="nova-identity flex items-center gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-fg-inverse" aria-hidden="true">
-            {user ? initials(user.name, user.email) : ""}
+            {user ? patientInitials(user.name ? displayName(user.name) : "", user.email) : ""}
           </span>
           <div className="min-w-0">
             {user ? (

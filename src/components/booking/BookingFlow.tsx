@@ -121,7 +121,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
     age: ageAt(dob || "", d.slot?.day) || (me ? profile?.recordedAge || "" : ""),
     sex: (me ? profile?.sex : titleSex(member?.sex || "")) || "",
     mobile: (me ? profile?.phone : member?.mobile) || "",
-    email: me ? profile?.email || "" : "",
+    email: (me ? profile?.email : member?.email) || "",
     ...d.edits,
   };
   // Staff addresses are free text. Keep the original text intact and ask

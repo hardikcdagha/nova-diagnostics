@@ -94,6 +94,8 @@ try {
       .map((s, i) => (i ? "create table public.family_members (" + s.split(");")[0] + ");" : ""))
       .join("")}
     begin;${migration("_family_report_consent")} commit;
+    grant select,insert,update,delete on family_members to authenticated;
+    begin;${migration("_verify_family_contacts")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -682,6 +684,148 @@ values ('${member}','${viewer}','Varshu','parent','1999-01-01','female','9111111
     assert.equal(data.find((r) => r.id === selfReport)?.patient_name, title + " Varshu");
   }
   console.log("PASS Master/Miss through age 17 and Mr./Mrs. on the 18th birthday.");
+
+  // Codes must confirm exactly the entered record. No browser role can write a raw row.
+  const applicant = randomUUID(),
+    guest = randomUUID();
+  await db(`insert into auth.users(id,email,email_confirmed_at,phone,phone_confirmed_at) values
+ ('${applicant}','self@example.invalid',now(),'+919101010101',now()),
+ ('${guest}','guest@example.invalid',now(),null,null);
+insert into patients(full_name,mobile,email,date_of_birth,gender) values ('Mr. Sample Contact','9101010102','contact@example.invalid','1988-10-08','male');
+insert into patient_details(owner_id,full_name,mobile) values ('${guest}','Untrusted','9101010101');`);
+  const checkContact = async (
+    op,
+    values,
+    challenge = randomUUID(),
+    emailHash = "a",
+    phoneHash = "b",
+    who = applicant,
+  ) => {
+    const arg = (s) => (s ? "'" + s.repeat(64) + "'" : "null");
+    return JSON.parse(
+      await db(
+        `set role service_role;select nova_family_contact('${op}','${who}','${JSON.stringify(values)}','${challenge}',${arg(emailHash)},${arg(phoneHash)});`,
+      ),
+    );
+  };
+  const contact = {
+    full_name: "Sample Contact",
+    relation: "other",
+    sex: "male",
+    date_of_birth: "1988-10-08",
+    mobile: "9101010102",
+    email: "contact@example.invalid",
+  };
+  const codeReset = () => db("delete from nova_checkout.family_codes;");
+  const roster = () => count("family_members where account_user_id='" + applicant + "'");
+  await assert.rejects(
+    db(
+      asUser(applicant) +
+        "insert into family_members(account_user_id,full_name) values('" +
+        applicant +
+        "','Blocked')",
+    ),
+    /permission denied/,
+  );
+  await assert.rejects(
+    db(asUser(applicant) + "update family_members set email='any@example.invalid'"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    db(asUser(applicant) + "select nova_family_contact('start',null,'{}',null,null,null)"),
+    /permission denied/,
+  );
+  assert.equal((await checkContact("start", { ...contact, mobile: null, email: null })).state, "invalid");
+  assert.equal((await checkContact("start", { ...contact, preferred: "mobile" })).email, null);
+  await codeReset();
+  const ticket = randomUUID();
+  assert.deepEqual(await checkContact("start", contact, ticket), {
+    state: "send",
+    email: contact.email,
+    mobile: null,
+  });
+  assert.equal(await roster(), 0);
+  assert.equal((await checkContact("finish", contact, ticket, "a", null, guest)).state, "expired");
+  assert.equal(
+    (await checkContact("finish", { ...contact, full_name: "Other" }, ticket, "a", null)).state,
+    "expired",
+  );
+  const firstContact = await checkContact("finish", contact, ticket, "a", null);
+  assert.equal(firstContact.state, "saved");
+  assert.equal(await roster(), 1);
+  assert.deepEqual(await status(applicant), {});
+  assert.equal((await checkContact("start", contact)).state, "duplicate");
+  await codeReset();
+  const fresh = {
+    ...contact,
+    full_name: "Fresh Contact",
+    mobile: "9101010103",
+    email: "fresh@example.invalid",
+  };
+  const freshTicket = randomUUID();
+  assert.deepEqual(await checkContact("start", fresh, freshTicket), {
+    state: "send",
+    mobile: fresh.mobile,
+    email: fresh.email,
+  });
+  assert.equal((await checkContact("start", fresh)).state, "limited");
+  assert.equal((await checkContact("finish", fresh, freshTicket, "a", null)).state, "incorrect");
+  assert.equal((await checkContact("finish", fresh, freshTicket, null, "b")).state, "incorrect");
+  assert.equal(await roster(), 1);
+  assert.equal((await checkContact("finish", fresh, freshTicket)).state, "saved");
+  assert.equal(await roster(), 2);
+  await codeReset();
+  const editContact = { ...contact, id: firstContact.id, email: "changed@example.invalid", mobile: null };
+  const editingTicket = randomUUID();
+  assert.deepEqual(await checkContact("start", editContact, editingTicket), {
+    state: "send",
+    email: editContact.email,
+    mobile: null,
+  });
+  assert.equal((await checkContact("finish", editContact, editingTicket, "a", null)).state, "saved");
+  assert.equal((await checkContact("finish", editContact, editingTicket, "a", null)).state, "expired");
+  assert.equal(await roster(), 2);
+  await codeReset();
+  const own = {
+    ...fresh,
+    full_name: "Using My Contacts",
+    email: "self@example.invalid",
+    mobile: "9101010101",
+  };
+  assert.equal((await checkContact("start", own)).state, "saved");
+  assert.equal(
+    (await checkContact("start", { ...own, email: "guest@example.invalid" }, randomUUID(), "a", "b", guest))
+      .mobile,
+    own.mobile,
+  );
+  assert.equal(await roster(), 3);
+  const phoneOnly = { ...contact, email: null, mobile: "9101010104", full_name: "Phone Only" };
+  const phoneTicket = randomUUID();
+  assert.deepEqual(await checkContact("start", phoneOnly, phoneTicket), {
+    state: "send",
+    mobile: phoneOnly.mobile,
+    email: null,
+  });
+  for (let tries = 1; tries <= 5; tries++)
+    assert.equal(
+      (await checkContact("finish", phoneOnly, phoneTicket, null, "a")).state,
+      tries === 5 ? "expired" : "incorrect",
+    );
+  assert.equal((await checkContact("finish", phoneOnly, phoneTicket)).state, "expired");
+  await codeReset();
+  const otpEmailOnly = { ...fresh, mobile: null, full_name: "Email Only" };
+  const emailTicket = randomUUID();
+  assert.deepEqual(await checkContact("start", otpEmailOnly, emailTicket), {
+    state: "send",
+    email: fresh.email,
+    mobile: null,
+  });
+  await db("update nova_checkout.family_codes set requested_at=now()-interval '11 minutes'");
+  assert.equal((await checkContact("finish", otpEmailOnly, emailTicket)).state, "expired");
+  assert.equal(await roster(), 3);
+  console.log(
+    "PASS matching lab contacts, dual codes, single channel, trusted self exception, editable phone rejected, replay, expiry, throttle, raw writes blocked.",
+  );
 } catch (e) {
   console.error(e.message.slice(0, 520));
   process.exitCode = 1;
