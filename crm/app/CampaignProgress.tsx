@@ -1,4 +1,6 @@
-import { Mail, MessageCircle } from "lucide-react";
+import { useState } from "react";
+import CampaignRecipients from "./CampaignRecipients";
+import { Mail, MessageCircle, ChevronRight } from "lucide-react";
 import {
   forecast,
   formatTime,
@@ -13,13 +15,16 @@ export default function CampaignProgress({
   review,
   cancel,
   reuse,
+  refresh,
 }: {
   status: Status;
   admin: boolean;
   review: boolean;
   cancel: (id: string) => void;
   reuse: (job: Job) => void;
+  refresh: () => void;
 }) {
+  const [selected, open] = useState<Job>();
   const timing = {
     Email: forecast(status, "Email"),
     WhatsApp: forecast(status, "WhatsApp"),
@@ -42,7 +47,16 @@ export default function CampaignProgress({
     return (
       <div className="campaignJob" key={j.id}>
         <div className="row">
-          <h3>{j.subject}</h3>
+          <h3>
+            <button
+              className="recipientLink"
+              onClick={() => open(j)}
+              aria-label={"View recipients for " + j.subject}
+            >
+              {j.subject}
+              <ChevronRight size={18} />
+            </button>
+          </h3>
           <span>
             {j.channel} · {heading}
           </span>
@@ -93,6 +107,13 @@ export default function CampaignProgress({
   }
   return (
     <>
+      {selected && (
+        <CampaignRecipients
+          job={status.items.find((j) => j.id === selected.id) || selected}
+          close={() => open(undefined)}
+          refresh={refresh}
+        />
+      )}
       <div className="capacityGrid">
         {(["Email", "WhatsApp"] as const).map((ch) => {
           const info = status.channels[ch],

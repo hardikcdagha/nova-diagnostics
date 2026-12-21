@@ -144,6 +144,7 @@ export default function Campaigns({ admin }: { admin: boolean }) {
       {notice && <p role="status">{notice}</p>}
       {status ? (
         <CampaignProgress
+          refresh={refresh}
           status={status}
           admin={admin}
           review={!!review}

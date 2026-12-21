@@ -16,13 +16,14 @@ globalThis.Deno = {
 const jobs = ["Email", "WhatsApp", "Email", "WhatsApp"].map((channel) => ({
   id: randomUUID(),
   channel,
-
+  revision: 1,
   subject: "Offer",
   body: "Special",
   token: randomUUID(),
   destination: channel === "Email" ? "fixture@example.invalid" : "919999999999",
 }));
-const states = [],
+const outcomes = [],
+  states = [],
   calls = [];
 let online = true,
   checks = 0;
@@ -60,11 +61,15 @@ globalThis.fetch = async (url, opts) => {
     }
     if (action === "claim")
       return Response.json(online ? jobs.shift() || null : null);
-    if (action === "finish") states.push(args.state);
+    if (action === "finish") {
+      states.push(args.state);
+      outcomes.push(args);
+    }
     return Response.json(true);
   }
   calls.push({ url, data, headers: opts.headers });
-  if (calls.length === 3) return new Response(null, { status: 400 });
+  if (calls.length === 3)
+    return Response.json({ message: "recipient information" }, { status: 429 });
   if (calls.length === 4) throw Error("timeout");
   return Response.json({ id: "mail", key: { id: "wa" } });
 };
@@ -85,6 +90,11 @@ assert.equal(calls.length, 0);
 online = true;
 assert.equal((await run("mock")).status, 204);
 assert.deepEqual(states, ["accepted", "accepted", "failed", "unknown"]);
+assert.match(outcomes[2].reason, /limit reached/);
+assert(!outcomes[2].reason.includes("recipient information"));
+assert.match(outcomes[3].reason, /Connection interrupted/);
+assert.equal(outcomes[0].revision, 1);
+assert.equal(calls[0].headers["Idempotency-Key"], outcomes[0].id + "-1");
 assert.match(calls[0].data.text, /api\/unsubscribe/);
 assert.deepEqual(calls[0].data.to, ["fixture@example.invalid"]);
 assert.equal(

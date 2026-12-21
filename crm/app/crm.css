@@ -905,3 +905,91 @@ body.crmBody {
     padding: 16px 0;
   }
 }
+.crmDesk .campaignJob {
+  position: relative;
+  cursor: pointer;
+  & .recipientLink {
+    border: none;
+    padding: 0;
+    min-height: 36px;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  & .recipientLink::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  & .tools button {
+    position: relative;
+    z-index: 1;
+  }
+  &:hover .recipientLink {
+    text-decoration: underline;
+  }
+}
+.crmDesk .campaign dialog.recipientPanel {
+  width: min(680px, 100%);
+  padding-top: 0;
+  & .row {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  & .recipientControls {
+    position: sticky;
+    top: 0;
+    background: var(--paper);
+    padding: 18px 0 14px;
+    border-bottom: 1px solid var(--edge);
+    z-index: 2;
+  }
+  & h2 {
+    margin: 10px 0 16px;
+    font-size: clamp(22px, 3vw, 32px);
+  }
+  & h3 {
+    font-size: 18px;
+    max-width: 100%;
+    display: block;
+  }
+  & .recipientFilters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(190px, auto);
+    gap: 10px;
+    align-items: end;
+    margin-bottom: 14px;
+  }
+  & .recipientFilters :is(input, select) {
+    margin: 0;
+    min-height: 48px;
+  }
+  & .recipientItem {
+    padding: 18px 0;
+    border-top: 1px solid var(--edge);
+  }
+  & p {
+    font-size: 15px;
+    margin: 8px 0;
+    color: var(--dim);
+  }
+  & summary {
+    cursor: pointer;
+    color: var(--accent);
+  }
+  & [role="status"] {
+    color: var(--accent);
+  }
+  @media (max-width: 520px) {
+    & .recipientFilters {
+      grid-template-columns: 100%;
+    }
+  }
+  @media (max-height: 600px) {
+    & .recipientControls {
+      position: static;
+    }
+  }
+}

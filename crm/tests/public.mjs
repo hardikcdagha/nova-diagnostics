@@ -72,6 +72,24 @@ const dashboard = await fetch(
 );
 assert.equal(dashboard.status, 401);
 assert.equal((await dashboard.json()).code, "42501");
+for (const [rpc, body] of [
+  ["crm_campaign_recipients", {}],
+  ["crm_retry_campaign", { failures: [] }],
+]) {
+  const result = await fetch(config.SUPABASE_URL + "/rest/v1/rpc/" + rpc, {
+    method: "POST",
+    headers: {
+      apikey: config.SUPABASE_ANON_KEY,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      campaign_id: "00000000-0000-0000-0000-000000000000",
+      ...body,
+    }),
+  });
+  assert.equal(result.status, 401);
+  assert.equal((await result.json()).code, "42501");
+}
 console.log(
-  "Live mobile sign-in gates, Worker access and seven anonymous database denials OK",
+  "Live mobile sign-in gates, Worker access and nine anonymous database denials OK",
 );

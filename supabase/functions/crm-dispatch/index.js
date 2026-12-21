@@ -79,6 +79,35 @@ async function rpc(action, args) {
   }
   return r.json();
 }
+// Map provider errors to fixed messages. Raw responses can contain patient data.
+async function rejection(r, mail) {
+  const status = r.status;
+  if (status >= 500 || status === 408 || status === 409)
+    return {
+      state: "unknown",
+      reason:
+        "Provider did not confirm acceptance (HTTP " +
+        status +
+        "). Check provider records.",
+    };
+  const data = await r.json().catch(() => null);
+  let reason = "Provider rejected the message";
+  if (status === 429) reason = "Provider rate or sending limit reached";
+  else if (status === 401 || status === 403)
+    reason = "Provider denied access. Ask an administrator to check the sender";
+  else if (status === 413) reason = "Message exceeds the provider size limit";
+  else if (mail && data?.name === "invalid_to_address")
+    reason = "Email address rejected";
+  else if (
+    !mail &&
+    /not (?:on|a valid) whatsapp|"exists":false/i.test(JSON.stringify(data))
+  )
+    reason = "Number is not registered on WhatsApp";
+  else if (!mail && status === 404) reason = "WhatsApp instance unavailable";
+  else if (status === 400 || status === 422)
+    reason = "Provider rejected the recipient or message format";
+  return { state: "failed", reason: reason + " (HTTP " + status + ")" };
+}
 async function send(job) {
   const mail = job.channel === "Email";
   const link =
@@ -108,17 +137,27 @@ async function send(job) {
       headers: {
         "Content-Type": "application/json",
         ...(mail
-          ? { Authorization: "Bearer " + email, "Idempotency-Key": job.id }
+          ? {
+              Authorization: "Bearer " + email,
+              "Idempotency-Key": job.revision
+                ? job.id + "-" + job.revision
+                : job.id,
+            }
           : { apikey: apiKey }),
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
     },
   );
-  if (!r.ok) return { state: r.status >= 500 ? "unknown" : "failed" };
+  if (!r.ok) return rejection(r, mail);
   const data = await r.json();
   const provider = mail ? data.id : data.key?.id;
-  return { state: provider ? "accepted" : "unknown", provider };
+  return provider
+    ? { state: "accepted", provider }
+    : {
+        state: "unknown",
+        reason: "Provider returned no message ID. Check provider records.",
+      };
 }
 Deno.serve(async (req) => {
   const stop = new URL(req.url).searchParams.get("stop");
@@ -143,8 +182,17 @@ Deno.serve(async (req) => {
     const job = await rpc("claim", { secret });
     if (!job) break;
     if (job.skip) continue;
-    const result = await send(job).catch(() => ({ state: "unknown" }));
-    await rpc("finish", { secret, id: job.id, ...result });
+    const result = await send(job).catch(() => ({
+      state: "unknown",
+      reason:
+        "Connection interrupted or response unreadable. Check provider records.",
+    }));
+    await rpc("finish", {
+      secret,
+      id: job.id,
+      revision: job.revision ?? 0,
+      ...result,
+    });
     if (job.channel === "WhatsApp" && result.state === "unknown") break;
     await new Promise((resolve) =>
       setTimeout(resolve, job.channel === "WhatsApp" ? 2000 : 600),

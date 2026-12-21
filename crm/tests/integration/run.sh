@@ -10,7 +10,7 @@ for f in crm/tests/integration/base.sql supabase/migrations/*.sql crm/tests/inte
  if [[ "$f" == *crm_campaign_clock* ]]; then continue; fi
  run_sql "$f"
 done
-for f in crm/tests/integration/{roundtrip,campaigns,email,status}.sql;do
+for f in crm/tests/integration/{roundtrip,campaigns,email,status,retries}.sql;do
  docker exec -i "$name" psql -qX -U postgres -v ON_ERROR_STOP=1 < "$f"
  echo "$f passed"
 done
@@ -53,3 +53,23 @@ wait "$first"
 test "$(sql -c "select count(*) from crm_messaging.email_attempts")" = 1
 test "$(sql -c "select count(*) from crm_messaging.delivery d join crm_messaging.campaign c on c.id=d.campaign where c.channel='Email' and d.state='pending'")" = 1
 echo 'Email reserve and concurrent email claims passed'
+# Both staff sessions saw the same rejected attempt. Only one may requeue it.
+sql <<'SQL'
+update crm_messaging.delivery d set state='failed',reason='Rate limited'
+ from crm_messaging.campaign c where d.campaign=c.id and c.channel='Email' and d.state='sending';
+create view public.simulated_failure as
+ select d.campaign,jsonb_build_array(jsonb_build_object('id',d.id,'revision',0)) failures
+ from crm_messaging.delivery d join crm_messaging.campaign c on d.campaign=c.id
+ where c.channel='Email' and d.reason='Rate limited' or (c.channel='Email' and d.revision>0);
+grant select on public.simulated_failure to authenticated;
+SQL
+retry="set local role authenticated; set local request.jwt.claims='{\"sub\":\"00000000-0000-4000-8000-000000000001\"}'; select crm_retry_campaign(campaign,failures) from simulated_failure"
+sql -c "begin; $retry; select pg_sleep(1);commit;" >/dev/null &
+first=$!
+sql -c "begin; $retry;commit;" >/dev/null
+wait "$first"
+test "$(sql -c "select count(*) from crm_messaging.retries")" = 1
+test "$(sql -c "select count(*) from crm_messaging.delivery where revision=1 and state='pending'")" = 1
+test "$(sql -c "select count(*) from crm_messaging.email_attempts")" = 1
+test -z "$(sql -c "$claim")"
+echo 'Concurrent email retries preserved one pending delivery and the original quota reservation'

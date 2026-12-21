@@ -35,6 +35,26 @@ try {
     },
     prescription_requests: { ...enquiry, full_name: "Sample prescription" },
   };
+  const recipients = [
+    "accepted",
+    "pending",
+    "failed",
+    "unknown",
+    "failed",
+    "failed",
+  ].map((state, i) => ({
+    id: "delivery-" + i,
+    name: "Patient " + i,
+    contact: "•••• 123" + i,
+    state,
+    revision: 0,
+    history: [],
+    blocked: i === 5 ? "No current consent" : null,
+    reason:
+      state === "failed"
+        ? "Provider rate or sending limit reached (HTTP 429)"
+        : null,
+  }));
   let scheduled,
     staffOnly = false,
     staffLookups = 0;
@@ -47,6 +67,28 @@ try {
       u = new URL(req.url()),
       path = u.pathname;
     let json = [];
+    if (path.endsWith("crm_campaign_recipients")) {
+      assert.equal(req.postDataJSON().campaign_id, scheduled.id);
+      json = recipients;
+    }
+    if (path.endsWith("crm_retry_campaign")) {
+      const { campaign_id, failures } = req.postDataJSON();
+      assert.equal(campaign_id, scheduled.id);
+      json = 0;
+      for (const { id, revision } of failures) {
+        const row = recipients.find((r) => r.id === id);
+        assert.equal(row.state, "failed");
+        assert.equal(row.blocked, null);
+        assert.equal(row.revision, revision);
+        row.state = "pending";
+        row.revision++;
+        row.history = [
+          { requested: "2026-12-21T12:00:00Z", reason: row.reason },
+        ];
+        row.reason = null;
+        json++;
+      }
+    }
     if (path.endsWith("crm_campaign_status"))
       json = {
         as_of: "2026-12-21T12:00:00Z",
@@ -335,6 +377,14 @@ try {
   await page.getByText(/18 of 20 attempts left/).waitFor();
   await page.getByText(/0 sent · 2 pending/).waitFor();
   await shot("queue");
+  await click("View recipients for Holiday");
+  await page
+    .getByRole("dialog")
+    .getByText("Patient 0", { exact: true })
+    .waitFor();
+  await page.getByLabel("Delivery status").selectOption("failed");
+  await shot("failedpatients");
+  await page.keyboard.press("Escape");
   await click("Reuse message");
   assert.equal(
     await page.locator(".campaign textarea").inputValue(),
@@ -553,6 +603,34 @@ try {
   );
   assert.equal(await page.getByText("Cancel pending").count(), 0);
   assert.equal(await page.getByText("Reuse message").count(), 0);
+  assert.equal(staffLookups, 0);
+  await click("View recipients for Holiday");
+  const drawer = page.getByRole("dialog");
+  await drawer.getByText("Patient 1", { exact: true }).waitFor();
+  await page.getByLabel("Delivery status").selectOption("accepted");
+  assert.equal(await drawer.locator(".recipientItem").count(), 1);
+  assert.equal(await drawer.getByRole("button", { name: /Retry/ }).count(), 0);
+  await page.getByLabel("Delivery status").selectOption("unknown");
+  assert.equal(await drawer.getByRole("button", { name: /Retry/ }).count(), 0);
+  await page.getByLabel("Delivery status").selectOption("failed");
+  await shot("mobilefailures");
+  assert(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.getByLabel("Search recipients").fill("Patient 2");
+  assert.equal(await drawer.locator(".recipientItem").count(), 1);
+  page.once("dialog", (d) => d.accept());
+  await click("Retry for Patient 2");
+  await drawer.getByText("1 of 1 queued for retry.").waitFor();
+  await page.getByLabel("Search recipients").fill("");
+  await drawer.getByText(/Retry unavailable/).waitFor();
+  page.once("dialog", (d) => d.accept());
+  await click("Retry failed (1)");
+  await drawer
+    .getByRole("button", { name: /Retry failed/ })
+    .waitFor({ state: "hidden" });
+  await page.getByLabel("Delivery status").selectOption("pending");
+  assert.equal(await drawer.locator(".recipientItem").count(), 3);
+  assert.equal(await drawer.getByText("Previous failures (1)").count(), 2);
+  await click("Close recipients");
   assert.equal(staffLookups, 0);
   assert(
     await page.evaluate(
