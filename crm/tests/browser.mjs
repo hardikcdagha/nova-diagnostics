@@ -35,7 +35,9 @@ try {
     },
     prescription_requests: { ...enquiry, full_name: "Sample prescription" },
   };
-  let scheduled;
+  let scheduled,
+    staffOnly = false,
+    staffLookups = 0;
   let order;
   const tickets = [];
   let active = false,
@@ -45,28 +47,55 @@ try {
       u = new URL(req.url()),
       path = u.pathname;
     let json = [];
+    if (path.endsWith("crm_campaign_status"))
+      json = {
+        as_of: "2026-12-21T12:00:00Z",
+        checked: "2026-12-21T11:59:00Z",
+        provider: {
+          daily: { used: 25, limit: 100 },
+          monthly: { used: 75, limit: 3000 },
+        },
+        channels: {
+          Email: {
+            sent: 2,
+            pending: scheduled?.channel === "Email" ? 2 : 0,
+            daily: 20,
+            monthly: 500,
+            gap: 5,
+            attempts: ["2026-12-21T01:00:00Z", "2026-12-21T02:00:00Z"],
+          },
+          WhatsApp: {
+            sent: 0,
+            pending: scheduled?.channel === "WhatsApp" ? 2 : 0,
+            daily: 50,
+            monthly: null,
+            gap: 10,
+            attempts: [],
+          },
+        },
+        email: true,
+        email_hold: "Capacity reserved for reports and essential email",
+        online: true,
+        whatsapp: true,
+        items: scheduled
+          ? [
+              {
+                ...scheduled,
+                sending: 0,
+                stopped: 0,
+                pending: 2,
+                total: 2,
+                accepted: 0,
+                skipped: 0,
+                failed: 0,
+                uncertain: 0,
+              },
+            ]
+          : [],
+      };
     if (path.endsWith("crm_patient_campaign")) {
       const { action, args } = req.postDataJSON();
-      if (action === "history")
-        json = {
-          email: true,
-          email_hold: "Capacity reserved for reports and essential email",
-          online: true,
-          whatsapp: true,
-          items: scheduled
-            ? [
-                {
-                  ...scheduled,
-                  pending: 2,
-                  total: 2,
-                  accepted: 0,
-                  skipped: 0,
-                  failed: 0,
-                  uncertain: 0,
-                },
-              ]
-            : [],
-        };
+      if (staffOnly) staffLookups++;
       if (action === "patients")
         json = ["One", "Two", "Three", "Four"].map((full_name, i) => ({
           id: String(i),
@@ -200,7 +229,9 @@ try {
       };
     if (path.endsWith("/user")) json = user;
     if (path.endsWith("staff_users"))
-      json = active ? { full_name: "Test Staff", role: "admin" } : [];
+      json = active
+        ? { full_name: "Test Staff", role: staffOnly ? "staff" : "admin" }
+        : [];
     if (path.endsWith("crm_records")) {
       if (req.method() === "POST") {
         records.push({ ...req.postDataJSON(), id: "1" });
@@ -300,6 +331,10 @@ try {
     scheduled.audience.map((a) => a.destination),
     ["919999999990", "919999999991"],
   );
+  await page.getByText(/Estimated finish/).waitFor();
+  await page.getByText(/18 of 20 attempts left/).waitFor();
+  await page.getByText(/0 sent · 2 pending/).waitFor();
+  await shot("queue");
   await click("Reuse message");
   assert.equal(
     await page.locator(".campaign textarea").inputValue(),
@@ -496,6 +531,34 @@ try {
     ),
   );
   await shot("mobile");
+  await page.goto("about:blank");
+  staffOnly = true;
+  await page.goto(base + "#Patient%20campaigns");
+  await page.getByText(/Estimated finish/).waitFor();
+  await page.getByText(/50 of 50 attempts left/).waitFor();
+  await shot("staffqueue");
+  await page.locator(".campaignJob").first().scrollIntoViewIfNeeded();
+  await shot("staffprogress");
+  assert.equal(
+    await page
+      .getByRole("region", { name: "Email limits" })
+      .locator("dd")
+      .last()
+      .innerText(),
+    "0",
+  );
+  assert.equal(
+    await page.getByText("New campaign", { exact: true }).count(),
+    0,
+  );
+  assert.equal(await page.getByText("Cancel pending").count(), 0);
+  assert.equal(await page.getByText("Reuse message").count(), 0);
+  assert.equal(staffLookups, 0);
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
   await click("Open menu");
   await click("Sign out");
   await page.getByLabel("Work email").waitFor();

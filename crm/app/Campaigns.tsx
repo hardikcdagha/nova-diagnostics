@@ -8,35 +8,9 @@ type Patient = {
   destination: string;
   eligible: boolean;
 };
-type Job = {
-  id: string;
-  subject: string;
-  channel: string;
-  body: string;
-  purpose: string;
-  due: string;
-  total: number;
-  pending: number;
-  accepted: number;
-  skipped: number;
-  failed: number;
-  uncertain: number;
-  cancelled: string | null;
-};
-type Status = {
-  items: Job[];
-  email: boolean;
-  email_hold?: string;
-  whatsapp: boolean;
-  online: boolean;
-};
-const time = (s: string) =>
-  new Date(s).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }) + " IST";
-export default function Campaigns() {
+import CampaignProgress from "./CampaignProgress";
+import { formatTime as time, type Status } from "./campaignTiming";
+export default function Campaigns({ admin }: { admin: boolean }) {
   const [channel, setChannel] = useState("Email"),
     [purpose, setPurpose] = useState("Marketing"),
     [subject, title] = useState(""),
@@ -48,6 +22,7 @@ export default function Campaigns() {
     [patients, show] = useState<Patient[]>([]),
     [status, update] = useState<Status>(),
     [version, reload] = useState(0),
+    [refreshError, setRefreshError] = useState(false),
     [notice, tell] = useState(""),
     [busy, lock] = useState(false),
     [review, confirmReview] = useState("");
@@ -55,12 +30,15 @@ export default function Campaigns() {
   useEffect(() => {
     let live = true;
     async function load() {
-      const { data, error } = await db.rpc("crm_patient_campaign", {
-        action: "history",
-      });
+      const { data, error } = await db.rpc("crm_campaign_status");
       if (live) {
-        if (error) tell(error.message);
-        else update(data);
+        if (error) {
+          update(undefined);
+          setRefreshError(true);
+        } else {
+          setRefreshError(false);
+          update(data);
+        }
       }
     }
     void load();
@@ -72,6 +50,7 @@ export default function Campaigns() {
   }, [version]);
   useEffect(() => {
     let live = true;
+    if (!admin) return;
     const timer = setTimeout(async () => {
       const { data, error } = await db.rpc("crm_patient_campaign", {
         action: "patients",
@@ -86,7 +65,7 @@ export default function Campaigns() {
       live = false;
       clearTimeout(timer);
     };
-  }, [channel, purpose, search, offset, version]);
+  }, [admin, channel, purpose, search, offset, version]);
   const mail = channel === "Email",
     ready = status?.online && (mail ? status.email : status.whatsapp);
   function reset() {
@@ -131,12 +110,14 @@ export default function Campaigns() {
     refresh();
     if (error) {
       tell(error.message);
+      document.querySelector(".campaign")?.scrollIntoView();
       return;
     }
     reset();
     title("");
     schedule("");
     tell("Campaign queued. Check progress below.");
+    document.querySelector(".campaign")?.scrollIntoView();
   }
   async function cancel(id: string) {
     if (
@@ -155,276 +136,275 @@ export default function Campaigns() {
   return (
     <section className="campaign">
       <div className="row">
-        <h2>New campaign</h2>
+        <h2>Sending limits</h2>
         <button onClick={refresh}>
           <RefreshCw size={16} /> Refresh
         </button>
       </div>
-      <div className="campaignGrid">
-        <div>
-          <div className="tools">
-            {["Email", "WhatsApp"].map((c) => (
-              <button
-                key={c}
-                disabled={!!review}
-                aria-pressed={channel === c}
-                onClick={() => {
-                  if (c !== channel) {
-                    reset();
-                    setChannel(c);
-                  }
-                }}
-              >
-                {c === "Email" ? (
-                  <Mail size={18} />
-                ) : (
-                  <MessageCircle size={18} />
-                )}
-                {c}
-              </button>
-            ))}
-          </div>
-          <label>
-            Purpose
-            <Select
-              disabled={!!review}
-              value={purpose}
-              onChange={(e) => {
-                reset();
-                setPurpose(e.target.value);
-              }}
-            >
-              <option value="Marketing">Offers and promotions</option>
-              <option value="Service">Service messages</option>
-            </Select>
-          </label>
-          {status && !ready && (
-            <p role="status">
-              {!status.online
-                ? "Scheduler offline."
-                : mail
-                  ? "Email provider setup pending."
-                  : "Nova WhatsApp is disconnected. Check the linked device before scheduling."}
-            </p>
-          )}
-          <label>
-            {mail ? "Email subject" : "Campaign name"}
-            <input
-              disabled={!!review}
-              value={subject}
-              maxLength={150}
-              onChange={(e) => title(e.target.value)}
-            />
-          </label>
-          {!mail && ready && (
-            <p role="status">
-              Nova WhatsApp connected · Messages are sent individually
-            </p>
-          )}
-          <label>
-            Message
-            <textarea
-              rows={6}
-              maxLength={4000}
-              placeholder={
-                mail
-                  ? "Write an offer or update…"
-                  : "Write a WhatsApp offer or update…"
-              }
-              readOnly={!!review}
-              value={body}
-              onChange={(e) => write(e.target.value)}
-            />
-          </label>
-          <p>
-            Keep medical details out of group messages. An unsubscribe link is
-            added automatically.
-          </p>
-          <label>
-            Schedule in India time
-            <input
-              type="datetime-local"
-              disabled={!!review}
-              value={when}
-              onChange={(e) => schedule(e.target.value)}
-            />
-          </label>
-          {mail ? (
-            <>
-              <p>
-                All email campaigns share 20 attempts per rolling 24 hours and
-                500 per rolling 30 days, at least five minutes apart. Messages
-                stay queued when capacity is reserved for reports and essential
-                email. Allow about 25 days for 500 recipients, longer if other
-                mail needs priority.
-              </p>
-              {status?.email_hold && (
-                <p role="status">Bulk email paused · {status.email_hold}</p>
-              )}
-            </>
-          ) : (
-            <p>
-              All WhatsApp campaigns share a limit of 50 attempts in any 24
-              hours, at least 10 minutes apart. Your start time is the earliest
-              send time. Remaining messages stay queued. Allow about 10 days for
-              500 recipients, longer if other campaigns are waiting.
-            </p>
-          )}
-        </div>
-        <div>
-          <h3>Recipients · {selected.length} of 500 selected</h3>
-          <p>
-            Only patients with documented {channel} consent for{" "}
-            {purpose.toLowerCase()} can be selected. Shared addresses receive
-            one copy.
-          </p>
-          {!review && (
-            <>
+      {notice && <p role="status">{notice}</p>}
+      {status ? (
+        <CampaignProgress
+          status={status}
+          admin={admin}
+          review={!!review}
+          cancel={cancel}
+          reuse={(j) => {
+            reset();
+            setChannel(j.channel);
+            setPurpose(j.purpose || "Marketing");
+            title(j.subject);
+            write(j.body || "");
+            schedule("");
+            document.getElementById("compose-campaign")?.scrollIntoView();
+          }}
+        />
+      ) : (
+        <p role="status">
+          {refreshError
+            ? "Unable to load campaign status. Try Refresh."
+            : "Loading campaign status…"}
+        </p>
+      )}
+      {admin && (
+        <>
+          <h2 id="compose-campaign">New campaign</h2>
+          <div className="campaignGrid">
+            <div>
+              <div className="tools">
+                {["Email", "WhatsApp"].map((c) => (
+                  <button
+                    key={c}
+                    disabled={!!review}
+                    aria-pressed={channel === c}
+                    onClick={() => {
+                      if (c !== channel) {
+                        reset();
+                        setChannel(c);
+                      }
+                    }}
+                  >
+                    {c === "Email" ? (
+                      <Mail size={18} />
+                    ) : (
+                      <MessageCircle size={18} />
+                    )}
+                    {c}
+                  </button>
+                ))}
+              </div>
               <label>
-                Find patients
-                <input
-                  type="search"
-                  placeholder="Name, email or mobile"
-                  value={search}
+                Purpose
+                <Select
+                  disabled={!!review}
+                  value={purpose}
                   onChange={(e) => {
-                    find(e.target.value);
-                    show([]);
-                    page(0);
+                    reset();
+                    setPurpose(e.target.value);
                   }}
+                >
+                  <option value="Marketing">Offers and promotions</option>
+                  <option value="Service">Service messages</option>
+                </Select>
+              </label>
+              {status && !ready && (
+                <p role="status">
+                  {!status.online
+                    ? "Scheduler offline."
+                    : mail
+                      ? "Email provider setup pending."
+                      : "Nova WhatsApp is disconnected. Check the linked device before scheduling."}
+                </p>
+              )}
+              <label>
+                {mail ? "Email subject" : "Campaign name"}
+                <input
+                  disabled={!!review}
+                  value={subject}
+                  maxLength={150}
+                  onChange={(e) => title(e.target.value)}
                 />
               </label>
-              <div className="tools">
-                <button onClick={() => select(patients.slice(0, 30))}>
-                  Select eligible on page
-                </button>
-                <button onClick={() => choose([])}>Clear all</button>
-              </div>
-              <div className="audience">
-                {patients.slice(0, 30).map((p) => (
-                  <label key={p.id}>
-                    <input
-                      type="checkbox"
-                      disabled={
-                        !p.eligible ||
-                        (!selected.some((s) => s.id === p.id) &&
-                          (selected.length >= 500 ||
-                            selected.some(
-                              (s) => s.destination === p.destination,
-                            )))
-                      }
-                      checked={selected.some((s) => s.id === p.id)}
-                      onChange={(e) =>
-                        e.target.checked
-                          ? select([p])
-                          : choose(selected.filter((s) => s.id !== p.id))
-                      }
-                    />
-                    <span>
-                      {p.full_name}
-                      <br />
-                      {p.destination || "Missing or invalid address"}{" "}
-                      {p.destination && !p.eligible && " · No active consent"}
-                    </span>
-                  </label>
-                ))}
-                {!patients.length && <p>No matching patients</p>}
-              </div>
-              <div className="tools">
-                <button
-                  disabled={!offset}
-                  onClick={() => {
-                    show([]);
-                    page(offset - 30);
-                  }}
-                >
-                  Previous
-                </button>
-                Page {1 + offset / 30}
-                <button
-                  disabled={patients.length <= 30}
-                  onClick={() => {
-                    show([]);
-                    page(offset + 30);
-                  }}
-                >
-                  Next
-                </button>
-              </div>
+              {!mail && ready && (
+                <p role="status">
+                  Nova WhatsApp connected · Messages are sent individually
+                </p>
+              )}
+              <label>
+                Message
+                <textarea
+                  rows={6}
+                  maxLength={4000}
+                  placeholder={
+                    mail
+                      ? "Write an offer or update…"
+                      : "Write a WhatsApp offer or update…"
+                  }
+                  readOnly={!!review}
+                  value={body}
+                  onChange={(e) => write(e.target.value)}
+                />
+              </label>
               <p>
-                Record permission under Patients → Contact preferences with
-                channel, purpose, address and evidence.
+                Keep medical details out of group messages. An unsubscribe link
+                is added automatically.
               </p>
-            </>
-          )}
-          {review && (
-            <>
-              <h3>
-                Confirm {channel} · {due ? time(due) : "Next dispatch"}
-              </h3>
-              <div className="audience">
-                {selected.map((p) => (
-                  <p key={p.id}>
-                    {p.full_name} · {p.destination}
+              <label>
+                Schedule in India time
+                <input
+                  type="datetime-local"
+                  disabled={!!review}
+                  value={when}
+                  onChange={(e) => schedule(e.target.value)}
+                />
+              </label>
+              {mail ? (
+                <>
+                  <p>
+                    All email campaigns share 20 attempts per rolling 24 hours
+                    and 500 per rolling 30 days, at least five minutes apart.
+                    Messages stay queued when capacity is reserved for reports
+                    and essential email. Allow about 25 days for 500 recipients,
+                    longer if other mail needs priority.
                   </p>
-                ))}
-              </div>
-              <button disabled={busy} onClick={() => confirmReview("")}>
-                Edit campaign
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-      {notice && <p role="status">{notice}</p>}
-      <button
-        className="primary"
-        disabled={
-          busy || !ready || !selected.length || !subject.trim() || !body.trim()
-        }
-        onClick={() => (review ? submit() : confirmReview(crypto.randomUUID()))}
-      >
-        {review
-          ? (due ? "Schedule" : "Queue now") + " · " + selected.length
-          : "Review campaign"}
-      </button>
-      <h2>Campaign history</h2>
-      {status && !status.items.length && <p>No campaigns scheduled yet.</p>}
-      {status?.items.map((j) => (
-        <div className="row campaignJob" key={j.id}>
-          <div>
-            <strong>{j.subject}</strong>
-            <p>
-              {j.channel} · {time(j.due)} ·{" "}
-              {j.cancelled ? "Cancelled" : j.pending + " pending"} · {j.total}{" "}
-              total
-            </p>
-            <p>
-              {j.accepted} accepted by provider · {j.skipped} skipped ·{" "}
-              {j.failed} failed · {j.uncertain} unconfirmed
-            </p>
+                  {status?.email_hold && (
+                    <p role="status">Bulk email paused · {status.email_hold}</p>
+                  )}
+                </>
+              ) : (
+                <p>
+                  All WhatsApp campaigns share a limit of 50 attempts in any 24
+                  hours, at least 10 minutes apart. Your start time is the
+                  earliest send time. Remaining messages stay queued. Allow
+                  about 10 days for 500 recipients, longer if other campaigns
+                  are waiting.
+                </p>
+              )}
+            </div>
+            <div>
+              <h3>Recipients · {selected.length} of 500 selected</h3>
+              <p>
+                Only patients with documented {channel} consent for{" "}
+                {purpose.toLowerCase()} can be selected. Shared addresses
+                receive one copy.
+              </p>
+              {!review && (
+                <>
+                  <label>
+                    Find patients
+                    <input
+                      type="search"
+                      placeholder="Name, email or mobile"
+                      value={search}
+                      onChange={(e) => {
+                        find(e.target.value);
+                        show([]);
+                        page(0);
+                      }}
+                    />
+                  </label>
+                  <div className="tools">
+                    <button onClick={() => select(patients.slice(0, 30))}>
+                      Select eligible on page
+                    </button>
+                    <button onClick={() => choose([])}>Clear all</button>
+                  </div>
+                  <div className="audience">
+                    {patients.slice(0, 30).map((p) => (
+                      <label key={p.id}>
+                        <input
+                          type="checkbox"
+                          disabled={
+                            !p.eligible ||
+                            (!selected.some((s) => s.id === p.id) &&
+                              (selected.length >= 500 ||
+                                selected.some(
+                                  (s) => s.destination === p.destination,
+                                )))
+                          }
+                          checked={selected.some((s) => s.id === p.id)}
+                          onChange={(e) =>
+                            e.target.checked
+                              ? select([p])
+                              : choose(selected.filter((s) => s.id !== p.id))
+                          }
+                        />
+                        <span>
+                          {p.full_name}
+                          <br />
+                          {p.destination || "Missing or invalid address"}{" "}
+                          {p.destination &&
+                            !p.eligible &&
+                            " · No active consent"}
+                        </span>
+                      </label>
+                    ))}
+                    {!patients.length && <p>No matching patients</p>}
+                  </div>
+                  <div className="tools">
+                    <button
+                      disabled={!offset}
+                      onClick={() => {
+                        show([]);
+                        page(offset - 30);
+                      }}
+                    >
+                      Previous
+                    </button>
+                    Page {1 + offset / 30}
+                    <button
+                      disabled={patients.length <= 30}
+                      onClick={() => {
+                        show([]);
+                        page(offset + 30);
+                      }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                  <p>
+                    Record permission under Patients → Contact preferences with
+                    channel, purpose, address and evidence.
+                  </p>
+                </>
+              )}
+              {review && (
+                <>
+                  <h3>
+                    Confirm {channel} · {due ? time(due) : "Next dispatch"}
+                  </h3>
+                  <div className="audience">
+                    {selected.map((p) => (
+                      <p key={p.id}>
+                        {p.full_name} · {p.destination}
+                      </p>
+                    ))}
+                  </div>
+                  <button disabled={busy} onClick={() => confirmReview("")}>
+                    Edit campaign
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-          <div className="tools">
-            <button
-              disabled={!!review}
-              onClick={() => {
-                reset();
-                setChannel(j.channel);
-                setPurpose(j.purpose);
-                title(j.subject);
-                write(j.body);
-
-                schedule("");
-                window.scrollTo(0, 0);
-              }}
-            >
-              Reuse message
-            </button>
-            {j.pending > 0 && (
-              <button onClick={() => cancel(j.id)}>Cancel pending</button>
-            )}
-          </div>
-        </div>
-      ))}
+          <button
+            className="primary"
+            disabled={
+              busy ||
+              !ready ||
+              !selected.length ||
+              !subject.trim() ||
+              !body.trim()
+            }
+            onClick={() =>
+              review ? submit() : confirmReview(crypto.randomUUID())
+            }
+          >
+            {review
+              ? (due ? "Schedule" : "Queue now") + " · " + selected.length
+              : "Review campaign"}
+          </button>
+        </>
+      )}
     </section>
   );
 }

@@ -284,7 +284,7 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
         "home",
         "patients",
         "tasks",
-        ...(admin ? ["Patient campaigns"] : []),
+        "Patient campaigns",
         "Calendar",
         "deals",
         "Analytics",
@@ -308,8 +308,7 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
       const v = location.hash.slice(1).replaceAll("%20", " ");
       if (
         groups.some((g) => g.keys.includes(v)) &&
-        (admin ||
-          (!modules[v]?.admin && v !== "staff" && v !== "Patient campaigns"))
+        (admin || (!modules[v]?.admin && v !== "staff"))
       )
         setView(v);
     };
@@ -358,11 +357,7 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
         <nav>
           {groups.map(({ title, icon: Icon, keys }) => {
             const visible = keys.filter(
-              (k) =>
-                admin ||
-                (!modules[k]?.admin &&
-                  k !== "staff" &&
-                  k !== "Patient campaigns"),
+              (k) => admin || (!modules[k]?.admin && k !== "staff"),
             );
             return (
               visible.length > 0 && (
@@ -432,13 +427,29 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
               </small>
               <h1>{label(current)}</h1>
             </div>
-            <button
-              className="primary"
-              onClick={() => edit(blank(add, user.name))}
-            >
-              <Plus size={17} />
-              {add === "tasks" ? "New task" : "Add record"}
-            </button>
+            {current === "Patient campaigns" ? (
+              admin && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    document
+                      .getElementById("compose-campaign")
+                      ?.scrollIntoView()
+                  }
+                >
+                  <Plus size={17} />
+                  New campaign
+                </button>
+              )
+            ) : (
+              <button
+                className="primary"
+                onClick={() => edit(blank(add, user.name))}
+              >
+                <Plus size={17} />
+                {add === "tasks" ? "New task" : "Add record"}
+              </button>
+            )}
           </div>
           <label className="search">
             <Search size={20} />
@@ -466,8 +477,8 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
               </button>
             ))}
           </nav>
-          {current === "Patient campaigns" && admin && nova ? (
-            <Campaigns />
+          {current === "Patient campaigns" && nova ? (
+            <Campaigns key={String(admin)} admin={admin} />
           ) : current === "Customer requests" ? (
             <Requests key={version} client={db} staff />
           ) : (
@@ -567,11 +578,7 @@ function Board({
         fail("");
         const keys = global
           ? [...Object.keys(modules), ...Object.keys(feeds)].filter(
-              (k) =>
-                admin ||
-                (!modules[k]?.admin &&
-                  k !== "staff" &&
-                  k !== "Patient campaigns"),
+              (k) => admin || (!modules[k]?.admin && k !== "staff"),
             )
           : calendar
             ? ["events", "tasks", "home"]

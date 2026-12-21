@@ -10,7 +10,7 @@ for f in crm/tests/integration/base.sql supabase/migrations/*.sql crm/tests/inte
  if [[ "$f" == *crm_campaign_clock* ]]; then continue; fi
  run_sql "$f"
 done
-for f in crm/tests/integration/{roundtrip,campaigns,email}.sql;do
+for f in crm/tests/integration/{roundtrip,campaigns,email,status}.sql;do
  docker exec -i "$name" psql -qX -U postgres -v ON_ERROR_STOP=1 < "$f"
  echo "$f passed"
 done
