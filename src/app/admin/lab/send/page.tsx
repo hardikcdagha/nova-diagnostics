@@ -16,6 +16,7 @@ import { loadVisit, updateVisit, type VisitBundle } from "@/lib/lab/api";
 import { buildReportPdf } from "@/lib/lab/reportPdf";
 import { staffSupabase as db } from "@/lib/supabase/staffClient";
 import { displayName, isStaffNumber, staffNumberOwner, whatsappLink } from "@/lib/staff";
+import { reportUrl, reportDownloadUrl } from "@/lib/reportLinks";
 import { siteConfig } from "@/config/site";
 import { sendReportOnWhatsApp, whatsappConnected } from "@/lib/whatsapp";
 import { isValidIndianMobile, normalizeIndianMobile } from "@/lib/utils";
@@ -25,7 +26,6 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 type ReportRow = { id: string; report_number: string; token: string | null; status: string; file_path: string | null; patient_email: string | null; test_name: string | null; report_date: string | null };
 
-const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 function saveFile(blob: Blob, name: string) {
@@ -119,7 +119,7 @@ function SendInner() {
   const name = displayName(v.patient_name);
   const fileBase = `${name} ${v.lab_no}`.replace(/[\\/:*?"<>|]+/g, " ").trim();
   const token = report && report.status !== "revoked" ? report.token : null;
-  const message = report && token ? `Hello ${name}, your report from Nova Diagnostics is ready.\n\nReport No: ${report.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}` : "";
+  const message = report && token ? `Hello ${name}, your report from Nova Diagnostics is ready.\n\nReport No: ${report.report_number}\n\nDownload report:\n${reportDownloadUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}` : "";
   const staffNo = isStaffNumber(v.mobile, v.patient_name) && !staffOverride;
   const staffOwner = staffNumberOwner(v.mobile);
   const typedNo = !v.mobile && isValidIndianMobile(waTo) ? normalizeIndianMobile(waTo) : "";

@@ -2,10 +2,13 @@
 // and run node scripts/check-report-preview.mjs http://127.0.0.1:8876
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import { whatsappReportFixture } from "./whatsapp-report-fixture.mjs";
 import { PDFDocument } from "pdf-lib";
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8876").origin;
 (async () => {
+  const whatsapp = new URL(await whatsappReportFixture());
+  console.log("PASS WhatsApp PDF caption, text fallback and copied message use the direct download link");
   for (const [w, h, engine] of [
     [1440, 900, chromium],
     [390, 844, webkit],
@@ -60,7 +63,8 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:8876").origin;
         },
         { meta, data: bytes.toString("base64") },
       );
-      const checkPdf = async (label, blocked = false, auto = false) => {
+      const checkPdf = async (label, blocked = false, directPath = "") => {
+        const auto = Boolean(directPath);
         let before = auto ? 0 : await p.evaluate(() => window.fetches);
         if (blocked) await p.evaluate(() => (window.open = () => null));
         const start = blocked || auto ? Promise.resolve(p) : p.waitForEvent("popup");
@@ -68,7 +72,7 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:8876").origin;
         const collect = (dl) => downloads.push(dl);
         p.on("download", collect);
         if (!blocked && !auto) p.once("popup", (t) => t.on("download", collect));
-        if (auto) await go("/r/?t=synthetic-link&dl=1");
+        if (auto) await go(directPath);
         else await p.getByRole("button", { name: label, exact: true }).first().click();
         const tab = await start;
         const view = blocked || auto ? p.frameLocator("dialog iframe") : tab;
@@ -96,7 +100,7 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:8876").origin;
           "PASS",
           w,
           label,
-          auto ? "direct email" : blocked ? "popup blocked" : "new tab",
+          auto ? "direct link" : blocked ? "popup blocked" : "new tab",
           "2 rendered pages and one exact saved copy",
         );
       };
@@ -105,15 +109,17 @@ const base = new URL(process.argv[2] ?? "http://127.0.0.1:8876").origin;
       assert.equal(await p.evaluate(() => window.counted), 1);
       await checkPdf("Download report", true);
       assert.equal(await p.evaluate(() => window.counted), 2);
-      await checkPdf("Download report", false, true);
+      await checkPdf("Email", false, "/r/?t=synthetic-link&dl=1");
+      assert.equal(await p.evaluate(() => window.counted), 1);
+      await checkPdf("WhatsApp", false, whatsapp.pathname + whatsapp.search);
       assert.equal(await p.evaluate(() => window.counted), 1);
       await go("/reports/");
       await p.locator("#lookup-number").fill(meta.reportNumber);
       await p.locator("#lookup-mobile").fill("9000000001");
       await p.getByRole("button", { name: "Find report" }).click();
       await checkPdf("Download PDF");
-      await go("/r/?t=revoked-sample");
-      await p.locator("h1").waitFor();
+      await go("/r/?t=revoked-sample&dl=1");
+      await p.getByRole("heading", { name: "This link is no longer active" }).waitFor();
       assert.equal(await p.getByRole("button", { name: "Download report" }).count(), 0);
       assert.equal(await p.evaluate(() => window.fetches), 0);
     } finally {

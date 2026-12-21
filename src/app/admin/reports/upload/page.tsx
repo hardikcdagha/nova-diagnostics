@@ -7,6 +7,7 @@ import { Alert, Button, Card, Field, Input, describedBy, useFeedback } from "@/c
 import { siteConfig } from "@/config/site";
 import { applyLetterhead } from "@/lib/pdf/applyLetterhead";
 import { displayName, isStaffNumber, last10, todayIST, whatsappLink } from "@/lib/staff";
+import { reportDownloadUrl } from "@/lib/reportLinks";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import { onlineProfiles, personKey, type PatientRecord } from "@/lib/lab/people";
 import type { Patient } from "@/lib/supabase/types";
@@ -329,7 +330,7 @@ export default function UploadReportPage() {
         throw new Error("The report couldn't be saved, so nothing was published. Please try again.");
       }
 
-      const url = `https://novadiagnosticslab.com/r/?t=${token}`;
+      const url = reportDownloadUrl(token);
       const message = `Hello ${name}, your report from Nova Diagnostics is ready.\n\nReport No: ${reportNumber}\n\nDownload report:\n${url}\n\nNova Diagnostics\n${siteConfig.displayPhone}`;
       setResult({ reportId: (inserted as { id: string } | null)?.id ?? "", reportNumber, name, mobile, email, token, message });
       toast({ tone: "success", title: "Report published", description: reportNumber });

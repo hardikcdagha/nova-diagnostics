@@ -31,7 +31,7 @@ const ALLOWED_ORIGINS = new Set([
   "http://localhost:3000",
 ]);
 const LAB_PHONE = "+91 8433706778";
-const SITE = "https://novadiagnosticslab.com";
+const SITE = "https://www.novadiagnosticslab.com";
 
 function json(body: unknown, status: number, origin: string | null) {
   const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Origin" });
@@ -130,7 +130,8 @@ Deno.serve(async (req) => {
       if (!number) return json({ error: "no_mobile" }, 422, origin);
 
       const name = displayName(report.patient_name as string);
-      const link = `${SITE}/r/?t=${report.token}`;
+      // Match the email download action in both the PDF caption and text fallback.
+      const link = `${SITE}/r/?t=${encodeURIComponent(report.token as string)}&dl=1`;
       const text =
         `Hello ${name}, your report from Nova Diagnostics is ready.\n\n` +
         `Report No: ${report.report_number}${report.test_name ? `\nTest: ${report.test_name}` : ""}\n\n` +

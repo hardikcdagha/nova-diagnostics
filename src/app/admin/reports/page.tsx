@@ -44,6 +44,7 @@ import { OrdersReportsHeader } from "@/components/lab/OrdersReportsHeader";
 import { siteConfig } from "@/config/site";
 import { formatDateOnly, formatDateTimeIST, istDay, shiftDay } from "@/lib/format";
 import { REPORT_LIST_COLUMNS, displayName, isStaffNumber, last10, reportStatusLabel, statusTone, todayIST, whatsappLink } from "@/lib/staff";
+import { reportUrl, reportDownloadUrl } from "@/lib/reportLinks";
 import { staffSupabase as supabase } from "@/lib/supabase/staffClient";
 import type { Report } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
@@ -129,10 +130,9 @@ async function generateNewToken(reportId: string) {
 /** The lab number of a report made in Nova Lab (stored as <report no>/<lab no>.pdf), or null for an upload. */
 const labNoOf = labNoInPath;
 
-const reportUrl = (token: string) => `https://novadiagnosticslab.com/r/?t=${token}`;
 
 const buildMessage = (r: Report, token: string) =>
-  `Hello ${displayName(r.patient_name)}, your report from Nova Diagnostics is ready.\n\nReport No: ${r.report_number}\n\nDownload report:\n${reportUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}`;
+  `Hello ${displayName(r.patient_name)}, your report from Nova Diagnostics is ready.\n\nReport No: ${r.report_number}\n\nDownload report:\n${reportDownloadUrl(token)}\n\nNova Diagnostics\n${siteConfig.displayPhone}`;
 
 function AdminReportsContent() {
   const searchParams = useSearchParams();
