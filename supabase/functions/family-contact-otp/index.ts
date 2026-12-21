@@ -63,7 +63,8 @@ Deno.serve(async (req) => {
     if (error || !user?.email_confirmed_at) return reply("unauthorized", 401);
     const body = await req.json().catch(() => null);
     const op = body?.op;
-    if (op !== "start" && op !== "finish") return reply("invalid");
+    if (!["prepare", "start", "finish", "next", "only"].includes(op)) return reply("invalid");
+    const delivering = op === "start" || op === "next";
     const entry = body.entry;
     if (
       !entry || typeof entry !== "object" || Array.isArray(entry) || JSON.stringify(entry).length > 1800 ||
@@ -71,7 +72,10 @@ Deno.serve(async (req) => {
       (entry.id != null && !uuid.test(entry.id)) ||
       (entry.date_of_birth != null && !/^\d{4}-\d\d-\d\d$/.test(entry.date_of_birth))
     ) return reply("invalid");
-    const challenge = op === "start" ? crypto.randomUUID() : body.challenge;
+    if (op === "next" && (typeof body.challenge !== "string" || !uuid.test(body.challenge))) {
+      return reply("invalid");
+    }
+    const challenge = delivering || op === "prepare" ? crypto.randomUUID() : body.challenge;
     if (typeof challenge !== "string" || !uuid.test(challenge)) return reply("invalid");
 
     const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -92,11 +96,11 @@ Deno.serve(async (req) => {
       );
       return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
     };
-    const emailCode = op === "start" ? code() : body.emailCode;
-    const phoneCode = op === "start" ? code() : body.phoneCode;
+    const emailCode = delivering ? code() : body.emailCode;
+    const phoneCode = delivering ? code() : body.phoneCode;
     const args = {
       account: user.id,
-      entry,
+      entry: { ...entry, previous: op === "next" ? body.challenge : null },
       challenge_id: challenge,
       email_hash: await digest("email", emailCode),
       phone_hash: await digest("mobile", phoneCode),
@@ -104,16 +108,18 @@ Deno.serve(async (req) => {
     const result = await service.rpc("nova_family_contact", { op, ...args });
     if (result.error || !result.data) return reply("failed", 503);
     const { state, email, mobile } = result.data;
-    if (state !== "send" || op !== "start") return reply(state);
+    if (state === "choose") return Response.json({ state, email: !!email, mobile: !!mobile }, { headers });
+    if (state !== "send" || !delivering) return reply(state);
+    // Only a single, server-selected destination can receive a message.
+    if (!!email === !!mobile) return reply("failed", 503);
     const message = (otp: string) =>
       `Nova Diagnostics • Your Family verification code is ${otp}. It expires in 10 minutes. Share it only with the person you want to add you to their Nova Family for bookings. This code does not share reports or sign anyone in. Ignore it if you did not expect this request.`;
-    const sent = await Promise.all([
-      email ? sendEmail(email, message(emailCode)).catch(() => false) : true,
-      mobile ? sendPhone(mobile, message(phoneCode)).catch(() => false) : true,
-    ]);
-    if (!sent.every(Boolean)) {
+    const sent = email
+      ? await sendEmail(email, message(emailCode)).catch(() => false)
+      : await sendPhone(mobile, message(phoneCode)).catch(() => false);
+    if (!sent) {
       await service.rpc("nova_family_contact", { op: "failed", ...args });
-      return reply(!sent[1] ? "phone_failed" : "email_failed");
+      return reply(mobile ? "phone_failed" : "email_failed");
     }
     return Response.json({ state: "pending", challenge, email: !!email, mobile: !!mobile }, { headers });
   } catch {

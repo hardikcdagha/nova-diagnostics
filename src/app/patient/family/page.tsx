@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowRight, CheckCircle2, Mail, MessageCircle, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { withTitle } from "@/lib/lab/titles";
 import { PatientSelect } from "@/components/forms/PatientSelect";
 import { Alert, Button, Card, Drawer, EmptyState, Field, Input, Skeleton, useFeedback } from "@/components/ds";
@@ -66,7 +66,7 @@ function Sharing({ member, state, refresh }: {
       const { data, error } = await db.functions.invoke("family-report-access", { body: { op, member: member.id } });
       if (error || !data || data.state === "failed") throw new Error();
       if (data.state === "limited") setError("Please wait before requesting another email. The latest link works for 15 minutes.");
-      else if (data.state === "unavailable") setError("Check the name, date of birth and mobile against the lab record. If these match, ask Nova to check the email on file.");
+      else if (data.state === "unavailable") setError("Check the name and add the date of birth if Nova has one on file. At least one contact must match. If you need to update the lab record, contact Nova.");
       else if (data.state === "pending") toast({ tone: "success", title: "Approval email sent" });
       else if (data.state === "removed") toast({ tone: "success", title: approved ? "Sharing stopped" : "Request cancelled" });
       else if (data.state !== "approved") throw new Error();
@@ -81,7 +81,8 @@ function Sharing({ member, state, refresh }: {
     <div className="flex flex-col items-start gap-2 border-t border-line pt-3">
       <p className="text-sm text-fg-muted" role="status">
         {approved ? "Past and future reports shared" : pending ? "Waiting for email approval · Link valid for 15 minutes" :
-          !member.mobile && !member.email ? "Add an email or mobile number on file at the lab to request reports." : "Ask to see past and future reports in My reports."}
+          !member.mobile && !member.email ? "Add an email or mobile number on file at the lab to request reports." :
+          !member.date_of_birth ? "For reports, include their date of birth if it’s on file at Nova." : "Ask to see past and future reports."}
       </p>
       <div className="flex flex-wrap gap-2">
         {approved ? (
@@ -109,6 +110,7 @@ export default function FamilyPage() {
   const [error, setError] = useState("");
   const [edit, setEdit] = useState<Member | "new" | null>(null);
 
+  const closeMember = useCallback(() => setEdit(null), []);
   const [sharing, setSharing] = useState<Record<string, string> | null>(null);
   const refresh = useCallback(async () => {
     const { data, error } = await db.rpc("nova_family_status");
@@ -221,12 +223,22 @@ export default function FamilyPage() {
         Book a test for someone
       </Button>
 
-      {edit && user ? <MemberDrawer member={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={load} /> : null}
+      {edit && user ? <MemberDrawer member={edit === "new" ? null : edit} onClose={closeMember} onSaved={load} /> : null}
     </AccountFrame>
   );
 }
 
-type Challenge = { challenge: string; email: boolean; mobile: boolean };
+type Channel = "email" | "mobile";
+type Receipt = { channel: Channel; challenge: string };
+type Step =
+  | { kind: "details" }
+  | { kind: "choose"; channels: Channel[] }
+  | { kind: "code"; sent: Receipt; first?: Receipt; alternate?: Channel }
+  | { kind: "more"; first: Receipt };
+
+const channelName = (channel: Channel) => channel === "email" ? "Email" : "WhatsApp";
+const otherChannel = (channel: Channel) => channel === "email" ? "mobile" : "email";
+const onlyLabel = (channel: Channel) => channel === "email" ? "Save email only" : "Save number only";
 
 function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const { toast } = useFeedback();
@@ -237,20 +249,32 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
     sex: member?.sex ?? "",
     mobile: member?.mobile ?? "",
     email: member?.email ?? "",
-    preferred: "email",
   });
-  const [pending, setPending] = useState<Challenge | null>(null);
-  const [emailCode, setEmailCode] = useState("");
-  const [phoneCode, setPhoneCode] = useState("");
+  const [step, setStep] = useState<Step>({ kind: "details" });
+  const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const first = step.kind === "code" || step.kind === "more" ? step.first : undefined;
   const set = (k: keyof typeof f, v: string) => {
     setF((x) => ({ ...x, [k]: v }));
     setErr("");
   };
   const today = new Date().toISOString().slice(0, 10);
+  const destination = (channel: Channel) => f[channel].trim();
+  const current = step.kind === "code" ? step.sent.channel : null;
+  const codeId = current === "email" ? "fm-email-code" : "fm-phone-code";
+  useEffect(() => {
+    if (!wait) return;
+    const timer = window.setTimeout(() => setWait(wait - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
+  useEffect(() => {
+    if (step.kind === "code") document.getElementById(codeId)?.focus();
+    else if (step.kind !== "details") document.getElementById("fm-next")?.focus();
+  }, [step, codeId]);
 
-  const save = async (resend = false) => {
+  const submit = async (op: "prepare" | "start" | "finish" | "next" | "only", channel?: Channel) => {
     if (busy) return;
     const email = f.email.trim().toLowerCase();
     const phone = f.mobile.trim();
@@ -259,10 +283,7 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
     if (email && !/^[^\s,;<>@"()]+@[^\s,;<>@"()]+\.[^\s,;<>@"()]+$/.test(email)) return setErr("Check the email address.");
     if (phone && !isValidIndianMobile(phone)) return setErr("Check the mobile number, or use email only.");
     if (f.date_of_birth && f.date_of_birth > today) return setErr("The date of birth can't be in the future.");
-    const verify = pending && !resend;
-    if (verify && ((pending.email && emailCode.length !== 6) || (pending.mobile && phoneCode.length !== 6))) {
-      return setErr("Enter all six digits of each requested code.");
-    }
+    if (op === "finish" && code.length !== 6) return setErr("Enter the six-digit code.");
     setBusy(true);
     setErr("");
     try {
@@ -274,32 +295,48 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
         sex: f.sex || null,
         mobile: phone ? normalizeIndianMobile(phone) : null,
         email: email || null,
-        preferred: f.preferred,
+        delivery: channel,
       };
       const { data, error } = await db.functions.invoke("family-contact-otp", {
-        body: verify ? { op: "finish", entry, challenge: pending.challenge, emailCode, phoneCode } : { op: "start", entry },
+        body: {
+          op, entry,
+          challenge: op === "finish" && step.kind === "code" ? step.sent.challenge : first?.challenge,
+          emailCode: op === "finish" && current === "email" ? code : undefined,
+          phoneCode: op === "finish" && current === "mobile" ? code : undefined,
+        },
       });
       if (error || !data) throw new Error();
       if (data.state === "saved") {
         await onSaved();
         toast({ tone: "success", title: member ? "Saved" : "Added", description: entry.full_name });
         onClose();
-      } else if (data.state === "pending") {
-        setEmailCode("");
-        setPhoneCode("");
-        setPending(data);
-        if (resend) toast({tone: "success", title: "New codes sent"});
+      } else if (data.state === "choose") {
+        const channels = (["email", "mobile"] as const).filter(key => data[key]);
+        setStep({ kind: "choose", channels });
+      } else if (data.state === "pending" && channel) {
+        setCode("");
+        setWait(60);
+        const canSwitch = step.kind === "choose" ? step.channels.length === 2 : step.kind === "code" && step.alternate;
+        setStep({ kind: "code", sent: {channel,challenge:data.challenge}, first, alternate: canSwitch ? otherChannel(channel) : undefined });
+      } else if (data.state === "more" && step.kind === "code") {
+        setStep({kind:"more", first:step.sent});
+        setWait(0);
+        setCode("");
       } else {
         const messages: Record<string,string> = {
           invalid: "Check their contact details and date of birth.",
           duplicate: "This person is already in Family. Edit their saved details instead.",
-          limited: "Please wait at least a minute before asking for another code. If you’ve tried several times, try again later.",
-          incorrect: "Check the code and try again. Only the latest codes work.",
-          expired: "These codes are no longer valid. Request new codes.",
-          phone_failed: "We couldn’t deliver a WhatsApp code. Check the mobile number or use email only.",
-          email_failed: "We couldn’t deliver the email code. Check the address and try again.",
+          limited: "Please wait a minute before requesting another code. If you’ve tried several times, try again later.",
+          incorrect: "Check the code and try again. Use the most recent one.",
+          expired: "This verification is no longer valid. Check the details and start again.",
+          phone_failed: "We couldn’t send the WhatsApp code. Check the number or try again later.",
+          email_failed: "We couldn’t send the email code. Check the address or try again later.",
         };
-        if (data.state === "phone_failed" || data.state === "email_failed") setPending(null);
+        if (data.state === "expired") setStep({kind:"details"});
+        if (data.state === "phone_failed" || data.state === "email_failed") {
+          if (first) setStep({kind:"more",first});
+          else if (step.kind === "code") setStep({kind:"choose",channels:step.alternate ? ["email","mobile"] : [step.sent.channel]});
+        }
         setErr(messages[data.state] ?? "We couldn’t verify these details. Please try again.");
       }
     } catch {
@@ -309,50 +346,112 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
     }
   };
 
+  const back = () => {
+    if (step.kind === "details") return onClose();
+    setStep({kind:"details"});
+    setCode("");
+    setErr("");
+    setWait(0);
+  };
+  const primary = () => {
+    if (step.kind === "details") void submit("prepare");
+    if (step.kind === "code") void submit("finish");
+  };
+  const title = step.kind === "details" ? (member ? "Edit family member" : "Add a family member")
+    : step.kind === "choose" ? (step.channels.length > 1 ? "Choose how to verify" : "Verify for bookings")
+    : step.kind === "more" ? channelName(step.first.channel) + " verified"
+    : "Enter the code";
+
   return (
     <Drawer
       open
       onClose={onClose}
-      title={pending ? "Verify contact details" : member ? `Edit ${member.full_name}` : "Add a family member"}
+      title={title}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={busy} onClick={() => {
-            if (!pending) return onClose();
-            setErr("");
-            setPending(null);
-          }}>
-            {pending ? "Edit details" : "Cancel"}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" disabled={busy} onClick={back}>
+            {step.kind === "details" ? "Cancel" : "Edit details"}
           </Button>
-          <Button loading={busy} onClick={() => void save()}>
-            {pending ? "Verify and save" : "Continue"}
-          </Button>
+          {(step.kind === "details" || step.kind === "code") && (
+            <Button loading={busy} onClick={primary}>
+              {step.kind === "details" ? "Continue" : first ? "Verify and save" : "Verify"}
+            </Button>
+          )}
         </div>
       }
     >
-      <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => { event.preventDefault(); primary(); }}>
         {err ? <Alert tone="danger">{err}</Alert> : null}
-        {pending ? (
+        {step.kind === "choose" ? (
           <>
-            <p className="text-sm text-fg-muted" role="status">Enter the codes sent for <strong>{f.full_name}</strong>. They expire in 10 minutes.</p>
-            {pending.email && (
-              <Field id="fm-email-code" label="Email code" hint={f.email}>
-                <Input id="fm-email-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))} />
-              </Field>
+            <p tabIndex={-1} id="fm-next" className="text-sm text-fg-muted outline-none">
+              {step.channels.length === 2
+                ? "Choose one to start. One code is enough if both contacts match the same person at Nova."
+                : "Verify this contact to save the booking details. We skip contacts you’ve already verified."}
+            </p>
+            {step.channels.map(channel => (
+              <button type="button" key={channel} disabled={busy}
+                onClick={() => void submit("start",channel)}
+                aria-label={"Send " + (channel === "email" ? "email" : "WhatsApp") + " code"}
+                aria-describedby={"fm-destination-" + channel}
+                className="flex min-w-0 items-center gap-3 rounded-md border border-line bg-surface-muted px-4 py-3 text-left text-fg transition-colors hover:border-current focus-visible:outline-offset-2 disabled:opacity-60">
+                {channel === "email" ? <Mail className="size-5 shrink-0" aria-hidden /> : <MessageCircle className="size-5 shrink-0" aria-hidden />}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">{channel === "email" ? "Send email code" : "Send WhatsApp code"}</span>
+                  <span id={"fm-destination-" + channel} className="block break-all text-sm text-fg-muted">{destination(channel)}</span>
+                </span>
+                <ArrowRight className="size-4 shrink-0" aria-hidden />
+              </button>
+            ))}
+            {step.channels.length === 2 && (
+              <p className="text-sm text-fg-muted">If the details don’t match, you can save just the verified contact or verify the other one too.</p>
             )}
-            {pending.mobile && (
-              <Field id="fm-phone-code" label="WhatsApp code" hint={f.mobile}>
-                <Input id="fm-phone-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, ""))} />
-              </Field>
-            )}
-            <Button type="button" size="sm" variant="secondary" className="self-start" disabled={busy} onClick={() => void save(true)}>
-              {pending.email && pending.mobile ? "Resend codes" : "Resend code"}
+          </>
+        ) : step.kind === "more" ? (
+          <>
+            <div id="fm-next" tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold outline-none">
+              <CheckCircle2 className="size-5 shrink-0" aria-hidden />
+              <span className="break-all">{destination(step.first.channel)}</span>
+            </div>
+            <p className="text-sm text-fg-muted">
+              To save both contacts, verify {step.first.channel === "email" ? "the WhatsApp number" : "the email address"} too.
+              You can skip this step and save just the verified contact.
+            </p>
+            <div className="flex flex-col gap-3 rounded-md border border-line p-4">
+              <p className="break-all text-sm font-semibold">{destination(otherChannel(step.first.channel))}</p>
+              <Button block loading={busy} onClick={() => void submit("next",otherChannel(step.first.channel))}>
+                {step.first.channel === "email" ? "Send WhatsApp code" : "Send email code"}
+              </Button>
+            </div>
+            <Button block variant="secondary" disabled={busy} onClick={() => void submit("only")}>
+              {onlyLabel(step.first.channel)}
             </Button>
-            <p className="text-sm text-fg-muted">This verifies booking details. Sharing lab reports requires separate approval.</p>
+            <p className="text-sm text-fg-muted">This changes your Family list only. To update the lab record, contact Nova.</p>
+          </>
+        ) : step.kind === "code" ? (
+          <>
+            <p className="text-sm text-fg-muted" role="status">
+              We sent a six-digit code to <strong className="break-all text-fg">{destination(step.sent.channel)}</strong>. It expires in 10 minutes.
+            </p>
+            <Field id={codeId} label={channelName(step.sent.channel)+" code"}>
+              <Input id={codeId} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" disabled={busy || wait > 0} onClick={() => void submit(first ? "next" : "start",step.sent.channel)}>
+                {wait ? "Resend in " + wait + "s" : "Resend code"}
+              </Button>
+              {step.alternate && (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void submit("start",step.alternate)}>
+                  {step.alternate === "mobile" ? "Use WhatsApp instead" : "Use email instead"}
+                </Button>
+              )}
+            </div>
+            {first && <Button block variant="secondary" disabled={busy} onClick={() => void submit("only")}>{onlyLabel(first.channel)}</Button>}
+            <p className="text-sm text-fg-muted">This code is for bookings. Sharing reports requires separate approval.</p>
           </>
         ) : (
-          <>
+          <fieldset className="flex min-w-0 flex-col gap-4" disabled={busy}>
             {member && <p className="text-sm text-fg-muted">Changing these details ends report sharing. You can ask for approval again after saving.</p>}
             <Field id="fm-name" label="Full name">
               <Input id="fm-name" value={f.full_name} maxLength={120} onChange={(e) => set("full_name", e.target.value)} autoComplete="off" />
@@ -366,7 +465,7 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
                   options={["Female", "Male", "Other"].map(label => ({ value: label.toLowerCase(), label }))} clearable />
               </Field>
             </div>
-            <Field id="fm-dob" label="Date of birth" optional hint="Used to fill in the age when booking.">
+            <Field id="fm-dob" label="Date of birth" optional hint="Include it if it’s on file at Nova and you want to request reports.">
               <Input id="fm-dob" type="date" max={today} value={f.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} aria-describedby="fm-dob-hint" />
             </Field>
             <fieldset className="flex min-w-0 flex-col gap-3 border-t border-line pt-4">
@@ -377,14 +476,9 @@ function MemberDrawer({ member, onClose, onSaved }: { member: Member | null; onC
               <Field id="fm-mobile" label="Mobile number for WhatsApp">
                 <Input id="fm-mobile" inputMode="tel" autoComplete="off" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} />
               </Field>
-              {f.mobile.trim() && f.email.trim() && (
-                <Field id="fm-prefer" label="Preferred code delivery">
-                  <PatientSelect id="fm-prefer" value={f.preferred} onChange={v => set("preferred",v)} options={[{value:"email",label:"Email"},{value:"mobile",label:"WhatsApp"}]} />
-                </Field>
-              )}
-              <p className="text-sm text-fg-muted">Continue to send a code to each new contact. If both match one lab record, one code is enough. Your own verified contacts are skipped.</p>
+              <p className="text-sm text-fg-muted">Use current contacts for bookings. If verification is needed, you’ll choose where to send a code. Otherwise, Continue saves these details.</p>
             </fieldset>
-          </>
+          </fieldset>
         )}
       </form>
     </Drawer>

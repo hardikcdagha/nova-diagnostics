@@ -96,6 +96,7 @@ try {
     begin;${migration("_family_report_consent")} commit;
     grant select,insert,update,delete on family_members to authenticated;
     begin;${migration("_verify_family_contacts")} commit;
+    begin;${migration("_stage_family_booking_codes")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -763,17 +764,55 @@ insert into patient_details(owner_id,full_name,mobile) values ('${guest}','Untru
     email: "fresh@example.invalid",
   };
   const freshTicket = randomUUID();
+  assert.deepEqual(await checkContact("prepare", fresh), { state: "choose", email: true, mobile: true });
+  assert.equal(await count("nova_checkout.family_codes"), 0);
   assert.deepEqual(await checkContact("start", fresh, freshTicket), {
     state: "send",
-    mobile: fresh.mobile,
+    mobile: null,
     email: fresh.email,
   });
   assert.equal((await checkContact("start", fresh)).state, "limited");
-  assert.equal((await checkContact("finish", fresh, freshTicket, "a", null)).state, "incorrect");
+  const next = { ...fresh, previous: freshTicket };
+  assert.equal((await checkContact("next", next)).state, "expired");
+  assert.equal((await checkContact("only", fresh, freshTicket)).state, "expired");
   assert.equal((await checkContact("finish", fresh, freshTicket, null, "b")).state, "incorrect");
+  assert.equal((await checkContact("finish", fresh, freshTicket, "a", null)).state, "more");
+  assert.equal((await checkContact("finish", fresh, freshTicket)).state, "expired");
+  assert.equal(
+    (await checkContact("only", { ...fresh, mobile: "9101000099" }, freshTicket)).state,
+    "expired",
+  );
+  assert.equal((await checkContact("next", { ...next, mobile: "9101000099" })).state, "expired");
+  assert.equal((await checkContact("next", next, randomUUID(), "a", "b", guest)).state, "expired");
   assert.equal(await roster(), 1);
-  assert.equal((await checkContact("finish", fresh, freshTicket)).state, "saved");
+  const secondTicket = randomUUID();
+  assert.deepEqual(await checkContact("next", next, secondTicket), {
+    state: "send",
+    email: null,
+    mobile: fresh.mobile,
+  });
+  assert.equal((await checkContact("next", next)).state, "limited");
+  assert.equal((await checkContact("finish", fresh, secondTicket, "a", null)).state, "incorrect");
+  const savedFresh = await checkContact("finish", fresh, secondTicket, null, "b");
+  assert.equal(savedFresh.state, "saved");
   assert.equal(await roster(), 2);
+  assert.equal((await checkContact("only", fresh, freshTicket)).state, "duplicate");
+  await codeReset();
+  const editFresh = { ...fresh, id: savedFresh.id, mobile: "9101010123" };
+  assert.deepEqual(await checkContact("prepare", editFresh), { state: "choose", email: false, mobile: true });
+  const editFreshTicket = randomUUID();
+  assert.deepEqual(await checkContact("start", editFresh, editFreshTicket), {
+    state: "send",
+    email: null,
+    mobile: editFresh.mobile,
+  });
+  assert.equal((await checkContact("finish", editFresh, editFreshTicket, null, "b")).state, "saved");
+  assert.equal((await checkContact("prepare", { ...editFresh, relation: "parent" })).state, "saved");
+  assert.deepEqual(await checkContact("prepare", { ...editFresh, full_name: "Different Person" }), {
+    state: "choose",
+    email: true,
+    mobile: true,
+  });
   await codeReset();
   const editContact = { ...contact, id: firstContact.id, email: "changed@example.invalid", mobile: null };
   const editingTicket = randomUUID();
@@ -792,7 +831,16 @@ insert into patient_details(owner_id,full_name,mobile) values ('${guest}','Untru
     email: "self@example.invalid",
     mobile: "9101010101",
   };
-  assert.equal((await checkContact("start", own)).state, "saved");
+  const mixed = { ...own, email: "new-contact@example.invalid" };
+  assert.deepEqual(await checkContact("prepare", mixed), { state: "choose", email: true, mobile: false });
+  assert.deepEqual(await checkContact("prepare", { ...own, mobile: "9101010198" }), {
+    state: "choose",
+    email: false,
+    mobile: true,
+  });
+  assert.equal((await checkContact("start", { ...mixed, delivery: "mobile" })).state, "expired");
+  assert.equal(await count("nova_checkout.family_codes"), 0);
+  assert.equal((await checkContact("prepare", own)).state, "saved");
   assert.equal(
     (await checkContact("start", { ...own, email: "guest@example.invalid" }, randomUUID(), "a", "b", guest))
       .mobile,
@@ -824,7 +872,98 @@ insert into patient_details(owner_id,full_name,mobile) values ('${guest}','Untru
   assert.equal((await checkContact("finish", otpEmailOnly, emailTicket)).state, "expired");
   assert.equal(await roster(), 3);
   console.log(
-    "PASS matching lab contacts, dual codes, single channel, trusted self exception, editable phone rejected, replay, expiry, throttle, raw writes blocked.",
+    "PASS matching lab contacts, sequential codes, single channel, trusted self exception, editable phone rejected, replay, expiry, throttle, raw writes blocked.",
+  );
+  // Missing DOB is permitted for booking, even when the chart includes it.
+  // A conflicting DOB/sex, ambiguous pair or changed contact still needs both proofs.
+  await codeReset();
+  await db("delete from family_members where account_user_id='" + applicant + "'");
+  await assert.rejects(
+    db(asUser(applicant) + "select nova_checkout.family_booking_pair('A','B','C',null,null)"),
+    /permission denied/,
+  );
+  const blank = { ...contact, date_of_birth: null, sex: null };
+  const choose = { state: "choose", email: true, mobile: true };
+  const proveOne = async (value, expected = "more") => {
+    await codeReset();
+    const id = randomUUID();
+    const isMobile = value.preferred === "mobile";
+    assert.deepEqual(await checkContact("prepare", value), choose);
+    assert.deepEqual(await checkContact("start", value, id), {
+      state: "send",
+      email: isMobile ? null : value.email,
+      mobile: isMobile ? value.mobile : null,
+    });
+    const answer = await checkContact("finish", value, id, isMobile ? null : "a", isMobile ? "b" : null);
+    assert.equal(answer.state, expected);
+    return { id, saved: answer.id };
+  };
+  for (const preferred of ["email", "mobile"]) {
+    const details = { ...blank, preferred };
+    const result = await proveOne(details, "saved");
+    assert.equal(
+      await count("family_members where email='contact@example.invalid' and mobile='9101010102'"),
+      1,
+    );
+    assert.equal(await count("nova_checkout.family_source('" + applicant + "','" + result.saved + "')"), 0);
+    assert.deepEqual(await status(applicant), {});
+    assert.equal(
+      (await checkContact("prepare", { ...details, id: result.saved, date_of_birth: contact.date_of_birth }))
+        .state,
+      "saved",
+    );
+    await db("delete from family_members where account_user_id='" + applicant + "'");
+  }
+  const switchEmail = randomUUID(),
+    switchPhone = randomUUID();
+  await codeReset();
+  assert.equal(
+    (await checkContact("start", { ...blank, delivery: "email" }, switchEmail)).email,
+    contact.email,
+  );
+  assert.equal(
+    (await checkContact("start", { ...blank, delivery: "mobile" }, switchPhone)).mobile,
+    contact.mobile,
+  );
+  assert.equal((await checkContact("finish", blank, switchEmail)).state, "expired");
+  await db("update patients set mobile='9101010199' where email='contact@example.invalid'");
+  assert.equal((await checkContact("finish", blank, switchPhone)).state, "more");
+  await db("update patients set mobile='9101010102' where email='contact@example.invalid'");
+  await proveOne({ ...contact, date_of_birth: "1988-10-09" });
+  await proveOne({ ...contact, sex: "female" });
+  await proveOne({ ...contact, full_name: "Other Contact" });
+  const changedMobile = { ...blank, mobile: "9101010188" };
+  const changedEmail = { ...blank, email: "unused@example.invalid", preferred: "mobile" };
+  const { id: proof } = await proveOne(changedMobile);
+  assert.equal(await roster(), 0);
+  const failedTicket = randomUUID();
+  assert.equal(
+    (await checkContact("next", { ...changedMobile, previous: proof }, failedTicket)).mobile,
+    changedMobile.mobile,
+  );
+  await checkContact("failed", changedMobile, failedTicket);
+  assert.equal((await checkContact("finish", changedMobile, failedTicket)).state, "expired");
+  assert.equal((await checkContact("only", changedMobile, proof)).state, "saved");
+  assert.equal(await count("family_members where mobile is null and email='contact@example.invalid'"), 1);
+  await db("delete from family_members where account_user_id='" + applicant + "'");
+  assert.equal((await checkContact("only", changedMobile, proof)).state, "expired");
+  const { id: reverse } = await proveOne(changedEmail);
+  assert.equal((await checkContact("only", changedEmail, reverse)).state, "saved");
+  assert.equal(await count("family_members where email is null and mobile='9101010102'"), 1);
+  await db("delete from family_members where account_user_id='" + applicant + "'");
+  const late = await proveOne(changedMobile);
+  await db("update nova_checkout.family_codes set verified_at=now()-interval '21 minutes'");
+  assert.equal((await checkContact("next", { ...changedMobile, previous: late.id })).state, "expired");
+  assert.equal((await checkContact("only", changedMobile, late.id)).state, "expired");
+  await db(
+    "insert into patients(full_name,mobile,email,date_of_birth,gender) values ('Sample Contact','9101010102','contact@example.invalid','1999-01-01','male')",
+  );
+  await proveOne(blank);
+  assert.equal(await roster(), 0);
+  assert.deepEqual(await status(applicant), {});
+  assert.equal(await count("patients where mobile='9101010102' and email='contact@example.invalid'"), 2);
+  console.log(
+    "PASS blank birth date, both directions, changed contact, conflicting details, failure recovery, single-contact save, member-scoped proof, ambiguous pairs, no staff or report changes.",
   );
 } catch (e) {
   console.error(e.message.slice(0, 520));
