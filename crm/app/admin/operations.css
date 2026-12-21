@@ -1,0 +1,28 @@
+@import "../../../src/app/globals.css";
+@source "../../../src";
+@source "./";
+.operationsBar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 4%;
+  background: #0d2937;
+  color: white;
+  font-size: 14px;
+}
+.operationsBar button:first-child {
+  font-weight: 700;
+  color: #85f3d8;
+}
+.operationsBar select {
+  background: #214755;
+  padding: 8px;
+  border-radius: 8px;
+  margin-right: auto;
+}
+@media print {
+  .operationsBar {
+    display: none;
+  }
+}

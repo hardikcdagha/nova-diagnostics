@@ -17,7 +17,8 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
  */
 export const staffSupabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
-    storageKey: "nova-staff-auth",
+    storageKey: process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "nova-crm-v1" : "nova-staff-auth",
+    detectSessionInUrl: process.env.NEXT_PUBLIC_CRM_BUILD !== "1",
     persistSession: true,
     autoRefreshToken: true,
   },

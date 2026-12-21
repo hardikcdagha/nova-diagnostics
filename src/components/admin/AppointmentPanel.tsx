@@ -135,7 +135,7 @@ export function AppointmentPanel({ row, helpers }: { row: HomeCollectionRequest;
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-home-collection-email`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "" : SUPABASE_URL}/functions/v1/send-home-collection-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
         body: JSON.stringify({ requestId: row.id }),

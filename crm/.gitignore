@@ -2,3 +2,4 @@
 out
 .wrangler
 tests/node_modules
+public/assets/letterhead.png

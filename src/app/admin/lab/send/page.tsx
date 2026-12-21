@@ -190,7 +190,7 @@ function SendInner() {
       const {
         data: { session },
       } = await db.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "" : SUPABASE_URL}/functions/v1/send-report-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
         body: JSON.stringify({ patientEmail: to, patientName: name, reportNumber: report.report_number, reportUrl: reportUrl(token), testName: report.test_name || undefined, reportDate: v.visit_date }),

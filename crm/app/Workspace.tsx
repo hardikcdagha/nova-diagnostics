@@ -38,11 +38,12 @@ import {
   type Item,
 } from "./model";
 import { company, nova } from "./tenant";
+import Requests from "./Requests";
 import Reminders from "./Reminders";
 import Analytics from "./Analytics";
 import Editor from "./Editor";
 import "./crm.css";
-type Staff = { id: string; name: string; role: string };
+export type Staff = { id: string; email: string; name: string; role: string };
 function Logo() {
   return (
     <div className="crmLogo">
@@ -51,7 +52,11 @@ function Logo() {
     </div>
   );
 }
-export default function Workspace() {
+export default function Workspace({
+  Content,
+}: {
+  Content?: React.ComponentType<{ user: Staff; logout: () => Promise<void> }>;
+} = {}) {
   const [user, set] = useState<Staff>(),
     [busy, wait] = useState(true),
     [error, fail] = useState("");
@@ -80,6 +85,7 @@ export default function Workspace() {
       if (data) {
         set({
           id: user.id,
+          email: user.email || "",
           name: ("full_name" in data && data.full_name) || user.email,
           role: "role" in data ? data.role : data.manager ? "admin" : "staff",
         });
@@ -105,7 +111,12 @@ export default function Workspace() {
         generation.current++;
         set(undefined);
         wait(false);
-      } else if (event !== "TOKEN_REFRESHED") setTimeout(verify, 0);
+      } else if (event !== "TOKEN_REFRESHED") {
+        set((current) =>
+          current?.id === session.user.id ? current : undefined,
+        );
+        setTimeout(verify, 0);
+      }
     });
     const timer = setInterval(verify, 60000);
     return () => {
@@ -127,18 +138,17 @@ export default function Workspace() {
       wait(false);
     }
   }
+  async function logout() {
+    generation.current++;
+    set(undefined);
+    const { error } = await db.auth.signOut({ scope: "local" });
+    if (error) fail("Sign-out failed. Reconnect and try again.");
+  }
   if (user)
-    return (
-      <Desk
-        key={user.id}
-        user={user}
-        logout={async () => {
-          generation.current++;
-          set(undefined);
-          const { error } = await db.auth.signOut({ scope: "local" });
-          if (error) fail("Sign-out failed. Reconnect and try again.");
-        }}
-      />
+    return Content ? (
+      <Content user={user} logout={logout} />
+    ) : (
+      <Desk key={user.id} user={user} logout={logout} />
     );
   return (
     <main className="novaCRM crmLogin">
@@ -178,6 +188,11 @@ export default function Workspace() {
           {busy ? "Checking access…" : "Sign in"}
           <ArrowRight size={17} />
         </button>
+        {nova && (
+          <p>
+            <a href="/portal/">Patient support →</a>
+          </p>
+        )}
       </form>
     </main>
   );
@@ -186,7 +201,14 @@ const groups = [
   {
     title: "Workspace",
     icon: LayoutDashboard,
-    keys: ["Overview", "tasks", "Calendar", "events", "Analytics"],
+    keys: [
+      "Overview",
+      ...(nova ? ["Customer requests"] : []),
+      "tasks",
+      "Calendar",
+      "events",
+      "Analytics",
+    ],
   },
   {
     title: company,
@@ -217,6 +239,7 @@ const groups = [
       "payments",
       "documents",
       "projects",
+      "subscriptions",
       "team",
       "branches",
     ],
@@ -265,6 +288,11 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
       <aside className={open ? "shown" : ""}>
         <Logo />
         <nav>
+          {nova && (
+            <a className="opsLink" href="/admin/">
+              Nova operations <ChevronRight size={15} />
+            </a>
+          )}
           {groups.map(({ title, icon: Icon, keys }) => {
             const visible = keys.filter(
               (k) => admin || (!modules[k]?.admin && k !== "staff"),
@@ -342,14 +370,19 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
               {add === "tasks" ? "New task" : "Add record"}
             </button>
           </div>
-          <Board
-            key={current + version}
-            view={current}
-            go={go}
-            edit={edit}
-            search={search}
-            admin={admin}
-          />
+          {current === "Customer requests" ? (
+            <Requests key={version} client={db} staff />
+          ) : (
+            <Board
+              key={current + version}
+              owner={user.name}
+              view={current}
+              go={go}
+              edit={edit}
+              search={search}
+              admin={admin}
+            />
+          )}
         </article>
       </main>
       {editing && (
@@ -399,12 +432,14 @@ function exportPage(rows: Item[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function Board({
+  owner,
   view,
   search,
   go,
   edit,
   admin,
 }: {
+  owner: string;
   view: string;
   search: string;
   go: (s: string) => void;
@@ -416,6 +451,7 @@ function Board({
     [error, fail] = useState(""),
     [loading, wait] = useState(true),
     [page, paginate] = useState(0),
+    [scope, refine] = useState("all"),
     [term, filter] = useState(""),
     [stage, select] = useState(""),
     [archived, archive] = useState(false),
@@ -463,6 +499,23 @@ function Board({
                 archived,
                 overview && k === "tasks",
               );
+              if (single && modules[k]) {
+                if (scope === "mine") q = q.eq("owner_name", owner);
+                if (scope === "overdue")
+                  q = q
+                    .lt("due", day())
+                    .not(
+                      "stage",
+                      "in",
+                      '("Paid","Converted","Inactive","Completed","Resolved","Lost","Won","Void","Cancelled","Declined","Expired","Superseded","Refunded","Received","Logged")',
+                    );
+                if (scope === "today") q = q.eq("due", day());
+                if (scope === "stale")
+                  q = q.lt(
+                    "updated_at",
+                    new Date(Date.now() - 7 * 86400000).toISOString(),
+                  );
+              }
               if (calendar)
                 q =
                   k === "home"
@@ -519,6 +572,9 @@ function Board({
       clearTimeout(timer);
     };
   }, [
+    owner,
+    scope,
+    single,
     view,
     search,
     term,
@@ -605,6 +661,22 @@ function Board({
               paginate(0);
             }}
           />
+          {modules[view] && (
+            <select
+              aria-label="Work filter"
+              value={scope}
+              onChange={(e) => {
+                refine(e.target.value);
+                paginate(0);
+              }}
+            >
+              <option value="all">All records</option>
+              <option value="mine">Assigned to me</option>
+              <option value="today">Due today</option>
+              <option value="overdue">Overdue</option>
+              <option value="stale">Unchanged for 7 days</option>
+            </select>
+          )}
           {stages(view).length > 0 && (
             <select
               aria-label="Status"

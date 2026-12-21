@@ -386,7 +386,7 @@ function AdminReportsContent() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/send-report-email`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "" : SUPABASE_URL}/functions/v1/send-report-email`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
         body: JSON.stringify({
@@ -416,7 +416,7 @@ function AdminReportsContent() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "" : SUPABASE_URL}/functions/v1/fallback-report-lookup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session?.access_token}` },
         body: JSON.stringify({ reportNumber: selected.report_number, mobile: selected.patient_mobile }),

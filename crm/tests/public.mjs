@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import config from "../../scripts/public-config.cjs";
+const host = "https://crm.novadiagnosticslab.com";
+const b = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  const page = await b.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  for (const route of [
+    "/",
+    "/admin/",
+    "/admin/lab/register/",
+    "/admin/users/",
+    "/portal/",
+  ]) {
+    const response = await page.goto(host + route);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()["x-robots-tag"], /noindex/);
+    const button = page.getByRole("button", { name: "Sign in", exact: true });
+    await button.waitFor({ timeout: 10000 });
+    assert(await button.isEnabled());
+    assert.equal(await page.locator(".crmDesk, .operationsBar").count(), 0);
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await b.close();
+}
+for (const route of [
+  "/api/assistant",
+  "/functions/v1/send-staff-email",
+  "/functions/v1/send-whatsapp",
+  "/functions/v1/manage-staff",
+]) {
+  const r = await fetch(host + route, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: host },
+    body: "{}",
+  });
+  assert.equal(r.status, 401);
+}
+for (const table of [
+  "crm_records",
+  "crm_workspaces",
+  "crm_history",
+  "crm_files",
+  "crm_requests",
+  "crm_members",
+]) {
+  const r = await fetch(
+    config.SUPABASE_URL + "/rest/v1/" + table + "?limit=0",
+    { headers: { apikey: config.SUPABASE_ANON_KEY } },
+  );
+  assert.equal(r.status, 401);
+  assert.equal((await r.json()).code, "42501");
+}
+console.log(
+  "Live mobile sign-in gates, Worker access and six anonymous database denials OK",
+);

@@ -113,7 +113,7 @@ function EmailComposeDialog({ draft, onClose }: { draft: AdminEmailDraft; onClos
       const { data: { session }, error: sessionError } = await staffSupabase.auth.getSession();
       if (sessionError || !session) throw new Error("unauthorized");
 
-      const response = await fetch(`${supabaseUrl}/functions/v1/send-staff-email`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_CRM_BUILD === "1" ? "" : supabaseUrl}/functions/v1/send-staff-email`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${session.access_token}`,

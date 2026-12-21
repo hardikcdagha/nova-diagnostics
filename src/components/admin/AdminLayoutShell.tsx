@@ -57,7 +57,7 @@ type StaffContextValue = {
   refreshCounts: () => void;
 };
 
-const StaffContext = createContext<StaffContextValue>({
+export const StaffContext = createContext<StaffContextValue>({
   email: null,
   role: "staff",
   isAdmin: false,

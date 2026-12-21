@@ -1,8 +1,28 @@
 {
- "name":"nova-diagnostics-crm",
- "compatibility_date":"2026-05-12",
- "workers_dev":false,
- "preview_urls":false,
- "routes":[{"pattern":"crm.novadiagnosticslab.com","custom_domain":true}],
- "assets":{"directory":"./out"}
+  "name": "nova-diagnostics-crm",
+  "compatibility_date": "2026-05-12",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "crm.novadiagnosticslab.com",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/functions/v1/*",
+      "/api/*"
+    ]
+  },
+  "main": "./worker.mjs",
+  "ai": {
+    "binding": "AI"
+  },
+  "define": {
+    "process.env.NEXT_PUBLIC_SUPABASE_URL": "undefined",
+    "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY": "undefined"
+  }
 }

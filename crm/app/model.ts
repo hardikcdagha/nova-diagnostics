@@ -2,11 +2,14 @@ import { org, industry, currency, zone, nova } from "./tenant";
 export { org } from "./tenant";
 import { QUEUES } from "../../src/lib/staff";
 import { createClient } from "@supabase/supabase-js";
-export const db = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  { auth: { storageKey: org + "-crm-v1", detectSessionInUrl: false } },
-);
+import { staffSupabase } from "@/lib/supabase/staffClient";
+export const db = nova
+  ? staffSupabase
+  : createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { storageKey: org + "-crm-v1", detectSessionInUrl: false } },
+    );
 
 export const day = () =>
   new Date().toLocaleDateString("sv-SE", { timeZone: zone });
@@ -75,7 +78,7 @@ export const modules: Record<string, Module> = {
     "Probability %|Product|Source|Lost reason",
     true,
   ),
-  tasks: moduleOf("Tasks", work, "Priority|Reminder time"),
+  tasks: moduleOf("Tasks", work, "Priority|Reminder time|Repeat"),
   events: moduleOf(
     "Appointments",
     "Scheduled|Confirmed|Completed|Cancelled",
@@ -84,12 +87,12 @@ export const modules: Record<string, Module> = {
   calls: moduleOf(
     "Communications",
     "Draft|Logged|Follow-up|Resolved",
-    "Channel|Phone|Email|Direction|Outcome",
+    "Channel|Phone|Email|Direction|Outcome|Body",
   ),
   campaigns: moduleOf(
     "Campaigns",
     "Draft|Approved|Running|Completed",
-    "Channel|Audience|Start date|Responses|Conversions",
+    "Channel|Audience|Start date|Responses|Conversions|Body",
     true,
   ),
   support: moduleOf("Support tickets", work, "Priority|Category|Resolution"),
@@ -122,6 +125,12 @@ export const modules: Record<string, Module> = {
     "Draft|Current|Superseded",
     "Secure URL|Version|Category",
   ),
+  subscriptions: moduleOf(
+    "Service plans",
+    "Trial|Active|Paused|Expired|Cancelled",
+    "Customer|Plan|Billing period|Start date|Reference",
+    true,
+  ),
   projects: moduleOf("Projects", work, "Milestone|Dependencies|Team", true),
   team: moduleOf(
     "Team directory",
@@ -132,7 +141,7 @@ export const modules: Record<string, Module> = {
   consents: moduleOf(
     "Contact preferences",
     "Unknown|Granted|Declined|Withdrawn",
-    "Channel|Purpose|Evidence|Recorded date",
+    "Channel|Purpose|Email|Evidence|Recorded date",
   ),
   fields: moduleOf("Custom fields", "Active|Disabled", "Module", false, true),
   rules: moduleOf(

@@ -1,3 +1,7 @@
+import { Assistant, Delivery } from "./Outreach";
+import { Attachments, Receipt, Renew } from "./Attachments";
+import { nova } from "./tenant";
+import { operationsFor } from "./operations";
 import { company, currency, zone } from "./tenant";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { X, Plus, Printer } from "lucide-react";
@@ -207,6 +211,13 @@ export default function Editor({
                   </div>
                 ))}
             </dl>
+            <div className="tools">
+              {operationsFor(initial).map(([text, href]) => (
+                <a className="opsLink" key={href} href={href}>
+                  {text}
+                </a>
+              ))}
+            </div>
             {kind === "enquiry" && status}
           </>
         ) : (
@@ -248,7 +259,9 @@ export default function Editor({
               </label>
               {!mod.admin && (
                 <label>
-                  Due or scheduled date
+                  {kind === "subscriptions"
+                    ? "Next billing date"
+                    : "Due or scheduled date"}
                   <input
                     type="date"
                     value={r.due || ""}
@@ -284,7 +297,34 @@ export default function Editor({
             ].map((k) => (
               <label key={k}>
                 {k}
-                {k === "Module" && mod.admin ? (
+                {k === "Billing period" && kind === "subscriptions" ? (
+                  <select
+                    value={details[k] || ""}
+                    required
+                    onChange={(e) => detail(k, e.target.value)}
+                  >
+                    <option value="">Choose period</option>
+                    <option>Monthly</option>
+                    <option>Quarterly</option>
+                    <option>Yearly</option>
+                  </select>
+                ) : k === "Repeat" && kind === "tasks" ? (
+                  <select
+                    value={details[k] || ""}
+                    onChange={(e) => detail(k, e.target.value)}
+                  >
+                    <option value="">No repeat</option>
+                    <option>Daily</option>
+                    <option>Weekly</option>
+                    <option>Monthly</option>
+                  </select>
+                ) : k === "Body" ? (
+                  <textarea
+                    rows={6}
+                    value={details[k] || ""}
+                    onChange={(e) => detail(k, e.target.value)}
+                  />
+                ) : k === "Module" && mod.admin ? (
                   <select
                     required
                     value={details.Module || ""}
@@ -326,6 +366,11 @@ export default function Editor({
                   </select>
                 ) : (
                   <input
+                    readOnly={
+                      k === "Campaign ID" ||
+                      k === "Previous task" ||
+                      k === "Amount received"
+                    }
                     value={details[k] || ""}
                     type={
                       k === "Email"
@@ -349,6 +394,19 @@ export default function Editor({
                 )}
               </label>
             ))}
+            {nova && ["calls", "campaigns"].includes(kind) && (
+              <Assistant
+                apply={(body) => {
+                  if (
+                    !details.Body ||
+                    confirm("Replace the current message body?")
+                  )
+                    update({
+                      details: { ...details, Body: body, Channel: "Email" },
+                    });
+                }}
+              />
+            )}
             <label>
               Internal notes
               <textarea
@@ -393,6 +451,18 @@ export default function Editor({
           )}
         </div>
       </form>
+      {id &&
+        kind === "subscriptions" &&
+        r === initial &&
+        !r.archived &&
+        r.stage === "Active" && <Renew r={initial} saved={saved} />}
+      {id && kind === "documents" && !r.archived && <Attachments id={id} />}
+      {id && kind === "invoices" && !r.archived && r === initial && (
+        <Receipt r={initial} saved={saved} />
+      )}
+      {id && nova && ["calls", "campaigns"].includes(kind) && (
+        <Delivery r={initial} dirty={r !== initial} saved={saved} />
+      )}
       {id && (
         <section>
           <h2>Related activity</h2>
@@ -410,7 +480,8 @@ export default function Editor({
                 ? ["feedback", "recalls", "consents"]
                 : []),
               ...(kind === "quotes" ? ["invoices"] : []),
-              ...(kind === "invoices" ? ["payments"] : []),
+              ...(kind === "contacts" ? ["consents"] : []),
+              ...(kind === "projects" ? ["documents"] : []),
             ].map((k) => (
               <button
                 key={k}
@@ -418,17 +489,41 @@ export default function Editor({
                   edit({
                     ...blank(k, user),
                     related: key(initial),
-                    ...(k === "leads" || k === "contacts"
+                    ...(k === "invoices"
                       ? {
                           title: initial.title,
+                          amount: initial.amount,
                           details: {
+                            ...initial.details,
                             "Linked record": initial.title,
-                            Phone: details.mobile || details.Phone || "",
-                            Email: details.email || details.Email || "",
-                            Source: label(kind),
                           },
                         }
-                      : { details: { "Linked record": initial.title } }),
+                      : k === "calls" || k === "consents"
+                        ? {
+                            details: {
+                              "Linked record": initial.title,
+                              Channel: "Email",
+                              Email: details.email || details.Email || "",
+                              ...(k === "calls"
+                                ? {
+                                    Phone:
+                                      details.mobile || details.Phone || "",
+                                    Direction: "Outbound",
+                                  }
+                                : { Purpose: "Marketing" }),
+                            },
+                          }
+                        : k === "leads" || k === "contacts"
+                          ? {
+                              title: initial.title,
+                              details: {
+                                "Linked record": initial.title,
+                                Phone: details.mobile || details.Phone || "",
+                                Email: details.email || details.Email || "",
+                                Source: label(kind),
+                              },
+                            }
+                          : { details: { "Linked record": initial.title } }),
                   })
                 }
               >

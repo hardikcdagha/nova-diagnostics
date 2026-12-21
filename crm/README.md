@@ -1,28 +1,36 @@
 # Nova CRM
 
-The standalone Next.js export at https://crm.novadiagnosticslab.com has a separate Cloudflare Worker and session. The staff portal and patient site keep their existing deployment. Use a current Nova staff email and password. All active staff share the Nova workspace. Record ownership is a work assignment, not an access boundary.
+The CRM runs at https://crm.novadiagnosticslab.com on its own Cloudflare Worker. Staff use the same password as the lab site with a separate session. The CRM checks the active staff record on login and every minute. Database policies enforce access independently. All active staff share the Nova workspace. Owner names are work assignments, not access controls.
 
-## Common workflows
+## Daily use
 
-- Open Enquiries, select an enquiry and choose Leads to copy its contact fields into a linked draft. Confirming an enquiry status writes to Nova. Mark a lead Converted to create a linked contact if none exists.
-- Open Patients or Referring doctors and select a record to inspect linked visits. Select a visit for its bills and a bill for its payments. The booking, lab and prescription views are read-only. Clinical results, report files and prescription files stay outside the CRM.
-- Open a record and add a linked task. Set its due date and reminder time in local business time. The bell checks team reminders every minute while visible. It examines the earliest 200 scheduled open items. Tasks can also be created when a CRM stage changes through an administrator's Automations settings.
-- Drag deals between stages on desktop or edit the status on mobile. Enter a probability from 0 to 100 for the forecast. Analytics uses Indian calendar days. Billing totals use invoice creation dates and receipts use payment dates.
-- Quotation and invoice printing uses the last saved CRM values. These are independent of lab invoices. Amounts are entered manually. Communications and campaign records are for internal planning and logging. No messages are delivered. Contact preferences do not grant report access.
-- Global search returns up to five matches per module. Module lists page by 40 and admin CSV exports cover the current page. Related histories show the latest 50 per source and 30 stage events.
+- Open **Nova operations** for bookings, prescriptions, the patient register, billing, registration, results, report delivery, inventory and staff management. These screens reuse Nova’s forms, business rules and live records inside the CRM layout. The main portal is deployed separately. Opening a new request can mark it Viewed. Confirming a registration creates a real lab number.
+- Open an enquiry and choose Leads to copy its contact fields into a linked draft. Saving a lead as Converted creates a linked contact if none exists. Open a patient or doctor for linked visits and follow a visit to its bill and payments.
+- Set the due date and reminder time on tasks. The team bell checks the earliest 200 open scheduled items every minute while visible. When a dated repeating task is completed a new task is created for the next period. Administrators can configure stage transitions to create linked tasks under Automations.
+- Drag deals between stages on desktop or edit their status on mobile. Enter a probability from 0 to 100 for forecasting. Analytics uses Indian calendar days, invoice creation dates and payment receipt dates.
+- **Service plans** use manual billing. An active plan needs a customer, a positive amount, a period and a billing date. Drafting the next invoice advances the date. Open the draft from related activity to review and issue it. Record actual receipts on issued invoices. This does not charge a card, send an invoice, or change lab bills. Quotations and invoice prints use the last saved values.
+- Save a Documents record and reopen it to add a PDF, JPEG or PNG version up to 2 MiB. Staff can download prior versions. Keep clinical reports in Nova’s report system.
+- Search returns up to five matches per module. Lists page by 40 and admin CSV exports cover the current page. Linked histories show up to 50 per source and 30 stage events.
 
-## Development
+## Communication
 
-Run from the repository root with Node 22 or later. Install dependencies with `npm ci`. Run `node_modules/.bin/next build crm` and serve with `python3 -m http.server 8828 --bind 127.0.0.1 --directory crm/out`. Public config defaults to production. Use synthetic data and an isolated database for manual write tests.
+For a one-off email, create a Communications draft with channel Email, subject as the title, email address and body. Reopen it and review before sending. The AI draft tool uses a fixed topic and sends no CRM record text to the model. Replace all placeholders manually. A provider acceptance is not delivery confirmation. If delivery is uncertain, check the provider before retrying.
 
-Run `npm ci --prefix crm/tests`, then `node crm/tests/database.mjs` for in-memory PostgreSQL coverage. Run `node crm/tests/browser.mjs` with Chrome installed and the static server running. Browser checks replace Supabase responses with fixtures. The optional first argument overrides the site URL.
+For campaigns set Audience to the exact contact segment and Channel to Email. Each active contact needs a linked Contact preferences record with purpose Marketing, channel Email, matching email, evidence and a Granted decision. A manager approves the campaign and prepares drafts. Each eligible contact gets at most one draft per campaign. An administrator reviews and sends individually. The database checks the latest decision again before reserving each draft. Changing a preference does not grant report access. Report WhatsApp delivery uses Nova’s existing function. No unattended campaign or social-inbox service is configured.
 
-The two December 21 CRM migrations match Nova's production history. Deploy the CRM separately with `npx wrangler deploy --config crm/wrangler.jsonc` after building. The root deployment workflow only deploys the main site.
+Patient support runs at https://crm.novadiagnosticslab.com/portal/ with a separate patient login. Signed-in customers can see linked bookings and balances, change eligible appointments and submit service questions. Staff publish customer-visible responses under **Customer requests**. Reports remain in the main patient portal.
 
-## Other businesses
+## Build and tests
 
-Each deployment selects one organization at build time. A trusted operator provisions crm_workspaces and crm_members. Match NEXT_PUBLIC_CRM_ORG, NEXT_PUBLIC_CRM_NAME, NEXT_PUBLIC_CRM_CURRENCY, NEXT_PUBLIC_CRM_ZONE and NEXT_PUBLIC_CRM_INDUSTRY to the workspace. Industry templates include healthcare, dental, it, property, retail and general. Use a separate deployment name and domain per business. Only the nova slug enables Nova data feeds. Other industry templates are starter record forms. There is no self-service provisioning, subscription billing or organization switcher.
+Use Node 22 or newer from the repository root. Install dependencies with `npm ci` and `npm ci --prefix crm/tests`. Run `node crm/build.mjs` to stage Nova’s letterhead and export the site. Serve locally with `python3 -m http.server 8828 --bind 127.0.0.1 --directory crm/out`. The static server does not run the Worker. Public config defaults to production. Use an isolated project for manual write tests.
 
-## Pending capabilities
+- `node crm/tests/database.mjs` runs the migrations against synthetic PostgreSQL fixtures in memory.
+- `node crm/tests/worker.mjs` checks request routing, authentication, permissions, AI data boundaries and the email relay with simulated services.
+- `node crm/tests/browser.mjs` uses installed Chrome. It substitutes synthetic Supabase, AI and messaging responses. An optional first argument selects the site URL. It checks authentication, CRM record creation, three queue workflows, operations navigation, portal cancellation, customer replies and mobile navigation.
+- `node crm/tests/public.mjs` checks the deployed login gates, anonymous API denials and Worker authentication without signing in. The registration fixture in the browser suite runs only on 127.0.0.1 with an intercepted registration RPC.
+- `npm run build` separately builds the main Nova site and checks navigation.
+- `npx wrangler deploy --config crm/wrangler.jsonc` deploys only the CRM. The four December 21 CRM migrations are recorded in Nova’s database. The main site workflow does not apply migrations.
 
-Provider connections, AI assistance, automated campaign delivery, client self-service, file storage and versioning, payment processing, advanced approval workflows, fine-grained CRM roles and full bidirectional scheduling remain outstanding. The Nova-specific SQL functions reference the existing Nova schema.
+## Other businesses and limits
+
+Each deployment uses one business identity. A trusted operator provisions crm_workspaces and crm_members. Match NEXT_PUBLIC_CRM_ORG, NEXT_PUBLIC_CRM_NAME, NEXT_PUBLIC_CRM_CURRENCY, NEXT_PUBLIC_CRM_ZONE and NEXT_PUBLIC_CRM_INDUSTRY to the workspace. Industry templates include healthcare, dental, it, property, retail and general. Use a separate configuration, Worker and domain per business. The included Worker, database dependencies, operations and portal are Nova-specific. Other industries have starter forms. Self-service SaaS provisioning, automatic online charges, social and SMS integrations, autonomous campaigns, unrestricted AI analysis and granular per-record roles are outside this release.

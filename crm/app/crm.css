@@ -482,11 +482,7 @@ dl,
 dd {
   margin: 0;
 }
-button,
-input,
-select,
-textarea,
-dialog {
+.novaCRM :where(button, input, select, textarea, dialog) {
   font: inherit;
   color: inherit;
   border: none;
@@ -522,4 +518,43 @@ svg {
   .crmDesk .search input {
     font-size: 12px;
   }
+}
+.novaCRM .opsLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #006e67;
+  color: white;
+  padding: 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.novaCRM details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.novaCRM details.panel {
+  margin: 10px 0;
+}
+.novaCRM details .choices,
+.novaCRM details .flex {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.novaCRM details button {
+  color: var(--accent);
+  border: 1px solid var(--edge);
+  margin: 4px 0;
+}
+.novaCRM details button[aria-pressed="true"] {
+  background: var(--pale);
+}
+.novaCRM details button:disabled {
+  opacity: 0.45;
+}
+.novaCRM .metrics {
+  overflow-wrap: anywhere;
 }
