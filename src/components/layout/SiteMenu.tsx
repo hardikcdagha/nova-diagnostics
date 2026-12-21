@@ -54,7 +54,6 @@ export function SiteMenu() {
         <Link className="nav-search" href="/tests/" aria-label="Find a test"><Search size={20} aria-hidden/><span>Find a test</span></Link>
         <Link className="nav-wide" href="/packages/">Packages</Link>
         {owner&&<Link className="nav-wide" href="/patient/bookings/">My bookings</Link>}
-        <Link className="nav-wide" href={owner?"/patient/dashboard/":"/reports/"}>My reports</Link>
         <Link className="nav-account" href={account} aria-label={label}><UserRound size={19} aria-hidden/><span>{label}</span></Link>
         <CartButton/>
         <button type="button" aria-controls="nova-menu" aria-haspopup="dialog" aria-expanded={open}

@@ -8,7 +8,7 @@ if (!endpoint || !publicKey) throw Error("Missing public app configuration.");
 function navigation(endpoint, key) {
   const menu = document.querySelector(".mast .aux .menu");
   if (!menu || document.querySelector("#home-cart")) return;
-  const reports = document.querySelector(".mast .aux [data-to=lookup]");
+  document.querySelector(".mast .aux [data-to=lookup]")?.remove();
   const logins = document.querySelectorAll("a[data-to=login]");
   const saved = document.querySelector("#drawer [data-to=lookup]");
   const reportButton = document.querySelector("a.report-access");
@@ -20,7 +20,7 @@ function navigation(endpoint, key) {
     .mast .aux #home-cart{display:flex;gap:4px;min-height:44px;align-items:center}
     #home-cart b{color:#281820;background:#f8b69e;display:grid;place-items:center;border-radius:1rem;font-size:13px;min-width:20px;padding:2px;line-height:16px}
     #home-cart b:empty{display:none}
-    @media(max-width:1050px){.mast .aux .home-secondary,.mast .aux [data-to=lookup]{display:none}}
+    @media(max-width:1050px){.mast .aux .home-secondary{display:none}}
     @media(max-width:760px){
       .mast .aux .account-text,.mast .aux .cart-text{display:none}
       .mast .aux .account-glyph{display:block}
@@ -48,8 +48,8 @@ function navigation(endpoint, key) {
     '<span class="account-glyph">' +
     icon('<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>') +
     '</span><span class="account-text">Find a test</span>';
-  insert("/packages/", "Packages", reports).className = "home-secondary";
-  const bookings = insert("/patient/bookings/", "My bookings", reports);
+  insert("/packages/", "Packages").className = "home-secondary";
+  const bookings = insert("/patient/bookings/", "My bookings");
   bookings.className = "home-secondary";
   const drawerBookings = saved && insert("/patient/bookings/", "My bookings", saved);
   const receipt = saved && insert("/reports/", "Find a report with a number", saved);
