@@ -104,7 +104,9 @@ export function Delivery({
     });
     if (error || !data) {
       notify(
-        "Could not reserve this draft. Check the current status, approval and consent.",
+        error?.message.startsWith("Campaign paused.")
+          ? error.message
+          : "Could not reserve this draft. Check the current status, approval and consent.",
       );
       wait(false);
       return;

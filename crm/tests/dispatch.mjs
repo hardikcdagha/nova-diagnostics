@@ -27,6 +27,19 @@ const states = [],
 let online = true,
   checks = 0;
 globalThis.fetch = async (url, opts) => {
+  if (url === "https://api.resend.com/usage") {
+    assert.equal(opts.method, "GET");
+    assert.equal(opts.headers.Authorization, "Bearer mock");
+    return online
+      ? Response.json({
+          emails: {
+            daily: { limit: 100, used: 4 },
+            monthly: { limit: 3000, used: 6 },
+          },
+          rate_limit: 10,
+        })
+      : new Response(null, { status: 429 });
+  }
   if (opts.method === "GET") {
     checks++;
     assert.equal(
@@ -40,7 +53,11 @@ globalThis.fetch = async (url, opts) => {
   if (url.startsWith(config.SUPABASE_URL)) {
     const { action, args } = data;
     if (args.secret !== "mock") return new Response(null, { status: 403 });
-    if (action === "ready") assert.equal(args.whatsapp, online);
+    if (action === "ready") {
+      assert.equal(args.whatsapp, online);
+      assert.equal(args.usage.status, online ? 200 : 429);
+      if (online) assert.deepEqual(args.usage.daily, { limit: 100, used: 4 });
+    }
     if (action === "claim")
       return Response.json(online ? jobs.shift() || null : null);
     if (action === "finish") states.push(args.state);

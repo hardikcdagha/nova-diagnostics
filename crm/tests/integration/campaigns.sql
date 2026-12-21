@@ -8,7 +8,7 @@ do $$
 declare cid uuid; secret jsonb; a jsonb; b jsonb; j jsonb;
 begin
  select jsonb_build_object('secret',config.secret) into secret from crm_messaging.config;
- perform crm_dispatch('ready',secret||jsonb_build_object('email',true,'whatsapp',true));
+ perform crm_dispatch('ready',secret||jsonb_build_object('usage','{"status":200,"daily":{"limit":100,"used":4},"monthly":{"limit":3000,"used":6}}'::jsonb,'email',true,'whatsapp',true));
  set local role authenticated;
  begin
  perform crm_dispatch('claim',secret); raise exception 'worker access leaked';
@@ -31,7 +31,10 @@ begin
  update crm_records set stage='Withdrawn' where kind='consents' and title='One' and details->>'Channel'='Email';
  reset role;
  j:=crm_dispatch('claim',secret);
- if j?'skip' then j:=crm_dispatch('claim',secret);else assert crm_dispatch('claim',secret)?'skip';end if;
+ if j?'skip' then j:=crm_dispatch('claim',secret);else
+   update crm_messaging.email_attempts set reserved=reserved-interval '6 minutes';
+   assert crm_dispatch('claim',secret)?'skip';
+ end if;
  assert j->>'destination'='two@example.invalid';
  assert crm_dispatch('finish',secret||jsonb_build_object('id',j->>'id','state','accepted'))='true'::jsonb;
  assert crm_dispatch('claim',secret)='null'::jsonb;
@@ -41,10 +44,10 @@ begin
  a:=a||jsonb_build_object('channel','WhatsApp','id',gen_random_uuid());
  select a||jsonb_build_object('audience',jsonb_agg(p)) into a from jsonb_array_elements(crm_patient_campaign('patients',a)) p where (p->>'eligible')::boolean;
  perform crm_patient_campaign('schedule',a);
- perform crm_dispatch('ready',secret||jsonb_build_object('email',true,'whatsapp',false));
+ perform crm_dispatch('ready',secret||jsonb_build_object('usage','{"status":200,"daily":{"limit":100,"used":4},"monthly":{"limit":3000,"used":6}}'::jsonb,'email',true,'whatsapp',false));
  assert crm_dispatch('claim',secret)='null'::jsonb;
  assert (crm_patient_campaign('history')->'items' @> '[{"channel":"WhatsApp","pending":2}]');
- perform crm_dispatch('ready',secret||jsonb_build_object('email',true,'whatsapp',true));
+ perform crm_dispatch('ready',secret||jsonb_build_object('usage','{"status":200,"daily":{"limit":100,"used":4},"monthly":{"limit":3000,"used":6}}'::jsonb,'email',true,'whatsapp',true));
  update patients set mobile=null where full_name='One';
  j:=crm_dispatch('claim',secret);
  if j?'skip' then j:=crm_dispatch('claim',secret);end if;
@@ -80,6 +83,7 @@ begin
  end loop;
  assert crm_dispatch('claim',secret)='null'::jsonb;
  assert (select count(*) from crm_messaging.delivery where state='pending')=451;
+ update crm_messaging.email_attempts set reserved=reserved-interval '6 minutes';
  -- Email must continue when WhatsApp is capped.
  insert into crm_messaging.campaign(id,creator,channel,purpose,subject,body,due)
  values(gen_random_uuid(),auth.uid(),'Email','Marketing','Other','Test',now()) returning id into strict cid;

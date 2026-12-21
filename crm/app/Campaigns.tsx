@@ -26,6 +26,7 @@ type Job = {
 type Status = {
   items: Job[];
   email: boolean;
+  email_hold?: string;
   whatsapp: boolean;
   online: boolean;
 };
@@ -249,7 +250,18 @@ export default function Campaigns() {
             />
           </label>
           {mail ? (
-            <p>Leave blank to start with the next dispatch.</p>
+            <>
+              <p>
+                All email campaigns share 20 attempts per rolling 24 hours and
+                500 per rolling 30 days, at least five minutes apart. Messages
+                stay queued when capacity is reserved for reports and essential
+                email. Allow about 25 days for 500 recipients, longer if other
+                mail needs priority.
+              </p>
+              {status?.email_hold && (
+                <p role="status">Bulk email paused · {status.email_hold}</p>
+              )}
+            </>
           ) : (
             <p>
               All WhatsApp campaigns share a limit of 50 attempts in any 24

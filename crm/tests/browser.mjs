@@ -50,6 +50,7 @@ try {
       if (action === "history")
         json = {
           email: true,
+          email_hold: "Capacity reserved for reports and essential email",
           online: true,
           whatsapp: true,
           items: scheduled
@@ -264,6 +265,7 @@ try {
   await page.getByText("Recent requests").waitFor();
   await shot("desk");
   await click("Patient campaigns");
+  await page.getByText(/Bulk email paused/).waitFor();
   await page.getByText("One", { exact: false }).first().waitFor();
   await page.locator(".audience label").last().waitFor();
   await click("Select eligible on page");

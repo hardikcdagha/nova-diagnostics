@@ -10,7 +10,7 @@ for f in crm/tests/integration/base.sql supabase/migrations/*.sql crm/tests/inte
  if [[ "$f" == *crm_campaign_clock* ]]; then continue; fi
  run_sql "$f"
 done
-for f in crm/tests/integration/{roundtrip,campaigns}.sql;do
+for f in crm/tests/integration/{roundtrip,campaigns,email}.sql;do
  docker exec -i "$name" psql -qX -U postgres -v ON_ERROR_STOP=1 < "$f"
  echo "$f passed"
 done
@@ -34,3 +34,22 @@ wait "$first"
 test "$(sql -c "select count(*) from crm_messaging.delivery where state='sending'")" = 1
 test "$(sql -c "select count(*) from crm_messaging.delivery where state='pending'")" = 1
 echo 'Concurrent WhatsApp claims passed'
+sql <<'SQL'
+set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000001"}';
+update patients set email=id::text||'@example.invalid' where full_name like 'Concurrent %';
+insert into crm_records(workspace,title,kind,related,stage,details)
+ select 'nova',full_name,'consents','patients:'||id,'Granted',jsonb_build_object('Email',email,'Evidence','fixture','Channel','Email','Purpose','Marketing')
+ from patients where full_name like 'Concurrent %';
+select count(crm_patient_campaign('schedule',jsonb_build_object('id',gen_random_uuid(),'channel','Email','purpose','Marketing','body','Offer','subject','Test','audience',jsonb_build_array(jsonb_build_object('id',id,'destination',email)))))
+ from patients where full_name like 'Concurrent %';
+update crm_messaging.config set email_usage='{"status":200,"daily":{"limit":100,"used":25},"monthly":{"limit":3000,"used":100}}' where singleton;
+SQL
+test -z "$(sql -c "$claim")"
+sql -c "update crm_messaging.config set email_usage=jsonb_set(email_usage,'{daily,used}','24') where singleton"
+sql -c "begin; $claim; select pg_sleep(1); commit;" >/dev/null &
+first=$!
+sql -c "$claim" >/dev/null
+wait "$first"
+test "$(sql -c "select count(*) from crm_messaging.email_attempts")" = 1
+test "$(sql -c "select count(*) from crm_messaging.delivery d join crm_messaging.campaign c on c.id=d.campaign where c.channel='Email' and d.state='pending'")" = 1
+echo 'Email reserve and concurrent email claims passed'

@@ -5,6 +5,37 @@ const email = env("RESEND_API_KEY");
 const evolution = env("EVOLUTION_API_URL")?.replace(/\/+$/, "");
 const apiKey = env("EVOLUTION_API_KEY");
 const instance = encodeURIComponent(env("EVOLUTION_INSTANCE") || "");
+// Only expose aggregate counters to the authenticated scheduler.
+async function emailUsage() {
+  if (!email) return { status: 503 };
+  try {
+    const r = await fetch("https://api.resend.com/usage", {
+      method: "GET",
+      headers: { Authorization: "Bearer " + email },
+      redirect: "error",
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!r.ok) return { status: r.status };
+    const { emails, rate_limit } = await r.json();
+    function windowUsage(w) {
+      if (
+        !Number.isSafeInteger(w?.used) ||
+        w.used < 0 ||
+        !(w.limit === null || (Number.isSafeInteger(w.limit) && w.limit >= 0))
+      )
+        throw Error("Unknown quota");
+      return { used: w.used, limit: w.limit };
+    }
+    return {
+      status: 200,
+      daily: windowUsage(emails.daily),
+      monthly: windowUsage(emails.monthly),
+      rate: Number.isFinite(rate_limit) ? rate_limit : rate_limit?.limit,
+    };
+  } catch {
+    return { status: 503 };
+  }
+}
 async function connected() {
   if (!evolution || !apiKey || !instance) return false;
   try {
@@ -105,8 +136,8 @@ Deno.serve(async (req) => {
   } catch {
     return new Response(null, { status: 403 });
   }
-  const whatsapp = await connected();
-  await rpc("ready", { secret, email: !!email, whatsapp });
+  const [whatsapp, usage] = await Promise.all([connected(), emailUsage()]);
+  await rpc("ready", { secret, email: !!email, whatsapp, usage });
   const start = Date.now();
   for (let i = 0; i < 12 && Date.now() - start < 40000; i++) {
     const job = await rpc("claim", { secret });
