@@ -1,0 +1,8 @@
+{
+  "name": "nova-crm-checks",
+  "private": true,
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "playwright": "1.61.1"
+  }
+}
