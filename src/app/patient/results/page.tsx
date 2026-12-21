@@ -55,7 +55,7 @@ function ResultsInner() {
     if (!visit) return;
     setPdf({ phase: "loading" });
     try {
-      const { data: rep } = await patientSupabase.from("reports").select("report_number, patient_mobile").eq("report_number", visit.report_number).maybeSingle();
+      const { data: rep } = await patientSupabase.rpc("nova_my_reports").select("report_number, patient_mobile").eq("report_number", visit.report_number).maybeSingle();
       const {
         data: { session },
       } = await patientSupabase.auth.getSession();
@@ -87,7 +87,7 @@ function ResultsInner() {
           <EmptyState
             icon={<LineChart />}
             title={visits === null ? "On-screen results aren't available yet" : "This report isn't available"}
-            description={visits === null ? "Your PDF reports are still on the Reports page." : "It may have been withdrawn, or it belongs to a different email. Your other reports are on the Reports page."}
+            description={visits === null ? "Your PDF reports are still on the Reports page." : "It may have been withdrawn, or it belongs to a different account. Your other reports are on the Reports page."}
             action={<Button href="/patient/dashboard/">Back to reports</Button>}
           />
         </Card>

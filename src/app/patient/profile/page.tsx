@@ -180,7 +180,7 @@ function EmailCard({ user }: { user: PatientUser }) {
     const ok = await confirm({
       title: "Change your sign-in email?",
       description:
-        "Reports are matched to the email the lab has on file. After the change, ask the lab to use your new email for future reports. Reports sent to your old email will no longer show here.",
+        "Reports linked directly to your account will stay here. Reports linked only by your old email will no longer appear. Give the lab your updated email for future visits.",
       confirmLabel: "Send confirmation",
     });
     if (!ok) return;

@@ -99,6 +99,7 @@ export type LabVisit = {
   status: VisitStatus;
   report_id: string | null;
   published_at: string | null;
+  updated_at: string;
   created_at: string;
 };
 

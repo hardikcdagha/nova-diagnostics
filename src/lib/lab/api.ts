@@ -30,6 +30,9 @@ export function explain(error: { message?: string; code?: string } | null | unde
   if (/relation .* does not exist|schema cache|Could not find the (table|function)/i.test(m)) {
     return "Nova Lab isn't set up in the database yet. Ask for the Nova Lab migration to be applied.";
   }
+  if (m.includes("NOVA_PROFILE_CHANGED")) return "Check the patient’s name, email, mobile, date of birth and sex against the online profile. Select it again before saving.";
+  if (m.includes("NOVA_PATIENT_AMBIGUOUS")) return "The patient register has conflicting details. Check the existing records in Patients before trying again.";
+  if (m.includes("NOVA_ORDER_CHANGED")) return "This order changed while the report was being prepared. Reload and check the patient before publishing.";
   if (/pathologist/i.test(m)) return m;
   if (/cannot be (changed|deleted)|Add a refund/i.test(m)) return m;
   if (/duplicate key/i.test(m)) return "That code is already used. Choose another.";
@@ -214,6 +217,7 @@ export async function saveCentre(c: Partial<LabCentre> & { name: string }) {
 /* ---------- Registration ---------- */
 
 export type RegisterInput = {
+  online_profile_id?: string;
   patient_id?: string | null;
   patient_name: string;
   age_years?: number | null;
@@ -556,33 +560,21 @@ export async function publishReport(bundle: VisitBundle, pdf: Uint8Array, testLa
     console.error("[lab] upload", up.error.message);
     throw new LabError("The PDF couldn't be uploaded. Check your connection and try again.");
   }
-  const row = (mobile: string | null) => ({
-      report_number: number,
-      patient_id: v.patient_id,
-      patient_name: v.patient_name,
-      patient_mobile: mobile,
-      patient_email: v.email,
-      test_name: testLabel,
-      report_date: v.visit_date,
-      file_path: filePath,
-      token_hash: hash,
-      token: raw,
-      status: "ready",
-      uploaded_by: session.user.id,
+  // Commit the ready report, the visit and its account delivery together.
+  const { data: reportId, error } = await db.rpc("nova_publish_lab_report", {
+    p: {
+      visit_id: v.id, previous: v.report_id, updated_at: v.updated_at, lab_no: v.lab_no,
+      patient_id: v.patient_id, name: v.patient_name, mobile: v.mobile, email: v.email,
+      number, label: testLabel, hash, token: raw,
+    },
   });
-  let inserted = await db.from("reports").insert(row(v.mobile)).select("id").single();
-  // Older report tables require a mobile; save an empty one rather than refuse to publish.
-  if (inserted.error && !v.mobile && (inserted.error.code === "23502" || /null value/i.test(inserted.error.message))) {
-    inserted = await db.from("reports").insert(row("")).select("id").single();
+  if (error || !reportId) {
+    // A lost response can follow a committed transaction. Never delete a
+    // published PDF on a network failure with an unknown outcome.
+    if (error?.code && /^[0-9A-Z]{5}$/.test(error.code)) await db.storage.from("reports").remove([filePath]);
+    throw new LabError(explain(error, "Check the order’s publication status before trying again."));
   }
-  if (inserted.error) {
-    await db.storage.from("reports").remove([filePath]);
-    console.error("[lab] report insert", inserted.error.message);
-    throw new LabError("The report couldn't be saved, so nothing was published. Please try again.");
-  }
-  const reportId = (inserted.data as { id: string }).id;
-  await updateVisit(v.id, { status: "published", report_id: reportId, published_at: new Date().toISOString() });
-  return { reportId, reportNumber: number, token: raw };
+  return { reportId: reportId as string, reportNumber: number, token: raw };
 }
 
 /**

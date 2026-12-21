@@ -1,0 +1,288 @@
+// Run from the repository root. Uses an isolated throwaway PostgreSQL server.
+// No project credentials, production data, orders, notifications or exposed ports.
+import { spawn, execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+const container = "nova-check-" + randomUUID();
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+const db = (sql) =>
+  new Promise((resolve, reject) => {
+    const p = spawn("docker", [
+      "exec",
+      "-i",
+      container,
+      "psql",
+      "-XqAt",
+      "-U",
+      "postgres",
+      "-v",
+      "ON_ERROR_STOP=on",
+    ]);
+    let out = "",
+      err = "";
+    p.stdout.on("data", (s) => (out += s));
+    p.stderr.on("data", (s) => (err += s));
+    p.on("close", (code) => (code ? reject(Error(err)) : resolve(out.trim())));
+    p.stdin.end(sql);
+  });
+function migration(suffix) {
+  const dir = "supabase/migrations/";
+  return readFileSync(dir + readdirSync(dir).find((file) => file.endsWith(suffix + ".sql")), "utf8");
+}
+const staff = randomUUID(),
+  owner = randomUUID(),
+  other = randomUUID(),
+  test = randomUUID();
+const asUser = (id) => "set role authenticated;set mock.uid='" + id + "';";
+const asStaff = asUser(staff);
+try {
+  docker(
+    "run",
+    "-d",
+    "--rm",
+    "--name",
+    container,
+    "--network",
+    "none",
+    "--tmpfs",
+    "/var/lib/postgresql/data",
+    "-e",
+    "POSTGRES_HOST_AUTH_METHOD=trust",
+    "postgres:16-alpine",
+  );
+  for (let i = 0; i < 80; i++) {
+    try {
+      docker("exec", container, "pg_isready", "-U", "postgres", "-h", "127.0.0.1");
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  await db(`
+    create role anon; create role authenticated;
+    create schema auth; create schema nova_checkout;
+    grant usage on schema auth,nova_checkout to authenticated;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,phone text,phone_confirmed_at timestamptz,created_at timestamptz default now());
+    create function auth.uid() returns uuid language sql as $$select nullif(current_setting('mock.uid',true),'')::uuid$$;
+    create function auth.email() returns text language sql security definer as $$select email from auth.users where id=auth.uid()$$;
+    create table staff_users(user_id uuid,role text,active boolean);
+    create function is_staff_or_admin() returns boolean language sql stable security definer as $$select exists(select from public.staff_users where active and user_id=auth.uid())$$;
+    create table patients(id uuid primary key default gen_random_uuid(),full_name text not null,mobile text not null,email text,date_of_birth date,age int,gender text,normalized_mobile text,source text,last_seen_at timestamptz,updated_at timestamptz,created_at timestamptz default now());
+    create table reports(id uuid primary key default gen_random_uuid(),report_number text unique,patient_id uuid references patients,patient_name text,patient_mobile text not null,patient_email text,patient_age int,patient_dob date,patient_sex text,patient_address text,test_name text,report_date date,file_path text,token_hash text,token text,status text default 'ready',uploaded_by uuid,created_at timestamptz default now(),download_count int default 0,revoked_at timestamptz,expires_at timestamptz);
+    create table patient_details(owner_id uuid primary key,full_name text,mobile text,birth_date date,sex text);
+    create table patient_addresses(owner_id uuid,house text,building text,locality text,landmark text,pincode text);
+    create table home_collection_requests(id uuid primary key);
+    alter table reports enable row level security;alter table patients enable row level security;
+    grant select,insert,update on reports,patients to authenticated;
+    create policy staff_reports on reports for all to authenticated using(is_staff_or_admin());
+    create policy staff_patients on patients for all to authenticated using(is_staff_or_admin());
+    create policy reports_patient_read_own on reports for select to authenticated using(patient_email=auth.email());
+    ${migration("_nova_lab_core")}
+    ${migration("_lab_visit_birthdate")}
+    ${migration("_lab_number_format")}
+    ${migration("_lab_number_edit")}
+    ${migration("_lab_number_at_creation")}
+    ${migration("_patient_smart_report")}
+    ${migration("_verified_profile_autofill")}
+    ${migration("_verified_email_directory")}
+    begin;${migration("_linked_patient_orders")} commit;
+    insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
+    insert into staff_users values('${staff}','admin',true);
+    insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
+    insert into lab_tests(id,code,name,price_inr) values ('${test}','DEMO','Demo',240);
+    insert into lab_parameters(code,name,unit) values('EXAMPLE','Synthetic parameter','units');
+    insert into lab_test_components(test_id,parameter_id) select '${test}',id from lab_parameters where code='EXAMPLE';
+  `);
+
+  const order = {
+    online_profile_id: owner,
+    patient_name: "Mrs. Varshu",
+    age_years: 27,
+    date_of_birth: "1999-01-01",
+    sex: "female",
+    mobile: "9000000001",
+    email: "varshu@example.invalid",
+    tests: [{ test_id: test, price_inr: 240 }],
+  };
+  const reg = async (o = order, no = null) =>
+    JSON.parse(
+      await db(
+        asStaff +
+          `select ${no ? "lab_register_visit_as" : "lab_register_visit"}('${JSON.stringify(o)}'${no ? ",'" + no + "'" : ""});`,
+      ),
+    );
+  const visible = async (id) =>
+    JSON.parse(await db(asUser(id) + "select coalesce(json_agg(t),'[]') from nova_my_reports() t;"));
+  const history = async (id) => JSON.parse(await db(asUser(id) + "select patient_lab_history();"));
+  const count = async (table) => Number(await db("select count(*) from " + table));
+  const get = async (id) => JSON.parse(await db("select to_json(v) from lab_visits v where id='" + id + "'"));
+  const releaseData = async (id) => {
+    const v = await get(id),
+      number = "NOVA-" + randomUUID();
+    return {
+      visit_id: id,
+      previous: v.report_id,
+      updated_at: v.updated_at,
+      lab_no: v.lab_no,
+      patient_id: v.patient_id,
+      name: v.patient_name,
+      mobile: v.mobile,
+      email: v.email,
+      number,
+      label: "Demo",
+      hash: randomUUID(),
+      token: randomUUID(),
+    };
+  };
+  const publish = async (data, who = staff) =>
+    db(asUser(who) + "select nova_publish_lab_report('" + JSON.stringify(data) + "');");
+  await assert.rejects(
+    db(asUser(owner) + "select lab_register_visit('" + JSON.stringify(order) + "');"),
+    /Staff only/,
+  );
+  await assert.rejects(reg({ ...order, patient_name: "Mrs. Another" }), /NOVA_PROFILE_CHANGED/);
+  await assert.rejects(reg({ ...order, email: "other@example.invalid" }), /NOVA_PROFILE_CHANGED/);
+  await assert.rejects(reg({ ...order, sex: "male" }), /NOVA_PROFILE_CHANGED/);
+  await assert.rejects(reg({ ...order, patient_id: randomUUID() }), /NOVA_PROFILE_CHANGED/);
+  await assert.rejects(reg({ ...order, tests: [{ test_id: randomUUID() }] }), /Unknown test/);
+  assert.equal(await count("patients"), 0);
+  assert.equal(await count("nova_checkout.patient_accounts"), 0);
+  const [first, second] = await Promise.all([reg(), reg({ ...order, patient_name: "Varshu" })]);
+  const repeat = await reg(order, "NV-00006");
+  assert.equal(repeat.lab_no, "NV-00006");
+  const plain = await reg({ ...order, online_profile_id: null, patient_name: "VARSHU" });
+  const patients = await Promise.all(
+    [first, second, repeat, plain].map(async (v) => (await get(v.visit_id)).patient_id),
+  );
+  assert.equal(new Set(patients).size, 1);
+  assert(patients[0] && patients[0] !== owner);
+  assert.equal(await count("patients"), 1);
+  assert.equal(await count("lab_visits"), 4);
+  assert.equal(await count("nova_checkout.patient_accounts"), 1);
+  assert.deepEqual(await visible(owner), []);
+  assert.deepEqual(await history(owner), []);
+  console.log(
+    "PASS concurrent first visits, repeat orders, chosen number, title variants, mismatches and rollback.",
+  );
+  await db(
+    asStaff + "update lab_results set status='verified',value_num=7 where visit_id='" + first.visit_id + "'",
+  );
+  const ready = await releaseData(first.visit_id);
+  await assert.rejects(publish(ready, owner), /Staff only/);
+  await assert.rejects(publish({ ...ready, name: "Another" }), /NOVA_ORDER_CHANGED/);
+  assert.equal(await count("reports"), 0);
+  const report = await publish(ready);
+  assert.equal((await visible(owner))[0].id, report);
+  assert.equal((await history(owner))[0].visit_id, first.visit_id);
+  assert.equal((await history(owner))[0].results[0].value_num, 7);
+  assert.deepEqual(await visible(other), []);
+  assert.deepEqual(await visible(staff), []);
+  await assert.rejects(publish(ready), /NOVA_ORDER_CHANGED/);
+  assert.equal(await count("reports"), 1);
+  await db(
+    "update auth.users set email='new@example.invalid' where id='" +
+      owner +
+      "'; update auth.users set email='varshu@example.invalid' where id='" +
+      other +
+      "';",
+  );
+  assert.equal((await visible(owner))[0].id, report);
+  assert.equal((await history(owner)).length, 1);
+  assert.deepEqual(await visible(other), []);
+  assert.deepEqual(await history(other), []);
+  assert.equal(await db(asUser(other) + "select count(*) from reports"), "0");
+  assert.equal(await db(asUser(owner) + "select count(*) from reports"), "1");
+  await assert.rejects(
+    db(asUser(owner) + "select * from nova_checkout.patient_accounts"),
+    /permission denied/,
+  );
+  await assert.rejects(db("set role anon;select * from nova_my_reports()"), /permission denied/);
+  await db("update auth.users set email_confirmed_at=null where id='" + owner + "'");
+  assert.deepEqual(await visible(owner), []);
+  await db("update auth.users set email_confirmed_at=now() where id='" + owner + "'");
+  const corrected = await publish(await releaseData(first.visit_id));
+  assert.deepEqual(
+    (await visible(owner)).map((x) => x.id),
+    [corrected],
+  );
+  assert.deepEqual(await visible(other), []);
+  await db("update reports set revoked_at=now() where id='" + corrected + "'");
+  assert.deepEqual(await visible(owner), []);
+  assert.deepEqual(await history(owner), []);
+  await db(
+    "update reports set revoked_at=null,expires_at=now()-interval '1 minute' where id='" + corrected + "'",
+  );
+  assert.deepEqual(await visible(owner), []);
+  console.log(
+    "PASS publication, dashboard, results, account email change, unrelated user, corrections, revocation and expiry.",
+  );
+  assert.deepEqual(JSON.parse(await db(asUser(other) + "select nova_my_profile()")), { state: "unlinked" });
+  assert.equal(await count("nova_checkout.order_accounts"), 4);
+  await db(`update patient_details set mobile='9000000002' where owner_id='${owner}'`);
+  const changed = await reg({ ...order, mobile: "9000000002", email: "new@example.invalid" });
+  assert.equal((await get(changed.visit_id)).patient_id, patients[0]);
+  assert.equal(await count("patients"), 1);
+  const old = await db(
+    "insert into reports(report_number,patient_name,patient_mobile,patient_email,test_name,report_date) values('PRIOR','Varshu','9000000001','new@example.invalid','Test',current_date) returning id;",
+  );
+  assert.equal((await visible(owner))[0].id, old);
+  const otherPerson = {
+    ...order,
+    online_profile_id: null,
+    patient_name: "Mr. Another",
+    sex: "male",
+    date_of_birth: null,
+    email: "varshu@example.invalid",
+  };
+  const relative = await reg(otherPerson);
+  assert.notEqual((await get(relative.visit_id)).patient_id, patients[0]);
+  const otherRelease = await publish(await releaseData(relative.visit_id));
+  assert.deepEqual(
+    (await visible(other)).map((x) => x.id),
+    [otherRelease],
+  );
+  assert.deepEqual(
+    (await visible(owner)).map((x) => x.id),
+    [old],
+  );
+  const family = randomUUID();
+  await db(`insert into auth.users(id,email,email_confirmed_at) values('${family}','family@example.invalid',now());
+insert into patient_details(owner_id,full_name,mobile,sex) values('${family}','Another','9000000001','male');
+update patients set email='family@example.invalid' where full_name='Mr. Another';`);
+  const match = { ...otherPerson, email: "family@example.invalid", online_profile_id: family };
+  const existing = await reg(match);
+  assert.equal((await get(existing.visit_id)).patient_id, (await get(relative.visit_id)).patient_id);
+  assert.equal(await count("patients"), 2);
+  assert.deepEqual(await visible(family), []);
+  const existingRelease = await publish(await releaseData(existing.visit_id));
+  assert.deepEqual(
+    (await visible(family)).map((x) => x.id),
+    [existingRelease],
+  );
+  console.log(
+    "PASS same account after contact edits, shared family mobile, retained legacy delivery, existing chart reuse, no historical takeover.",
+  );
+  const third = randomUUID();
+  await db(`insert into auth.users(id,email,email_confirmed_at) values('${third}','third@example.invalid',now());
+insert into patient_details(owner_id,full_name,mobile,sex) values('${third}','Third','9000000004','male');
+insert into patients(full_name,mobile,email) values ('Mr. Third','9000000004','third@example.invalid'),('Third','9000000004','third@example.invalid');`);
+  const n = await count("lab_visits");
+  await assert.rejects(
+    reg({
+      ...match,
+      patient_name: "Third",
+      online_profile_id: third,
+      mobile: "9000000004",
+      email: "third@example.invalid",
+    }),
+    /NOVA_PATIENT_AMBIGUOUS/,
+  );
+  assert.equal(await count("lab_visits"), n);
+  console.log("PASS ambiguous match stops before a new chart or order.");
+} catch (e) {
+  console.error(e.message.slice(0, 520));
+  process.exitCode = 1;
+} finally {
+  docker("stop", container);
+}

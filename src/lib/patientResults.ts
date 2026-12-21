@@ -1,7 +1,7 @@
 /**
  * The signed-in patient's own verified Nova Lab results, from the
  * patient_lab_history() database function (published, ready reports linked to
- * their sign-in email only).
+ * their account or verified email).
  */
 import { hidesReference } from "@/lib/lab/logic";
 import { patientSupabase } from "@/lib/supabase/patientClient";

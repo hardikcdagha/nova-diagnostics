@@ -27,7 +27,7 @@ export default function PatientPrivacyPage() {
             <ul className="mt-4 grid gap-3 sm:grid-cols-3">
               {[
                 { icon: UserRound, title: "Your details", text: "Name, sign-in email and the mobile you added." },
-                { icon: FileText, title: "Report list", text: "Reports the lab linked to your email, and when you opened them." },
+                { icon: FileText, title: "Report list", text: "Reports the lab linked to your account, and when you opened them." },
                 { icon: Mail, title: "Sign-in history", text: "When you last signed in, to keep the account secure." },
               ].map(({ icon: Icon, title, text }) => (
                 <li key={title} className="rounded-lg border border-line bg-canvas p-4">
@@ -62,9 +62,8 @@ function ExportCard({ user }: { user: PatientUser }) {
   const download = async () => {
     setBusy(true);
     const { data, error } = await patientSupabase
-      .from("reports")
+      .rpc("nova_my_reports")
       .select("report_number, patient_name, test_name, report_date, download_count, created_at")
-      .eq("patient_email", user.email.toLowerCase())
       .eq("status", "ready")
       .order("report_date", { ascending: false });
     setBusy(false);

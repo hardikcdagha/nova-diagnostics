@@ -179,6 +179,7 @@ function LabRegisterForm() {
   const [sexFromName, setSexFromName] = useState(false);
   // True while the title in the name (Mr. / Mrs. / Miss / Master) was put there from the sex, so it follows the sex and age.
   const [autoTitle, setAutoTitle] = useState(false);
+  const [onlineProfile, setOnlineProfile] = useState<{ id: string; name: string; email: string; mobile: string } | null>(null);
   const [patientId, setPatientId] = useState<string | null>(null);
   // Earlier patients with the mobile being typed (a family can share one number).
   const [mobileHits, setMobileHits] = useState<QuickPerson[]>([]);
@@ -281,6 +282,7 @@ function LabRegisterForm() {
     void onlinePerson(portal).then((person) => {
       if (stale) return;
       setPatientId(null);
+      setOnlineProfile({ id: portal, name: person.name, email: person.email, mobile: person.mobile });
       setNameTyped(false);
       setMobileTyped(false);
       setP((x) => ({
@@ -830,6 +832,13 @@ function LabRegisterForm() {
     if (!p.sex) found.sex = "Choose the sex. Normal ranges depend on it.";
     if (p.mobile && !isValidIndianMobile(p.mobile)) found.mobile = "Enter a 10-digit mobile, or leave it blank.";
     if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim())) found.email = "Check the email.";
+    if (onlineProfile) {
+      if (normName(p.name) !== normName(onlineProfile.name)) found.name = "This name differs from the selected profile. Select the right patient or start a new order.";
+      if (!p.mobile || (onlineProfile.mobile && normalizeIndianMobile(p.mobile) !== onlineProfile.mobile)) {
+        found.mobile = onlineProfile.mobile ? "Use the selected profile’s mobile or ask the patient to update it first." : "Enter a mobile for this patient’s report.";
+      }
+      if (p.email.trim().toLowerCase() !== onlineProfile.email.toLowerCase()) found.email = "Use the verified email for this online profile.";
+    }
     if (!picked.length) found.tests = "Tick at least one test.";
     for (const x of picked) if (x.typed !== undefined && (x.typed.trim() === "" || Number.isNaN(Number(x.typed)))) found[`price-${x.test.id}`] = `Enter the price for ${x.test.name}, or 0.`;
     if (orderDate && orderDate > todayIST()) found.date = "Choose today or an earlier date.";
@@ -873,6 +882,7 @@ function LabRegisterForm() {
     setSaveError("");
     const input: RegisterInput = {
       patient_id: patientId,
+      ...(onlineProfile ? { online_profile_id: onlineProfile.id } : {}),
       // No title typed: Mr. / Mrs. / Miss / Master from the sex, so the report always has one.
       patient_name: withTitle(patientName(p.name), p.sex, ageForTitle(p)),
       // No age typed but a birthdate known from an earlier visit: work the age out from it.
@@ -1014,6 +1024,7 @@ function LabRegisterForm() {
     setSexFromName(false);
     setAutoTitle(false);
     setPatientId(null);
+    setOnlineProfile(null);
     setPicked([]);
     setDiscount("");
     setDiscountNote("");
@@ -1270,6 +1281,11 @@ function LabRegisterForm() {
           {/* Patient */}
           <Card>
             <h2 className="font-semibold text-fg">Patient and referrer</h2>
+            {onlineProfile && (
+              <p role="status" className="mt-2 break-words text-sm text-fg-muted">
+                Online profile · <strong>{onlineProfile.name}</strong> · {onlineProfile.email}. Check the patient’s identity before saving. Published reports will appear in this account.
+              </p>
+            )}
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="relative">
                 <Field id="rg-name" label="Full name" required error={err("name")}>
@@ -1432,7 +1448,7 @@ function LabRegisterForm() {
                 </div>
               </div>
               <div className="relative">
-                <Field id="rg-mobile" label="Mobile" optional hint="Type the number to see earlier patients with it." error={err("mobile")}>
+                <Field id="rg-mobile" label="Mobile" optional={!onlineProfile} required={!!onlineProfile} hint="Type the number to see earlier patients with it." error={err("mobile")}>
                   <Input
                     id="rg-mobile"
                     inputMode="tel"

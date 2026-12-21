@@ -6,8 +6,8 @@ import { PatientSelect } from "@/components/forms/PatientSelect";
  *
  * Security:
  * - Requires Supabase auth session; redirects to /patient/login if absent.
- * - Reports are fetched by patient_email = auth.email() (RLS-enforced server-side).
- * - Reports matched only by verified email — NOT by unverified mobile number.
+ * - The reports RPC scopes releases to the signed-in account with a verified
+ *   email fallback for older reports without an account link.
  * - Downloads use the fallback-report-lookup Edge Function (signed URL, 8-min TTL).
  * - Service role key is never used in frontend code.
  *
@@ -58,37 +58,56 @@ export default function PatientDashboardPage() {
   // Per-report download state keyed by report.id
   const [dlStates, setDlStates] = useState<Record<string, DlState>>({});
   const expiryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const email = user?.email ?? "";
+  const accountId = user?.id;
   // Reports made in Nova Lab can also be read on screen, with trends.
   const [smart, setSmart] = useState<Record<string, { visitId: string; flagged: number; total: number }>>();
   useEffect(() => {
-    if (!email) return;
+    if (!accountId) return;
     let active = true;
-    void loadLabHistory().then((visits) => {
-      if (!active) return;
-      if (!visits) return setSmart({});
-      setSmart(Object.fromEntries(visits.map((v) => [v.report_number, { visitId: v.visit_id, flagged: v.results.filter((r) => r.flag).length, total: v.results.length }])));
-    }).catch(() => {
-      if (active) setSmart({});
-    });
-    return () => { active = false; };
-  }, [email]);
-
-  useEffect(() => {
-    if (!email) return;
-    void (async () => {
-      const { data, error } = await supabase
-        .from("reports")
-        .select("id, report_number, patient_name, patient_mobile, test_name, report_date, status, download_count, created_at")
-        .eq("patient_email", email.trim().toLowerCase())
-        .eq("status", "ready")
-        .order("report_date", { ascending: false });
-
-      setLoadFailed(Boolean(error));
-      setReports(data ?? []);
-      setLoading(false);
-    })();
-  }, [email]);
+    let pending = false;
+    let lastList = "";
+    async function refresh() {
+      if (!active || pending || document.hidden) return;
+      pending = true;
+      try {
+        const { data, error } = await supabase.rpc("nova_my_reports");
+        if (!active) return;
+        if (error) throw error;
+        const items = (data ?? []) as PatientReport[];
+        setReports(items);
+        setLoading(false);
+        setLoadFailed(false);
+        // Avoid fetching complete results every time we check for a release.
+        const signature = JSON.stringify(items.map((r) => r.id));
+        if (signature !== lastList) {
+          const visits = await loadLabHistory();
+          if (!active) return;
+          if (visits) lastList = signature;
+          setSmart(Object.fromEntries((visits ?? []).map((v) => [
+            v.report_number,
+            { visitId: v.visit_id, flagged: v.results.filter((r) => r.flag).length, total: v.results.length },
+          ])));
+        }
+      } catch {
+        if (active && !lastList) {
+          setLoadFailed(true);
+          setLoading(false);
+        }
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [accountId]);
 
   // Clear all expiry timers on unmount
   useEffect(() => {
@@ -186,7 +205,7 @@ export default function PatientDashboardPage() {
           <EmptyState
             icon={<FileText />}
             title="No reports here yet"
-            description="Reports appear here once the lab links them to this email. If the lab sent you a report link, open it directly, or find a report by its number."
+            description="Your reports will appear here when the lab publishes them. If the lab sent you a report link, open it directly, or find a report by its number."
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <Button href="/reports" variant="secondary" icon={<FileSearch />}>
@@ -324,7 +343,7 @@ export default function PatientDashboardPage() {
         <PatientHelp />
       </div>
       <p className="text-center text-xs leading-5 text-fg-subtle">
-        Please discuss your results with your doctor. Reports are shown only for the email you signed in with.
+        Please discuss your results with your doctor. Only released reports linked to your account are shown.
       </p>
     </AccountFrame>
   );
