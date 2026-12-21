@@ -165,7 +165,10 @@ export async function onlineProfiles(term: string, profileKey?: string): Promise
 }
 
 export const portalKey = (id: string) => "online:" + id;
-export const portalHref = (id: string) => "/admin/lab/register/?portal=" + encodeURIComponent(id);
+// A fresh tab reads the fragment once. Within registration, the router
+// uses a search parameter to pick another person without reloading.
+export const portalHref = (id: string, source: "patients" | "register") =>
+  "/admin/lab/register/" + (source === "patients" ? "#" : "?") + "portal=" + encodeURIComponent(id);
 
 export async function onlinePerson(key: string): Promise<PersonDetails> {
   const [p] = await onlineProfiles("",key);
@@ -297,7 +300,7 @@ export function mergeQuick(visits: VisitLike[], reports: UploadedReport[], recor
       if (visits.some(v=>duplicatesProfile(rec,v.patient_name,v.mobile,v.email,v.date_of_birth,v.sex,v.address,v.age_years))) continue;
       const key=portalKey(rec.id);
       m.set(key, {key, name:rec.full_name,mobile:rec.mobile,detail:["Online profile",rec.age!=null ? rec.age+" Y" : "",rec.gender,rec.mobile].filter(Boolean).join(" · "),
-        last:istDay(rec.created_at),visits:0,reports:0,orderHref:portalHref(rec.id),hasVisit:false});
+        last:istDay(rec.created_at),visits:0,reports:0,orderHref:portalHref(rec.id, "register"),hasVisit:false});
       continue;
     }
     const key = personKey(rec.full_name, rec.mobile);

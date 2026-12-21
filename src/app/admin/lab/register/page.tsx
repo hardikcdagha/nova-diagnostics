@@ -111,7 +111,9 @@ function ageForTitle(x: { years: string; months: string; days: string; dob: stri
 function clearPrefillUrl() {
   // null, as in the Next docs, so the router notices the change. Passing the router's own saved
   // state made it skip the update and keep the old patient's address for the next New order.
-  if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  if (window.location.search || window.location.hash.startsWith("#portal=")) {
+    window.history.replaceState(null, "", window.location.pathname);
+  }
 }
 
 const GROUP_ORDER = ["Haematology", "Biochemistry", "Immunology", "Serology", "Clinical pathology"];
@@ -129,6 +131,11 @@ const STASH = "nova-new-order-prefill";
 
 function readArrival() {
   if (typeof window === "undefined") return { reload: false, first: "", stash: null as string | null };
+  // An online suggestion opens a clean register document. Its fragment
+  // stays in this tab and clears as soon as the staff lookup settles.
+  if (!window.location.search && /^#portal=[0-9a-f-]{36}$/i.test(window.location.hash)) {
+    return { reload: false, first: "", stash: window.location.hash.slice(1) };
+  }
   const doc = performance.getEntriesByType("navigation")[0];
   const first = doc ? new URL(doc.name).search : "";
   const reload = PREFILL.test(first) && first === window.location.search;

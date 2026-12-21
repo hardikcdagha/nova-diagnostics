@@ -282,7 +282,7 @@ export default function PatientsPage() {
   };
 
   const orderHref = (p: Person) =>
-    p.online ? portalHref(p.online.id) : p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
+    p.online ? portalHref(p.online.id, "patients") : p.visits[0] ? `/admin/lab/register/?from=${p.visits[0].id}` : p.record ? `/admin/lab/register/?patient=${p.record.id}` : `/admin/lab/register/?${new URLSearchParams({ name: p.name, ...(mobile10(p.mobile) ? { mobile: mobile10(p.mobile)! } : {}) })}`;
   const balanceOf = (v: Visit) => {
     const inv = Array.isArray(v.lab_invoices) ? v.lab_invoices[0] : v.lab_invoices;
     return inv ? (balances[inv.id] ?? 0) : 0;
