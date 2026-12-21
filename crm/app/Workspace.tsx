@@ -1,7 +1,14 @@
 "use client";
+import Campaigns from "./Campaigns";
+import Select from "./Select";
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import {
-  Orbit,
+  Eye,
+  EyeOff,
+  ArrowUpRight,
+  UserRound,
+  X,
+  Clock3,
   ArrowRight,
   Menu,
   LogOut,
@@ -42,16 +49,8 @@ import Requests from "./Requests";
 import Reminders from "./Reminders";
 import Analytics from "./Analytics";
 import Editor from "./Editor";
-import "./crm.css";
+import Brand from "./Brand";
 export type Staff = { id: string; email: string; name: string; role: string };
-function Logo() {
-  return (
-    <div className="crmLogo">
-      <Orbit size={32} />
-      {nova ? "Nova" : company} <span>CRM</span>
-    </div>
-  );
-}
 export default function Workspace({
   Content,
 }: {
@@ -61,6 +60,7 @@ export default function Workspace({
     [busy, wait] = useState(true),
     [error, fail] = useState("");
   const generation = useRef(0);
+  const [reveal, show] = useState(false);
   async function verify() {
     const n = ++generation.current;
     const {
@@ -151,50 +151,72 @@ export default function Workspace({
       <Desk key={user.id} user={user} logout={logout} />
     );
   return (
-    <main className="novaCRM crmLogin">
-      <section>
-        <Logo />
-        <div className="crmArt">
-          <i />
-          <i />
-          <i />
-          <i />
-          <Orbit size={86} />
-        </div>
-        <div>
-          <small>{company}</small>
-          <h1>One place for every follow-up.</h1>
-        </div>
-      </section>
-      <form onSubmit={login}>
-        <small>STAFF ACCESS</small>
-        <h1>Sign in to CRM</h1>
-        <p>Use your {company} staff credentials.</p>
-        <label>
-          Work email
-          <input required autoComplete="username" type="email" name="email" />
-        </label>
-        <label>
-          Password
-          <input
-            required
-            autoComplete="current-password"
-            type="password"
-            name="password"
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>
-          {busy ? "Checking access…" : "Sign in"}
-          <ArrowRight size={17} />
-        </button>
+    <div className="novaCRM">
+      <header className="nova-header">
+        <Brand />
         {nova && (
-          <p>
-            <a href="/portal/">Patient support →</a>
-          </p>
+          <nav className="topPill">
+            <a href="/portal/">
+              <UserRound size={18} />
+              Patient support
+            </a>
+            <a className="siteLink" href="https://www.novadiagnosticslab.com/">
+              Visit website <ArrowUpRight size={17} />
+            </a>
+          </nav>
         )}
-      </form>
-    </main>
+      </header>
+      <main className="crmLogin">
+        <form onSubmit={login}>
+          <small className="crumb">
+            Nova CRM <ChevronRight size={14} />
+            <span>Staff access</span>
+          </small>
+          <h1>Sign in to CRM</h1>
+          <p>Use your {company} staff credentials.</p>
+          <label>
+            Work email
+            <input
+              required
+              autoComplete="username"
+              type="email"
+              name="email"
+              placeholder="you@example.com"
+            />
+          </label>
+          <label htmlFor="crm-password">Password</label>
+          <div className="secret">
+            <input
+              id="crm-password"
+              required
+              autoComplete="current-password"
+              type={reveal ? "text" : "password"}
+              name="password"
+              placeholder="Enter your password"
+            />
+            <button
+              type="button"
+              onClick={() => show(!reveal)}
+              aria-label={reveal ? "Hide password" : "Show password"}
+            >
+              {reveal ? <EyeOff size={19} /> : <Eye size={19} />}
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <button className="primary" disabled={busy}>
+            {busy ? "Checking access…" : "Sign in"}
+            <ArrowRight size={19} />
+          </button>
+        </form>
+        {nova && (
+          <figure className="labScene" aria-label="Nova Diagnostics laboratory">
+            <figcaption>
+              <span>Nova Diagnostics</span>Vashi, Navi Mumbai
+            </figcaption>
+          </figure>
+        )}
+      </main>
+    </div>
   );
 }
 const groups = [
@@ -226,6 +248,7 @@ const groups = [
       "calls",
       "consents",
       "campaigns",
+      ...(nova ? ["Patient campaigns"] : []),
       "support",
     ],
   },
@@ -249,13 +272,55 @@ const groups = [
 function Desk({ user, logout }: { user: Staff; logout: () => void }) {
   const [view, setView] = useState("Overview"),
     [open, menu] = useState(false),
-    [dark, theme] = useState(false),
+    [dark, theme] = useState(true),
     [version, refresh] = useState(0),
     [editing, edit] = useState<Item>(),
     [search, find] = useState("");
   const admin = user.role === "admin";
+  const tabs = nova
+    ? [
+        "Overview",
+        "enquiry",
+        "home",
+        "patients",
+        "tasks",
+        ...(admin ? ["Patient campaigns"] : []),
+        "Calendar",
+        "deals",
+        "Analytics",
+      ]
+    : [
+        "Overview",
+        "leads",
+        "contacts",
+        "tasks",
+        "Calendar",
+        "deals",
+        "Analytics",
+      ];
+  const directory = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) directory.current?.showModal();
+    else directory.current?.close();
+  }, [open]);
+  useEffect(() => {
+    const read = () => {
+      const v = location.hash.slice(1).replaceAll("%20", " ");
+      if (
+        groups.some((g) => g.keys.includes(v)) &&
+        (admin ||
+          (!modules[v]?.admin && v !== "staff" && v !== "Patient campaigns"))
+      )
+        setView(v);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, [admin]);
+
   function go(k: string) {
     menu(false);
+    history.replaceState(null, "", "#" + encodeURIComponent(k));
     setView(k);
     find("");
     edit(undefined);
@@ -277,25 +342,27 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
   const current = search.trim() ? "Search" : view;
   const add = modules[current] ? current : "tasks";
   return (
-    <div className={"novaCRM crmDesk" + (dark ? " night" : "")}>
-      {open && (
-        <button
-          aria-label="Close menu"
-          className="scrim"
-          onClick={() => menu(false)}
-        />
-      )}
-      <aside className={open ? "shown" : ""}>
-        <Logo />
+    <div className={"novaCRM crmDesk" + (dark ? "" : " light")}>
+      <dialog
+        className="directory"
+        ref={directory}
+        onCancel={() => menu(false)}
+        aria-label="CRM directory"
+      >
+        <div className="row">
+          <h2>Menu</h2>
+          <button aria-label="Close menu" onClick={() => menu(false)}>
+            <X size={20} />
+          </button>
+        </div>
         <nav>
-          {nova && (
-            <a className="opsLink" href="/admin/">
-              Nova operations <ChevronRight size={15} />
-            </a>
-          )}
           {groups.map(({ title, icon: Icon, keys }) => {
             const visible = keys.filter(
-              (k) => admin || (!modules[k]?.admin && k !== "staff"),
+              (k) =>
+                admin ||
+                (!modules[k]?.admin &&
+                  k !== "staff" &&
+                  k !== "Patient campaigns"),
             );
             return (
               visible.length > 0 && (
@@ -319,32 +386,23 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
             );
           })}
         </nav>
+        <p>
+          {user.name} · {user.role}
+        </p>
         <button onClick={logout} title="Sign out">
           <LogOut size={17} />
           Sign out
         </button>
-      </aside>
-      <main>
-        <header>
-          <button
-            className="mobileMenu"
-            aria-label="Open menu"
-            onClick={() => menu(true)}
-          >
-            <Menu />
-          </button>
-          <label className="search">
-            <Search size={18} />
-            <input
-              aria-label="Global search"
-              id="crm-search"
-              type="search"
-              placeholder="Search across CRM"
-              value={search}
-              onChange={(e) => find(e.target.value)}
-            />
-            <kbd>⌘ K</kbd>
-          </label>
+      </dialog>
+      <header className="nova-header">
+        <Brand />
+        <div className="topPill">
+          {nova && (
+            <a href="/admin/" className="operationsLink">
+              <HeartPulse size={18} />
+              Nova operations
+            </a>
+          )}
           <Reminders edit={edit} version={version} />
           <button aria-label="Refresh" onClick={() => refresh((v) => v + 1)}>
             <RefreshCw size={17} />
@@ -352,13 +410,25 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
           <button aria-label="Toggle theme" onClick={() => theme(!dark)}>
             {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <b title={user.role}>{user.name}</b>
-        </header>
+          <button aria-label="Open menu" onClick={() => menu(true)}>
+            Menu <Menu size={19} />
+          </button>
+        </div>
+      </header>
+      <main>
         <article>
-          <div className="row">
+          <div className="row titleRow">
             <div>
-              <small>
-                {company} · {day()}
+              <small className="crumb">
+                Nova CRM <ChevronRight size={14} />
+                <span>
+                  {new Date(day() + "T12:00:00").toLocaleDateString("en-IN", {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
               </small>
               <h1>{label(current)}</h1>
             </div>
@@ -370,7 +440,35 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
               {add === "tasks" ? "New task" : "Add record"}
             </button>
           </div>
-          {current === "Customer requests" ? (
+          <label className="search">
+            <Search size={20} />
+            <input
+              aria-label="Global search"
+              id="crm-search"
+              type="search"
+              placeholder="Search across CRM"
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
+            <kbd>⌘ K</kbd>
+          </label>
+          <nav className="tabs" aria-label="Quick views">
+            {(!tabs.includes(current) && current !== "Search"
+              ? [current, ...tabs]
+              : tabs
+            ).map((k) => (
+              <button
+                key={k}
+                aria-current={current === k ? "page" : undefined}
+                onClick={() => go(k)}
+              >
+                {label(k)}
+              </button>
+            ))}
+          </nav>
+          {current === "Patient campaigns" && admin && nova ? (
+            <Campaigns />
+          ) : current === "Customer requests" ? (
             <Requests key={version} client={db} staff />
           ) : (
             <Board
@@ -469,7 +567,11 @@ function Board({
         fail("");
         const keys = global
           ? [...Object.keys(modules), ...Object.keys(feeds)].filter(
-              (k) => admin || (!modules[k]?.admin && k !== "staff"),
+              (k) =>
+                admin ||
+                (!modules[k]?.admin &&
+                  k !== "staff" &&
+                  k !== "Patient campaigns"),
             )
           : calendar
             ? ["events", "tasks", "home"]
@@ -540,7 +642,11 @@ function Board({
                 q = q.not("stage", "in", '("Won","Lost")');
               if (overview && k === "leads")
                 q = q.in("stage", ["New", "Contacted", "Qualified"]);
-              if ((overview && k !== "tasks") || analytics) q = q.range(0, 0);
+              if ((overview && k !== "tasks") || analytics)
+                q = q.range(
+                  0,
+                  overview && ["home", "enquiry"].includes(k) ? 3 : 0,
+                );
               if (global) q = q.range(0, 4);
               const { data, error, count } = await q;
               return {
@@ -650,7 +756,7 @@ function Board({
   return (
     <>
       {single && (
-        <div className="tools">
+        <div className="tools filters">
           <input
             type="search"
             placeholder={"Filter " + label(view).toLowerCase()}
@@ -662,7 +768,7 @@ function Board({
             }}
           />
           {modules[view] && (
-            <select
+            <Select
               aria-label="Work filter"
               value={scope}
               onChange={(e) => {
@@ -675,10 +781,10 @@ function Board({
               <option value="today">Due today</option>
               <option value="overdue">Overdue</option>
               <option value="stale">Unchanged for 7 days</option>
-            </select>
+            </Select>
           )}
           {stages(view).length > 0 && (
-            <select
+            <Select
               aria-label="Status"
               value={stage}
               onChange={(e) => {
@@ -690,7 +796,7 @@ function Board({
               {stages(view).map((s) => (
                 <option key={s}>{s}</option>
               ))}
-            </select>
+            </Select>
           )}
           {modules[view] && (
             <button
@@ -749,7 +855,7 @@ function Board({
             <>
               <h2>
                 <CheckSquare />
-                Open tasks · earliest due first
+                Open tasks
               </h2>
               {by("tasks").some((t) => t.due && t.due <= day()) && (
                 <p role="status">Tasks due today or overdue need attention.</p>
@@ -764,6 +870,23 @@ function Board({
               <button onClick={() => go("tasks")}>
                 View all tasks <ArrowRight size={15} />
               </button>
+              {nova && (
+                <>
+                  <h2>
+                    <Clock3 />
+                    Recent requests
+                  </h2>
+                  {list(
+                    [...by("enquiry"), ...by("home")]
+                      .sort((a, b) =>
+                        b.details.created_at.localeCompare(
+                          a.details.created_at,
+                        ),
+                      )
+                      .slice(0, 5),
+                  )}
+                </>
+              )}
             </>
           ) : analytics ? (
             nova ? (

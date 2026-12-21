@@ -1,3 +1,4 @@
+import Select from "./Select";
 import { useState } from "react";
 import { db, org, type Item } from "./model";
 
@@ -41,7 +42,7 @@ export function Assistant({ apply }: { apply: (body: string) => void }) {
         sending.
       </p>
       <div className="tools">
-        <select
+        <Select
           aria-label="Draft topic"
           value={intent}
           onChange={(e) => choose(e.target.value)}
@@ -50,7 +51,7 @@ export function Assistant({ apply }: { apply: (body: string) => void }) {
           <option value="appointment">Appointment</option>
           <option value="feedback">Feedback</option>
           <option value="renewal">Renewal</option>
-        </select>
+        </Select>
         <button type="button" disabled={busy} onClick={draft}>
           {busy ? "Writing…" : "Generate AI draft"}
         </button>

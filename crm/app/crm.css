@@ -1,85 +1,162 @@
+* {
+  box-sizing: border-box;
+}
+body.crmBody {
+  margin: 0;
+  --font-inter: var(--font-sans);
+  --color-fg-inverse: #291a22;
+}
+.crmBody :where(button, input, select, textarea, dialog) {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+}
+.crmBody :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.crmBody button {
+  cursor: pointer;
+}
+.crmBody svg {
+  flex-shrink: 0;
+}
+.crmBody .nova-header {
+  padding: 18px 4.2vw;
+  background: var(--color-canvas);
+}
+.crmBody .topPill {
+  display: flex;
+  align-items: center;
+  background: #20141b;
+  color: #fff6eb;
+  border: 1px solid #543843;
+  border-radius: 99px;
+  padding: 4px 11px;
+  gap: 2px;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.crmBody .topPill :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 11px 14px;
+  min-height: 44px;
+  font-weight: 550;
+  border-radius: 999px;
+  color: inherit;
+}
+.crmBody .topPill :is(a, button):hover {
+  background: #432c37;
+  color: #f6b79f;
+}
 .novaCRM {
-  --bg: #f4f7f9;
-  --paper: #fff;
-  --ink: #12293a;
-  --dim: #587081;
-  --edge: #dce5e9;
-  --accent: #00756c;
-  --pale: #e2f6f1;
+  --bg: var(--color-canvas);
+  --paper: var(--color-surface);
+  --dim: var(--color-fg-muted);
+  --ink: var(--color-fg);
+  --edge: var(--color-line);
+  --accent: var(--color-primary);
+  --pale: var(--color-surface-muted);
+  min-height: 100dvh;
   background: var(--bg);
   color: var(--ink);
   font:
-    14px/1.5 var(--font-inter),
+    400 16px/1.48 "Nova Host",
     sans-serif;
-  min-height: 100dvh;
-  &.night {
-    --bg: #0e1c27;
-    --paper: #182d39;
-    --ink: #f3f9fb;
-    --dim: #b4c6d2;
-    --edge: #304856;
-    --accent: #72e1d4;
-    --pale: #183e42;
-    color-scheme: dark;
+  letter-spacing: -0.015em;
+  &.light {
+    color-scheme: light;
+    --color-canvas: #fff8ef;
+    --color-surface: #fffdf9;
+    --color-surface-sunken: #fffefa;
+    --color-fg: #291a22;
+    --color-fg-muted: #653d4d;
+    --color-fg-subtle: #745462;
+    --color-line: #d6bdb9;
+    --color-line-input: #9a7278;
+    --color-primary: #833c43;
+    --color-surface-muted: #f6e5df;
+    --color-focus: #893a45;
   }
-  & h1,
-  & h2 {
-    color: inherit;
-    letter-spacing: -0.04em;
-    font:
-      600 32px/1.18 var(--font-inter),
-      sans-serif;
-    margin: 7px 0;
+  &.light .nova-header {
+    background: #291a22;
+  }
+  & h1 {
+    margin: 16px 0 10px;
+    font-weight: 560;
   }
   & h2 {
-    font-size: 20px;
+    font-size: clamp(21px, 2.1vw, 29px);
     display: flex;
     align-items: center;
-    gap: 9px;
-    margin: 24px 0 15px;
+    gap: 10px;
+    margin: 30px 0 16px;
     overflow-wrap: anywhere;
+  }
+  & h2 svg {
+    color: var(--accent);
+    width: 21px;
   }
   & p,
   & em {
     color: var(--dim);
     font-style: normal;
-    margin: 10px 0;
+    margin: 12px 0;
   }
   & em {
     display: block;
-    font-size: 12px;
+    font-size: 14px;
     margin: 3px 0;
   }
   & small {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 10px;
-    letter-spacing: 0.13em;
-    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.065em;
+    font-weight: 500;
     color: var(--accent);
     text-transform: uppercase;
   }
+  & .crumb {
+    color: var(--ink);
+    gap: 7px;
+  }
+  & .crumb span {
+    color: var(--accent);
+  }
+  & .crumb svg {
+    color: var(--dim);
+  }
   & button,
-  .tools,
-  .row,
-  header,
-  .crmLogo,
-  .search {
+  & .tools,
+  & .row,
+  & .search,
+  & .opsLink {
     display: flex;
     align-items: center;
     gap: 9px;
   }
-  & button {
-    padding: 9px 12px;
-    border-radius: 9px;
-    font-size: 13px;
+  & button,
+  & .opsLink {
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 15px;
     font-weight: 550;
+    letter-spacing: -0.02em;
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s;
+    transition:
+      background 0.18s,
+      color 0.18s;
   }
-  & button:hover {
+  & button:hover,
+  & .opsLink:hover {
     background: var(--pale);
     color: var(--accent);
   }
@@ -88,114 +165,118 @@
     cursor: default;
   }
   & button.primary {
-    background: #00756c;
-    color: white;
+    background: var(--accent);
+    color: var(--bg);
     justify-content: center;
-    padding: 12px 18px;
+    padding: 13px 21px;
     white-space: nowrap;
   }
   & button.primary:hover {
-    background: #00564f;
+    background: var(--color-primary-hover);
+    color: #291a22;
   }
   & label {
     display: block;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 530;
     margin: 15px 0;
   }
   & input,
   & select,
   & textarea {
     display: block;
-    border: 1px solid var(--edge);
+    border: 1px solid var(--color-line-input);
+    background: var(--color-surface-sunken);
     color: var(--ink);
-    background: var(--paper);
-    padding: 11px 12px;
-    border-radius: 9px;
+    padding: 13px 15px;
+    border-radius: 14px;
     width: 100%;
-    margin-top: 6px;
+    margin-top: 7px;
     font:
-      400 14px/1.5 var(--font-inter),
+      400 16px/1.4 "Nova Host",
       sans-serif;
     min-width: 0;
   }
   & :focus-visible {
-    outline: 2px solid #20ad9d;
-    outline-offset: 2px;
+    outline: 2px solid var(--color-focus);
+    outline-offset: 3px;
   }
   & [role="alert"] {
-    background: #ffe8e5;
-    color: #942c22;
-    padding: 12px;
-    border-radius: 10px;
-  }
-  & .crmLogo {
-    font-size: 23px;
-    font-weight: 650;
-    letter-spacing: -0.05em;
-  }
-  & .crmLogo span,
-  & .crmLogo svg {
-    color: #64e2ca;
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+    padding: 13px;
+    border-radius: 12px;
   }
   & .row {
     justify-content: space-between;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
     flex-wrap: wrap;
   }
   & .tools {
     display: flex;
     flex-wrap: wrap;
-    margin: 14px 0;
+    margin: 16px 0;
+    gap: 12px;
   }
   & .tools :is(input, select) {
     width: auto;
     max-width: 100%;
     margin: 0;
   }
-  & .tools button:not(.primary) {
-    border: 1px solid var(--edge);
+  & .tools button:not(.primary),
+  & .opsLink {
+    border: 1px solid var(--color-line-input);
+    color: var(--accent);
   }
   & .panel {
-    background: var(--paper);
-    border-radius: 16px;
-    border: 1px solid var(--edge);
-    overflow: hidden;
-    box-shadow: 0 3px 7px #132b3804;
+    border-block: 1px solid var(--edge);
+    overflow-wrap: anywhere;
   }
   & .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(139px, 1fr));
+    border-bottom: 1px solid var(--edge);
+    padding: 12px 0;
   }
   & .tiles button {
     display: block;
-    padding: 18px;
+    position: relative;
+    padding: 14px 19px;
+    border-radius: 15px;
+  }
+  & .tiles button:after {
+    content: "↗";
+    position: absolute;
+    right: 15px;
+    bottom: 24px;
+    color: var(--accent);
+    font-size: 18px;
+  }
+  & .tiles .panel {
+    border: 0;
   }
   & .tiles strong {
-    font-size: 28px;
+    font-size: 36px;
     letter-spacing: -0.05em;
-  }
-  & .tiles button:first-child {
-    background: #006f67;
-    color: white;
-  }
-  & .tiles button:first-child em {
-    color: #c0f7ed;
+    font-weight: 520;
+    font-variant-numeric: tabular-nums;
   }
   & .metrics,
   & .empty {
-    padding: 22px;
+    padding: 20px 0;
   }
   & .metrics p {
     display: flex;
     justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
   }
   & .entry {
     width: 100%;
     border-radius: 0;
-    padding: 15px 18px;
+    padding: 16px 5px;
     overflow-wrap: anywhere;
+    gap: 20px;
   }
   & .entry + .entry {
     border-top: 1px solid var(--edge);
@@ -204,21 +285,31 @@
     flex: 1;
     min-width: 0;
   }
-  & mark {
-    background: var(--pale);
+  & .entry strong {
+    font-size: 18px;
+    letter-spacing: -0.028em;
+    font-weight: 550;
+  }
+  & .entry svg {
     color: var(--accent);
-    font-size: 11px;
-    border-radius: 12px;
-    padding: 4px 9px;
+  }
+  & mark {
+    display: inline-block;
+    background: var(--pale);
+    color: var(--ink);
+    font-size: 14px;
+    border-radius: 99px;
+    padding: 7px 15px;
   }
   & .lanes {
     display: grid;
-    grid-template-columns: repeat(5, minmax(245px, 1fr));
+    grid-template-columns: repeat(5, minmax(220px, 1fr));
     overflow: auto;
     gap: 14px;
   }
   & .lanes .entry {
     display: block;
+    cursor: grab;
   }
   & .lanes .entry svg {
     display: none;
@@ -228,33 +319,38 @@
     inset: 0 0 0 auto;
     margin: 0;
     background: var(--paper);
+    border-left: 1px solid var(--edge);
     color: var(--ink);
-    padding: 26px;
-    width: min(100%, 530px);
+    padding: clamp(18px, 3vw, 38px);
+    width: min(100%, 580px);
     max-width: none;
     height: 100dvh;
     max-height: none;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  & dialog::backdrop,
-  & .scrim {
-    background: #00182970;
-    backdrop-filter: blur(3px);
+  & dialog::backdrop {
+    background: #180c13aa;
+    backdrop-filter: blur(4px);
   }
   & .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0 10px;
+    gap: 0 12px;
   }
   & .pair label {
     min-width: 0;
     margin: 6px 0;
   }
+  & dl,
+  & dd {
+    margin: 0;
+  }
   & dl > div {
     display: grid;
     grid-template-columns: 40% 1fr;
     gap: 8px;
-    padding: 9px 0;
+    padding: 10px 0;
     border-bottom: 1px solid var(--edge);
     overflow-wrap: anywhere;
   }
@@ -262,206 +358,291 @@
     color: var(--dim);
     text-transform: capitalize;
   }
-  & .printCopy,
-  & .mobileMenu {
+  & .printCopy {
     display: none;
+  }
+  & details summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  & details .choices,
+  & details .flex {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  & details button {
+    color: var(--accent);
+    border: 1px solid var(--edge);
+    margin: 4px 0;
+  }
+  & details button[aria-pressed="true"] {
+    background: var(--pale);
   }
 }
 .crmLogin {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  background: white;
-  & section {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background: radial-gradient(ellipse at 70% 40%, #126365, #0a2a39 66%);
-    padding: 7%;
-    color: white;
-    overflow: hidden;
-  }
-  & section small {
-    color: #77dacc;
-  }
-  & section h1 {
-    max-width: 440px;
-    font-size: clamp(32px, 4vw, 64px);
-  }
-  & form {
-    align-self: center;
-    justify-self: center;
-    width: min(82%, 405px);
-    padding: 42px 0;
-  }
-  & form p {
-    margin-bottom: 30px;
-  }
-  & form button {
-    margin-top: 25px;
-    width: 100%;
-  }
-  & .crmArt {
-    width: min(30vw, 38vh);
-    aspect-ratio: 1;
-    margin: 40px auto;
-    position: relative;
-    display: grid;
-    place-items: center;
-    color: #93f9dd;
-  }
-  & i {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    border: 1px solid #8fffe28f;
-    box-shadow: inset 0 0 38px #58f6ca23;
-  }
-  & i:nth-child(2) {
-    inset: 8% -8% -8% 8%;
-  }
-  & i:nth-child(3) {
-    inset: 14%;
-  }
-  & i:nth-child(4) {
-    inset: -8% 8% 8% -8%;
-  }
+  grid-template-columns: minmax(330px, 435px) 1fr;
+  align-items: center;
+  gap: clamp(55px, 8vw, 140px);
+  width: min(83%, 1170px);
+  margin: clamp(48px, 9vh, 140px) auto 0;
+  padding-bottom: 65px;
 }
-.crmDesk {
-  display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  & aside {
-    background: #0d2937;
-    color: white;
-    display: flex;
-    flex-direction: column;
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    padding: 20px 14px;
-  }
-  & aside .crmLogo {
-    padding: 0 9px 19px;
-  }
-  & nav {
-    overflow: auto;
-    flex: 1;
-    scrollbar-width: thin;
-    scrollbar-color: #325363 transparent;
-  }
-  & nav small {
-    color: #81bcbf;
-    margin: 20px 8px 7px;
-  }
-  & nav button {
-    width: 100%;
-    justify-content: space-between;
-    color: #dce8ed;
-    font-weight: 450;
-    padding: 8px 12px;
-  }
-  & nav button[aria-current],
-  & aside button:hover {
-    background: #214755;
-    color: #85f3d8;
-  }
-  & header {
-    background: var(--paper);
-    border-bottom: 1px solid var(--edge);
-    padding: 10px 3%;
-    min-height: 72px;
-  }
-  & header b {
-    max-width: 180px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  & .search {
-    display: flex;
-    flex: 1;
-    max-width: 490px;
-    background: var(--bg);
-    border-radius: 10px;
-    margin: 0 auto 0 0;
-    padding: 0 12px;
-    color: var(--dim);
-    min-width: 0;
-  }
-  & .search input {
-    background: transparent;
-    border: 0;
-    margin: 0;
-    padding: 11px 0;
-    flex: 1;
-  }
-  & kbd {
-    font-size: 11px;
-  }
-  & article {
-    padding: 34px 4%;
-    max-width: 1490px;
-    margin: auto;
-  }
+.crmLogin h1 {
+  margin: 20px 0 12px;
 }
-@media (max-width: 830px) {
-  .crmLogin,
-  .crmDesk {
-    display: block;
+.crmLogin form > p {
+  margin: 0 0 32px;
+  font-size: 17px;
+}
+.crmLogin form > label {
+  margin: 21px 0 7px;
+}
+.crmLogin input {
+  padding: 16px 18px;
+}
+.crmLogin .secret {
+  position: relative;
+}
+.crmLogin .secret input {
+  padding-right: 58px;
+}
+.crmLogin .secret button {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--accent);
+  padding: 12px;
+}
+.crmLogin button.primary {
+  width: 100%;
+  justify-content: space-between;
+  margin-top: 29px;
+  padding: 16px 24px;
+  font-size: 17px;
+}
+.labScene {
+  margin: 0;
+  min-height: clamp(455px, 61vh, 710px);
+  display: flex;
+  align-items: flex-end;
+  border-radius: 30px;
+  background:
+    linear-gradient(0deg, #1d1119dd, transparent 37%),
+    url("/images/nova-lab-hero.webp") 52% center/cover;
+}
+.labScene figcaption {
+  padding: 30px 34px;
+  font-size: 15px;
+}
+.labScene figcaption span {
+  display: block;
+  font-size: 25px;
+  letter-spacing: -0.04em;
+  font-weight: 530;
+}
+.crmDesk article {
+  width: min(86%, 1180px);
+  margin: clamp(32px, 5.2vh, 85px) auto 0;
+  padding-bottom: 80px;
+}
+.crmDesk .titleRow {
+  align-items: flex-end;
+  margin-bottom: 24px;
+}
+.crmDesk .titleRow h1 {
+  margin-bottom: 0;
+}
+.crmDesk .search {
+  max-width: 725px;
+  background: var(--color-surface-sunken);
+  padding: 1px 17px;
+  display: flex;
+  border: 1px solid var(--color-line-input);
+  border-radius: 15px;
+  color: var(--accent);
+}
+.crmDesk .search input {
+  flex: 1;
+  border: 0;
+  background: none;
+  margin: 0;
+  padding: 14px 4px;
+  outline: none;
+}
+.crmDesk .search:focus-within {
+  outline: 2px solid var(--color-focus);
+}
+.crmDesk kbd {
+  color: var(--dim);
+  font-size: 13px;
+}
+.tabs {
+  display: flex;
+  gap: clamp(10px, 1.9vw, 30px);
+  border-bottom: 1px solid var(--edge);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.novaCRM .tabs button {
+  border-radius: 0;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: 16px;
+  padding: 12px 6px 14px;
+  border-bottom: 2px solid transparent;
+}
+.novaCRM .tabs button[aria-current] {
+  font-weight: 600;
+  border-color: var(--accent);
+}
+.crmDesk .alerts section {
+  position: absolute;
+  top: 85%;
+  right: 4%;
+  width: min(380px, 94vw);
+  z-index: 5;
+  padding: 18px;
+  max-height: 65vh;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 18px 64px #160b1080;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+}
+.crmDesk .directory {
+  width: min(92vw, 900px);
+  height: fit-content;
+  max-height: 91dvh;
+  inset: 0;
+  margin: auto;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+}
+.directory h2 {
+  margin: 0;
+}
+.directory nav {
+  columns: 3;
+  column-gap: 32px;
+}
+.directory nav > div {
+  break-inside: avoid;
+  margin-bottom: 24px;
+}
+.directory small {
+  margin-bottom: 12px;
+}
+.directory nav button {
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+  width: 100%;
+  padding: 8px 0;
+  justify-content: space-between;
+}
+.directory nav button[aria-current] {
+  color: var(--accent);
+}
+@media (max-width: 900px) {
+  .directory nav {
+    columns: 2;
   }
-  .crmLogin section {
-    padding: 25px;
+  .crmLogin {
+    grid-template-columns: 1fr;
+    width: min(88%, 480px);
   }
-  .crmLogin section > div:not(.crmLogo),
-  .crmDesk aside,
-  .crmDesk header b,
-  .crmDesk kbd {
+  .labScene {
     display: none;
   }
-  .crmLogin form {
-    margin: auto;
+  .crmDesk article {
+    width: 92%;
   }
-  .crmDesk aside.shown {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 240px;
-    display: flex;
-    z-index: 12;
+  .crmBody .topPill :is(button, a) {
+    padding: 8px 10px;
   }
-  .crmDesk .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 11;
+}
+@media (max-width: 660px) {
+  .crmBody .nova-header {
+    padding: 14px 4%;
   }
-  .crmDesk .mobileMenu {
-    display: flex;
+  .crmBody .topPill {
+    font-size: 14px;
+    padding: 2px 6px;
   }
-  .crmDesk header {
-    gap: 3px;
+  .crmBody .topPill .siteLink,
+  .crmBody .topPill button[aria-label="Refresh"],
+  .crmBody .topPill button[aria-label="Toggle theme"] {
+    display: none;
   }
-  .crmDesk h1 {
-    font-size: 25px;
+  .crmBody .topPill .operationsLink {
+    font-size: 0;
+    gap: 0;
   }
-  .crmDesk .entry {
-    padding: 11px;
+  .crmBody .topPill :is(button, a) {
+    padding: 8px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .crmDesk .tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .crmDesk .tiles button {
+    padding: 8px;
+  }
+  .crmDesk .tiles button:after {
+    display: none;
+  }
+  .crmDesk .tiles em {
+    font-size: 13px;
+  }
+  .crmDesk .tiles strong {
+    font-size: 27px;
+  }
+  .novaCRM .entry {
+    gap: 6px;
     flex-wrap: wrap;
   }
-  .crmDesk .entry span:first-child {
-    min-width: 110px;
+  .novaCRM .entry span:first-child {
+    min-width: 96px;
+  }
+  .novaCRM .entry strong {
+    font-size: 16px;
+  }
+  .novaCRM .entry mark {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .crmDesk .titleRow {
+    align-items: center;
+  }
+  .crmDesk .titleRow button {
+    padding: 10px 14px;
+  }
+  .directory nav {
+    columns: 1;
+  }
+  .crmLogin form > p {
+    font-size: 16px;
   }
 }
 @media print {
-  .crmDesk {
-    display: block;
+  .crmBody,
+  .crmDesk,
+  .crmDesk dialog {
+    color-scheme: light;
     background: white;
     color: black;
   }
   .crmDesk > main,
-  .crmDesk aside,
+  .crmDesk header,
   .crmDesk dialog > :not(.printCopy) {
     display: none;
   }
-  .crmDesk dialog {
+  .crmDesk dialog[open] {
     position: static;
     width: 100%;
     height: auto;
@@ -473,88 +654,164 @@
     display: block;
     white-space: pre-wrap;
   }
+  .crmDesk .printCopy p {
+    color: black;
+  }
 }
-* {
-  box-sizing: border-box;
+.crmBody .crmSelect {
+  display: block;
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 7px;
 }
-body,
-dl,
-dd {
+.crmBody .crmSelect > select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 42px;
+  margin: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.crmBody .crmSelect > svg {
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 12px;
+  color: var(--color-fg-subtle);
+  width: 16px;
+  height: 16px;
+}
+.crmBody :is(.tools, .topPill) > .crmSelect {
   margin: 0;
 }
-.novaCRM :where(button, input, select, textarea, dialog) {
-  font: inherit;
-  color: inherit;
-  border: none;
-  background: none;
+.crmBody .operationsBar .crmSelect select {
+  padding-right: 42px;
 }
-button {
-  cursor: pointer;
+.crmDesk .filters {
+  gap: 12px;
+  margin: 24px 0;
 }
-svg {
-  flex-shrink: 0;
+.crmDesk .filters input {
+  flex: 1 1 190px;
 }
-.crmDesk .alerts section {
-  position: absolute;
-  top: 66px;
-  right: 3%;
-  width: min(380px, 94vw);
-  z-index: 5;
-  padding: 18px;
-  max-height: 65vh;
-  overflow: auto;
-  box-shadow: 0 18px 64px #00193026;
+.crmDesk .filters :is(input, select, button) {
+  min-height: 50px;
 }
-.crmDesk .lanes button[draggable="true"] {
-  cursor: grab;
+.crmDesk .filters button {
+  color: var(--ink);
 }
-@media (max-width: 500px) {
-  .crmDesk header button {
-    padding: 8px;
+@media (max-width: 660px) {
+  .crmDesk .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
-  .crmDesk .search {
-    padding: 0 7px;
+  .crmDesk .filters input {
+    grid-column: 1/-1;
+    width: 100%;
   }
-  .crmDesk .search input {
-    font-size: 12px;
+  .crmDesk .filters .crmSelect select {
+    width: 100%;
+    padding-left: 12px;
+    padding-right: 36px;
+  }
+  .crmDesk .filters button {
+    justify-content: center;
+    padding: 9px;
+  }
+  .crmDesk .tiles em {
+    display: flex;
+    align-items: flex-end;
+    min-height: 39px;
+  }
+  .crmDesk .titleRow {
+    position: relative;
+    min-height: 78px;
+  }
+  .crmDesk .titleRow button {
+    position: absolute;
+    bottom: 1px;
+    right: 0;
+    font-size: 14px;
+  }
+  .crmDesk .titleRow h1 {
+    max-width: calc(92vw - 133px);
+    overflow-wrap: anywhere;
+    font-size: clamp(26px, 7vw, 34px);
+    margin-top: 20px;
+  }
+  .crmDesk .titleRow > div {
+    width: 100%;
+  }
+  .crmDesk .titleRow .crumb {
+    font-size: 11px;
   }
 }
-.novaCRM .opsLink {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #006e67;
-  color: white;
-  padding: 11px;
-  border-radius: 8px;
-  font-size: 13px;
-  text-decoration: none;
-  font-weight: 600;
+@media (forced-colors: active) {
+  .crmBody .crmSelect > select {
+    appearance: auto;
+  }
+  .crmBody .crmSelect > svg {
+    display: none;
+  }
 }
-.novaCRM details summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.novaCRM details.panel {
-  margin: 10px 0;
-}
-.novaCRM details .choices,
-.novaCRM details .flex {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.novaCRM details button {
-  color: var(--accent);
-  border: 1px solid var(--edge);
-  margin: 4px 0;
-}
-.novaCRM details button[aria-pressed="true"] {
-  background: var(--pale);
-}
-.novaCRM details button:disabled {
-  opacity: 0.45;
-}
-.novaCRM .metrics {
+.crmDesk .campaign {
+  margin: 32px 0;
   overflow-wrap: anywhere;
+  & .campaignGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5%;
+    margin: 20px 0;
+  }
+  & .campaignGrid > div {
+    min-width: 0;
+  }
+  & .tools {
+    flex-wrap: wrap;
+  }
+  & [aria-pressed="true"] {
+    background: var(--pale);
+    color: var(--accent);
+  }
+  & .audience {
+    max-height: 340px;
+    overflow: auto;
+    margin: 16px 0;
+  }
+  & .audience label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--color-line-input);
+  }
+  & input[type="checkbox"] {
+    width: 19px;
+    height: 19px;
+    min-height: 0;
+    flex: none;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  & label:has(:disabled[type="checkbox"]) {
+    color: var(--dim);
+  }
+  & .campaignJob {
+    border-top: 1px solid var(--color-line-input);
+    padding: 16px 0;
+    flex-wrap: wrap;
+  }
+  & .primary {
+    margin-bottom: 44px;
+  }
+  @media (max-width: 760px) {
+    & .campaignGrid {
+      grid-template-columns: 100%;
+      gap: 15px;
+    }
+  }
 }

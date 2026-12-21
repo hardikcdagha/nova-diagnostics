@@ -4,7 +4,7 @@ import { patientSupabase as client } from "@/lib/supabase/patientClient";
 import Bookings from "./Bookings";
 import Requests from "../Requests";
 import { nova } from "../tenant";
-import "../crm.css";
+import Brand from "../Brand";
 export default function Portal() {
   const [id, set] = useState(""),
     [busy, wait] = useState(true),
@@ -34,6 +34,12 @@ export default function Portal() {
   if (!nova) return null;
   return (
     <main className="novaCRM">
+      <header className="nova-header">
+        <Brand />
+        <nav className="topPill">
+          <a href="https://www.novadiagnosticslab.com/">Visit website ↗</a>
+        </nav>
+      </header>
       <article style={{ maxWidth: 720, margin: "auto", padding: "48px 5%" }}>
         <small>Nova Diagnostics</small>
         <h1>Patient support</h1>

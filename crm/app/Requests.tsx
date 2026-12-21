@@ -1,4 +1,5 @@
 "use client";
+import Select from "./Select";
 import { useEffect, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 type Ticket = {
@@ -132,11 +133,11 @@ export default function Requests({
               </label>
               <label>
                 Status
-                <select name="status" defaultValue={r.status}>
+                <Select name="status" defaultValue={r.status}>
                   {["Open", "In progress", "Resolved"].map((x) => (
                     <option key={x}>{x}</option>
                   ))}
-                </select>
+                </Select>
               </label>
               <button className="primary" disabled={busy}>
                 Publish reply

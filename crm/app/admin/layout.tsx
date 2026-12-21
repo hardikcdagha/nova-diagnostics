@@ -1,4 +1,5 @@
 "use client";
+import Select from "../Select";
 import { usePathname } from "next/navigation";
 import { StaffContext } from "@/components/admin/AdminLayoutShell";
 import {
@@ -11,6 +12,7 @@ import Workspace from "../Workspace";
 import { nova } from "../tenant";
 import { operations } from "../operations";
 import "./operations.css";
+import Brand from "../Brand";
 export default function Operations({
   children,
 }: {
@@ -50,28 +52,31 @@ export default function Operations({
             <FeedbackProvider>
               <AdminEmailProvider>
                 <NewOrderShortcut />
-                <header className="operationsBar print:hidden">
-                  <button onClick={() => location.assign("/")}>
-                    ← Nova CRM
-                  </button>
-                  <a href="/admin/">Operations</a>
-                  <select
-                    aria-label="Open workflow"
-                    value={path.slice(7)}
-                    onChange={(e) => {
-                      if (e.target.value)
-                        location.assign("/admin/" + e.target.value + "/");
-                    }}
-                  >
-                    <option value="">Choose workflow</option>
-                    {links.map(([title, url]) => (
-                      <option value={url} key={url}>
-                        {title}
-                      </option>
-                    ))}
-                  </select>
-                  <AdminComposeEmailButton />
-                  <button onClick={logout}>Sign out</button>
+                <header className="nova-header print:hidden">
+                  <Brand />
+                  <div className="operationsBar topPill">
+                    <button onClick={() => location.assign("/")}>
+                      ← Nova CRM
+                    </button>
+                    <a href="/admin/">Operations</a>
+                    <Select
+                      aria-label="Open workflow"
+                      value={path.slice(7)}
+                      onChange={(e) => {
+                        if (e.target.value)
+                          location.assign("/admin/" + e.target.value + "/");
+                      }}
+                    >
+                      <option value="">Choose workflow</option>
+                      {links.map(([title, url]) => (
+                        <option value={url} key={url}>
+                          {title}
+                        </option>
+                      ))}
+                    </Select>
+                    <AdminComposeEmailButton />
+                    <button onClick={logout}>Sign out</button>
+                  </div>
                 </header>
                 <main
                   id="main"
@@ -81,17 +86,16 @@ export default function Operations({
                     <p>Administrator access required.</p>
                   ) : path === "/admin" ? (
                     <>
-                      <h1 className="mb-6 text-3xl font-semibold">
-                        Nova operations
-                      </h1>
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <p className="opsKicker">NOVA CRM　›　WORKSPACE</p>
+                      <h1>Nova operations</h1>
+                      <div className="opsDirectory">
                         {links.map(([title, url]) => (
                           <a
-                            className="rounded-xl border border-line bg-white p-5 font-semibold hover:text-accent"
+                            className="opsRoute"
                             key={url}
                             href={"/admin/" + url + "/"}
                           >
-                            {title} →
+                            {title} <span>↗</span>
                           </a>
                         ))}
                       </div>

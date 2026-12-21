@@ -35,6 +35,7 @@ try {
     },
     prescription_requests: { ...enquiry, full_name: "Sample prescription" },
   };
+  let scheduled;
   let order;
   const tickets = [];
   let active = false,
@@ -44,6 +45,50 @@ try {
       u = new URL(req.url()),
       path = u.pathname;
     let json = [];
+    if (path.endsWith("crm_patient_campaign")) {
+      const { action, args } = req.postDataJSON();
+      if (action === "history")
+        json = {
+          email: true,
+          online: true,
+          templates: [
+            {
+              name: "promo",
+              language: "en",
+              purpose: "Marketing",
+              body: "Offer text",
+            },
+          ],
+          items: scheduled
+            ? [
+                {
+                  ...scheduled,
+                  pending: 2,
+                  total: 2,
+                  accepted: 0,
+                  skipped: 0,
+                  failed: 0,
+                  uncertain: 0,
+                },
+              ]
+            : [],
+        };
+      if (action === "patients")
+        json = ["One", "Two", "Three", "Four"].map((full_name, i) => ({
+          id: String(i),
+          full_name,
+          destination: (i === 3 ? 0 : i) + "@example.invalid",
+          eligible: i !== 2,
+        }));
+      if (action === "schedule") {
+        scheduled = args;
+        json = args.id;
+      }
+      if (action === "cancel") {
+        scheduled = null;
+        json = true;
+      }
+    }
     if (path.endsWith("lab_tests"))
       json = [
         {
@@ -184,15 +229,110 @@ try {
     r.fulfill({ json: { draft: "Synthetic draft" } }),
   );
   await page.goto(base);
+  const shot = async (name) => {
+    if (process.env.CRM_PREVIEW) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => r(true))),
+          ),
+      );
+      await page.screenshot({ path: "/tmp/qa-" + name + ".png" });
+    }
+  };
+  await shot("login");
   await page.getByLabel("Work email").fill(user.email);
-  await page.getByLabel("Password").fill("fixture-only");
-  const click = (name) =>
-    page.getByRole("button", { name, exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill("fixture-only");
+  const click = async (name) => {
+    const target = page.getByRole("button", { name, exact: true });
+    if (
+      [
+        "Leads",
+        "Prescription requests",
+        "Customer requests",
+        "Communications",
+        "Lab visits",
+      ].includes(name) &&
+      !(await target.count())
+    )
+      await page.getByRole("button", { name: "Open menu" }).click();
+    await target.click();
+  };
+
   await click("Sign in");
   await page.getByText("An active Nova staff account is required.").waitFor();
   active = true;
   await click("Sign in");
   await page.getByText("Overview", { exact: true }).last().waitFor();
+  await page.getByText("Recent requests").waitFor();
+  await shot("desk");
+  await click("Patient campaigns");
+  await page.getByText("One", { exact: false }).first().waitFor();
+  await page.locator(".audience label").last().waitFor();
+  await click("Select eligible on page");
+  await page.getByText("Recipients · 2 of 500 selected").waitFor();
+  await page.getByLabel("Email subject").fill("Special offer");
+  await page.locator(".campaign textarea").fill("Offer text");
+  await page.getByLabel("Schedule in India time").fill("2030-12-24T13:00");
+  await shot("campaign");
+  await click("Review campaign");
+  await click("Schedule · 2");
+  await page.getByText("Campaign queued.", { exact: false }).waitFor();
+  assert.equal(scheduled.due, "2030-12-24T07:30:00.000Z");
+  assert.equal(scheduled.audience.length, 2);
+  page.once("dialog", (d) => d.accept());
+  await click("Cancel pending");
+  await page.getByText("Pending messages cancelled.").waitFor();
+  await click("WhatsApp");
+  await page
+    .getByLabel("Approved WhatsApp template")
+    .selectOption({ index: 1 });
+  assert.equal(
+    await page.locator(".campaign textarea").inputValue(),
+    "Offer text",
+  );
+  await page.setViewportSize({ width: 390, height: 790 });
+  await shot("whatsapp");
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1220, height: 820 });
+  await click("Tasks");
+  await page.getByLabel("Work filter").waitFor();
+  for (const width of [1257, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 790 });
+    await shot("tasks" + width);
+    const controls = await page.locator(".filters select").all();
+    assert.equal(controls.length, 2);
+    for (const select of controls) {
+      const metrics = await select.evaluate((el) => {
+        const box = el.getBoundingClientRect(),
+          arrow = el.nextElementSibling.getBoundingClientRect();
+        return [
+          getComputedStyle(el).appearance,
+          box.right - arrow.right,
+          Math.abs(box.top + box.height / 2 - arrow.top - arrow.height / 2),
+          parseFloat(getComputedStyle(el).paddingRight),
+          document.documentElement.scrollWidth - innerWidth,
+        ];
+      });
+      assert(
+        metrics[0] === "none" &&
+          metrics[1] >= 11 &&
+          metrics[2] < 1 &&
+          metrics[3] >= 36 &&
+          metrics[4] <= 0,
+        JSON.stringify(metrics),
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1220, height: 820 });
+  await page.getByLabel("Work filter").selectOption("stale");
+  await page.getByLabel("Status", { exact: true }).selectOption("Completed");
+  await click("Overview");
   await click("New task");
   await page.getByLabel("Name or title").fill("Sample follow-up");
   await click("Save changes");
@@ -268,6 +408,7 @@ try {
   await click("Close");
   await page.getByRole("link", { name: "Nova operations" }).click();
   await page.getByRole("heading", { name: "Nova operations" }).waitFor();
+  await shot("ops");
   const destinations = await page
     .locator("main a")
     .evaluateAll((nodes) => nodes.map((x) => x.href));
@@ -286,6 +427,7 @@ try {
       url.endsWith("/lab/register/") &&
       new URL(base).hostname === "127.0.0.1"
     ) {
+      await shot("registration");
       await page.locator("#rg-name").fill("Synthetic example");
       await page.locator("#rg-sex").selectOption({ index: 1 });
       await page.getByText("Fixture test", { exact: true }).first().click();
@@ -310,7 +452,7 @@ try {
   }
   await page.goto(base + "portal/");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByLabel("Password").fill("fixture-only");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-only");
   await click("Sign in");
   await page.locator("summary").filter({ hasText: "Sample booking" }).click();
   await page.getByText(/Balance.*93/).waitFor();
@@ -340,6 +482,7 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  await shot("mobile");
   await click("Open menu");
   await click("Sign out");
   await page.getByLabel("Work email").waitFor();

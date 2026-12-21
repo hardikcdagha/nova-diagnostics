@@ -141,7 +141,7 @@ export const modules: Record<string, Module> = {
   consents: moduleOf(
     "Contact preferences",
     "Unknown|Granted|Declined|Withdrawn",
-    "Channel|Purpose|Email|Evidence|Recorded date",
+    "Channel|Purpose|Email|Phone|Evidence|Recorded date",
   ),
   fields: moduleOf("Custom fields", "Active|Disabled", "Module", false, true),
   rules: moduleOf(

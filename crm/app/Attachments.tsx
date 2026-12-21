@@ -1,3 +1,4 @@
+import Select from "./Select";
 import { useState, useEffect, type FormEvent } from "react";
 import { db, org, type Item, money } from "./model";
 type Version = { version_id: number; filename: string; created_at: string };
@@ -167,11 +168,11 @@ export function Receipt({ r, saved }: { r: Item; saved: () => void }) {
       </label>
       <label>
         Method
-        <select name="method">
+        <Select name="method">
           {["Cash", "UPI", "Bank transfer", "Card", "Cheque"].map((m) => (
             <option key={m}>{m}</option>
           ))}
-        </select>
+        </Select>
       </label>
       <label>
         Receipt reference

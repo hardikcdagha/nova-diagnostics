@@ -1,28 +1,90 @@
 @import "../../../src/app/globals.css";
 @source "../../../src";
 @source "./";
-.operationsBar {
+.crmBody .operationsBar select {
+  max-width: 195px;
+  border-radius: 99px;
+  padding: 10px 14px;
+  background: var(--color-surface-muted);
+  font-size: 15px;
+}
+.crmBody .operationsBar > a {
+  display: none;
+}
+.opsKicker {
+  color: var(--color-accent);
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  font-size: 13px;
+  margin-top: 24px;
+}
+.opsDirectory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  column-gap: 46px;
+  margin-top: 40px;
+}
+.opsRoute {
+  font-size: 19px;
+  font-weight: 520;
+  border-top: 1px solid var(--color-line);
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  padding: 16px 4%;
-  background: #0d2937;
-  color: white;
-  font-size: 14px;
+  padding: 20px 4px;
 }
-.operationsBar button:first-child {
-  font-weight: 700;
-  color: #85f3d8;
+.opsRoute span,
+.opsRoute:hover {
+  color: var(--color-accent);
 }
-.operationsBar select {
-  background: #214755;
-  padding: 8px;
-  border-radius: 8px;
-  margin-right: auto;
+.crmBody .bg-white:not(.printCopy) {
+  background-color: var(--color-surface);
+}
+.crmBody :is(.bg-primary, .bg-accent, .bg-success, .bg-danger).text-white {
+  color: var(--color-canvas);
+}
+.crmBody .bg-ink-950 {
+  background: var(--color-surface-sunken);
+}
+.crmBody .text-ink-950,
+.crmBody .text-ink-900 {
+  color: var(--color-fg);
+}
+.crmBody .bg-ink-50 {
+  background: var(--color-surface-muted);
+}
+.crmBody .text-teal-600 {
+  color: var(--color-accent);
+}
+.crmBody .text-fg-inverse {
+  color: #291a22;
+}
+.crmBody .operationsBar button {
+  color: #fff6eb;
+  background: none;
+  border: 0;
+}
+@media (max-width: 820px) {
+  .crmBody:has(.operationsBar) .nova-header {
+    flex-wrap: wrap;
+    position: static;
+  }
+  .crmBody .operationsBar {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 20px;
+  }
+  .crmBody .operationsBar select {
+    max-width: 155px;
+  }
 }
 @media print {
-  .operationsBar {
+  .crmBody header.nova-header {
     display: none;
+  }
+  .crmBody {
+    color-scheme: light;
+    background: white;
+    color: black;
   }
 }

@@ -1,3 +1,4 @@
+import Select from "./Select";
 import { Assistant, Delivery } from "./Outreach";
 import { Attachments, Receipt, Renew } from "./Attachments";
 import { nova } from "./tenant";
@@ -175,14 +176,14 @@ export default function Editor({
   const status = (
     <label>
       Status
-      <select
+      <Select
         value={r.stage}
         onChange={(e) => update({ stage: e.target.value })}
       >
         {Array.from(new Set([initial.stage, ...stages(kind)])).map((s) => (
           <option key={s}>{s}</option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   const printable = ["quotes", "invoices"].includes(kind);
@@ -297,8 +298,26 @@ export default function Editor({
             ].map((k) => (
               <label key={k}>
                 {k}
-                {k === "Billing period" && kind === "subscriptions" ? (
-                  <select
+                {kind === "consents" && (k === "Channel" || k === "Purpose") ? (
+                  <Select
+                    value={details[k] || ""}
+                    required
+                    onChange={(e) => detail(k, e.target.value)}
+                  >
+                    <option value="">Choose {k}</option>
+                    {[
+                      ...new Set([
+                        ...(k === "Channel"
+                          ? ["Email", "WhatsApp", "Phone", "SMS"]
+                          : ["Marketing", "Service"]),
+                        ...(details[k] ? [details[k]] : []),
+                      ]),
+                    ].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </Select>
+                ) : k === "Billing period" && kind === "subscriptions" ? (
+                  <Select
                     value={details[k] || ""}
                     required
                     onChange={(e) => detail(k, e.target.value)}
@@ -307,9 +326,9 @@ export default function Editor({
                     <option>Monthly</option>
                     <option>Quarterly</option>
                     <option>Yearly</option>
-                  </select>
+                  </Select>
                 ) : k === "Repeat" && kind === "tasks" ? (
-                  <select
+                  <Select
                     value={details[k] || ""}
                     onChange={(e) => detail(k, e.target.value)}
                   >
@@ -317,7 +336,7 @@ export default function Editor({
                     <option>Daily</option>
                     <option>Weekly</option>
                     <option>Monthly</option>
-                  </select>
+                  </Select>
                 ) : k === "Body" ? (
                   <textarea
                     rows={6}
@@ -325,7 +344,7 @@ export default function Editor({
                     onChange={(e) => detail(k, e.target.value)}
                   />
                 ) : k === "Module" && mod.admin ? (
-                  <select
+                  <Select
                     required
                     value={details.Module || ""}
                     onChange={(e) =>
@@ -352,9 +371,9 @@ export default function Editor({
                           {label(m)}
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 ) : k === "When stage becomes" && kind === "rules" ? (
-                  <select
+                  <Select
                     required
                     value={details[k] || ""}
                     onChange={(e) => detail(k, e.target.value)}
@@ -363,7 +382,7 @@ export default function Editor({
                     {modules[details.Module]?.stages?.map((s) => (
                       <option key={s}>{s}</option>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
                   <input
                     readOnly={
@@ -510,7 +529,11 @@ export default function Editor({
                                       details.mobile || details.Phone || "",
                                     Direction: "Outbound",
                                   }
-                                : { Purpose: "Marketing" }),
+                                : {
+                                    Purpose: "Marketing",
+                                    Phone:
+                                      details.mobile || details.Phone || "",
+                                  }),
                             },
                           }
                         : k === "leads" || k === "contacts"

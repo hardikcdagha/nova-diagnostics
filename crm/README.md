@@ -16,7 +16,25 @@ The CRM runs at https://crm.novadiagnosticslab.com on its own Cloudflare Worker.
 
 For a one-off email, create a Communications draft with channel Email, subject as the title, email address and body. Reopen it and review before sending. The AI draft tool uses a fixed topic and sends no CRM record text to the model. Replace all placeholders manually. A provider acceptance is not delivery confirmation. If delivery is uncertain, check the provider before retrying.
 
-For campaigns set Audience to the exact contact segment and Channel to Email. Each active contact needs a linked Contact preferences record with purpose Marketing, channel Email, matching email, evidence and a Granted decision. A manager approves the campaign and prepares drafts. Each eligible contact gets at most one draft per campaign. An administrator reviews and sends individually. The database checks the latest decision again before reserving each draft. Changing a preference does not grant report access. Report WhatsApp delivery uses Nova’s existing function. No unattended campaign or social-inbox service is configured.
+For contact campaigns set Audience to the exact contact segment and Channel to Email. Each active contact needs a linked Contact preferences record with purpose Marketing, channel Email, matching email, evidence and a Granted decision. A manager approves the campaign and prepares drafts. Each eligible contact gets at most one draft per campaign. An administrator reviews and sends individually. The database checks the latest decision again before reserving each draft. Changing a preference does not grant report access. Report WhatsApp delivery uses Nova’s existing function. The contact workflow is separate from scheduled patient outreach.
+
+### Patient campaigns
+
+Nova administrators can open [Patient campaigns](https://crm.novadiagnosticslab.com/#Patient%20campaigns). Record patient permission in Patients → Related activity → Contact preferences. Use the exact destination, Granted, the correct channel and purpose, and documented evidence. Update the preference to Withdrawn for opt-outs, including WhatsApp replies. A shared destination receives one copy within a campaign.
+
+Choose Email or WhatsApp, select Marketing or Service, and search by name, mobile or email. Select eligible patients across pages up to 500 unique destinations. Review the recipients and content, then queue for the next dispatch or schedule in India time. Keep clinical information out of messages. Review the latest 100 campaigns, reuse text with a new audience or cancel pending messages. In-flight messages cannot be recalled.
+
+The database clock runs every minute. It wakes the Edge Function for due work and periodic health checks. Each invocation processes up to 12 destinations, so a large campaign can take multiple minutes. The worker checks administrator access, current contact details, recorded consent and email suppression before dispatch. Provider acceptance does not establish delivery or reading. Investigate unknown outcomes in provider logs before sending again. There is no automatic retry for uncertain sends.
+
+Email uses the server-side RESEND_API_KEY and the existing Nova sender. The unsubscribe page requires confirmation and suppresses the destination for future patient email campaigns. It does not affect diagnostic reports or the separate contact draft workflow.
+
+WhatsApp requires a Meta Cloud API sender. Set WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN and CRM_WHATSAPP_TEMPLATES as Supabase Edge Function secrets. The last is a JSON array of approved static text templates. For example, replace this illustrative entry with exact approved content before enabling it.
+
+```json
+[{"name":"nova_offer","language":"en","purpose":"Marketing","body":"Example offer text"}]
+```
+
+Use the approved language code and either Marketing or Service. Templates containing variables or requiring header or button parameters are unsupported. Provide an opt-out method and record withdrawals promptly. Incoming WhatsApp replies are not synced. After changing secrets, verify the available templates and scheduler heartbeat before scheduling. The existing report sender runs independently.
 
 Patient support runs at https://crm.novadiagnosticslab.com/portal/ with a separate patient login. Signed-in customers can see linked bookings and balances, change eligible appointments and submit service questions. Staff publish customer-visible responses under **Customer requests**. Reports remain in the main patient portal.
 
@@ -24,6 +42,8 @@ Patient support runs at https://crm.novadiagnosticslab.com/portal/ with a separa
 
 Use Node 22 or newer from the repository root. Install dependencies with `npm ci` and `npm ci --prefix crm/tests`. Run `node crm/build.mjs` to stage Nova’s letterhead and export the site. Serve locally with `python3 -m http.server 8828 --bind 127.0.0.1 --directory crm/out`. The static server does not run the Worker. Public config defaults to production. Use an isolated project for manual write tests.
 
+- `bash crm/tests/integration/run.sh` replays the application migrations on disposable, network-isolated PostgreSQL 16 with synthetic pre-migration tables and users. It checks booking changes, registration, offline cash and campaign behavior. The hosted cron extension is excluded.
+- `node crm/tests/dispatch.mjs` uses mock providers to check email and WhatsApp requests and failure handling.
 - `node crm/tests/database.mjs` runs the migrations against synthetic PostgreSQL fixtures in memory.
 - `node crm/tests/worker.mjs` checks request routing, authentication, permissions, AI data boundaries and the email relay with simulated services.
 - `node crm/tests/browser.mjs` uses installed Chrome. It substitutes synthetic Supabase, AI and messaging responses. An optional first argument selects the site URL. It checks authentication, CRM record creation, three queue workflows, operations navigation, portal cancellation, customer replies and mobile navigation.
@@ -33,4 +53,4 @@ Use Node 22 or newer from the repository root. Install dependencies with `npm ci
 
 ## Other businesses and limits
 
-Each deployment uses one business identity. A trusted operator provisions crm_workspaces and crm_members. Match NEXT_PUBLIC_CRM_ORG, NEXT_PUBLIC_CRM_NAME, NEXT_PUBLIC_CRM_CURRENCY, NEXT_PUBLIC_CRM_ZONE and NEXT_PUBLIC_CRM_INDUSTRY to the workspace. Industry templates include healthcare, dental, it, property, retail and general. Use a separate configuration, Worker and domain per business. The included Worker, database dependencies, operations and portal are Nova-specific. Other industries have starter forms. Self-service SaaS provisioning, automatic online charges, social and SMS integrations, autonomous campaigns, unrestricted AI analysis and granular per-record roles are outside this release.
+Each deployment uses one business identity. A trusted operator provisions crm_workspaces and crm_members. Match NEXT_PUBLIC_CRM_ORG, NEXT_PUBLIC_CRM_NAME, NEXT_PUBLIC_CRM_CURRENCY, NEXT_PUBLIC_CRM_ZONE and NEXT_PUBLIC_CRM_INDUSTRY to the workspace. Industry templates include healthcare, dental, it, property, retail and general. Use a separate configuration, Worker and domain per business. The included Worker, database dependencies, operations and portal are Nova-specific. Other industries have starter forms. Self-service SaaS provisioning, automatic online charges, social and SMS integrations, recurring or event-triggered patient campaigns, unrestricted AI analysis and granular per-record roles are outside this release.
