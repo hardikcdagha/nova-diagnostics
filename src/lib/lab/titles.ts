@@ -15,11 +15,11 @@ const LEAD_TITLE = /^(mr|mrs|ms|miss|master|mast|shri|shree|sri|smt|shrimati|kum
 
 /**
  * The title a patient gets from their sex and age when none was typed:
- * Mr. / Master (boys under 15) and Mrs. / Miss (girls under 18). None for Other.
+ * Mr. / Master (boys under 18) and Mrs. / Miss (girls under 18). None for Other.
  */
 export function defaultTitle(sex: string | null | undefined, years: number | null | undefined): string | null {
   const young = (limit: number) => years != null && years < limit;
-  if (sex === "male") return young(15) ? "Master" : "Mr.";
+  if (sex === "male") return young(18) ? "Master" : "Mr.";
   if (sex === "female") return young(18) ? "Miss" : "Mrs.";
   return null;
 }
@@ -27,11 +27,11 @@ export function defaultTitle(sex: string | null | undefined, years: number | nul
 /**
  * The name with a title in front, for the order and the report.
  *   "Hardik Dagha", male          -> "Mr. Hardik Dagha"
- *   "Mrs. Riya Shah", male        -> unchanged, unless `replace` is "opposite" (staff picked Male: "Mr. Riya Shah")
- *   "Mr. Aarav Shah", male, 8 y   -> unchanged, unless `replace` is "any" (a title we added ourselves: "Master Aarav Shah")
+ *   "Mr. Aarav Shah", male, 17 y  -> "Master Aarav Shah"
+ * When age is missing keep an existing title consistent with the recorded sex.
  * A name that already starts with Dr, Baby etc. keeps it.
  */
-export function withTitle(name: string, sex: string | null | undefined, years: number | null | undefined, replace: "none" | "opposite" | "any" = "none") {
+export function withTitle(name: string, sex: string | null | undefined, years: number | null | undefined, replace: "none" | "opposite" | "any" = years == null ? "opposite" : "any") {
   const t = name.trim();
   if (!t) return name;
   const want = defaultTitle(sex, years);

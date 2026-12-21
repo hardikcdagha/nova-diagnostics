@@ -1,7 +1,7 @@
 /**
  * The signed-in patient's own verified Nova Lab results, from the
  * patient_lab_history() database function (published, ready reports linked to
- * their account or verified email).
+ * their account, verified email or approved family access).
  */
 import { hidesReference } from "@/lib/lab/logic";
 import { patientSupabase } from "@/lib/supabase/patientClient";
@@ -33,6 +33,7 @@ export type PatientVisit = {
   visit_date: string;
   published_at: string | null;
   patient_name: string;
+  person_key: string;
   age_years: number | null;
   age_months: number | null;
   age_days: number | null;
@@ -67,10 +68,33 @@ export function displayValue(r: PatientResult) {
   return r.value_text ?? "";
 }
 
-/** Same person, same parameter, oldest first. People are told apart by name on the visit. */
+/** Recheck access on return to an open tab, including after revocation. */
+export function watchLabHistory(onChange: (rows: PatientVisit[] | null) => void) {
+  let active = true;
+  let pending = false;
+  async function refresh() {
+    if (pending || document.hidden) return;
+    pending = true;
+    const rows = await loadLabHistory().catch(() => null);
+    pending = false;
+    if (active) onChange(rows);
+  }
+  void refresh();
+  const timer = window.setInterval(refresh, 60000);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    active = false;
+    window.clearInterval(timer);
+    window.removeEventListener("focus", refresh);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}
+
+/** Same person, same parameter, oldest first. The key is shared with the report picker. */
 export function trendFor(visits: PatientVisit[], person: string, parameterId: string): TrendPoint[] {
   return visits
-    .filter((v) => v.patient_name.toLowerCase() === person.toLowerCase())
+    .filter((v) => v.person_key === person)
     .flatMap((v) =>
       v.results
         .filter((r) => r.parameter_id === parameterId && isNumeric(r))

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2, Users } from "lucide-react";
+import { withTitle } from "@/lib/lab/titles";
 import { PatientSelect } from "@/components/forms/PatientSelect";
 import { Alert, Button, Card, Drawer, EmptyState, Field, Input, Skeleton, useFeedback } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
@@ -36,12 +37,96 @@ function ageFrom(dob: string | null) {
   return y;
 }
 
+function Sharing({ member, state, refresh }: {
+  member: Member;
+  state?: string;
+  refresh: () => Promise<void>;
+}) {
+  const { confirm, toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const approved = state === "approved";
+  const pending = state === "pending";
+  const change = async (op: "request" | "remove") => {
+    const sending = op === "request";
+    const accepted = await confirm(sending ? {
+      title: `Request access for ${member.full_name}?`,
+      description: "Nova will email them at the address on their lab record. They’ll see your account email and have 15 minutes to agree to share past and future reports. Either of you can stop sharing at any time.",
+      confirmLabel: "Send email",
+    } : {
+      title: approved ? "Stop sharing reports?" : "Cancel this request?",
+      description: "This removes the Family link for reports. Bookings and reports sent directly to your account stay available.",
+      confirmLabel: approved ? "Remove access" : "Cancel request",
+      tone: "danger",
+    });
+    if (!accepted) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error } = await db.functions.invoke("family-report-access", { body: { op, member: member.id } });
+      if (error || !data || data.state === "failed") throw new Error();
+      if (data.state === "limited") setError("Please wait before requesting another email. The latest link works for 15 minutes.");
+      else if (data.state === "unavailable") setError("Check the name, date of birth and mobile against the lab record. If these match, ask Nova to check the email on file.");
+      else if (data.state === "pending") toast({ tone: "success", title: "Approval email sent" });
+      else if (data.state === "removed") toast({ tone: "success", title: approved ? "Sharing stopped" : "Request cancelled" });
+      else if (data.state !== "approved") throw new Error();
+    } catch {
+      setError("We couldn’t complete the request. Check your connection and try again.");
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col items-start gap-2 border-t border-line pt-3">
+      <p className="text-sm text-fg-muted" role="status">
+        {approved ? "Past and future reports shared" : pending ? "Waiting for email approval · Link valid for 15 minutes" :
+          !member.mobile ? "Add the mobile number on file at the lab to request reports." : "Ask to see past and future reports in My reports."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {approved ? (
+          <Button size="sm" href={`/patient/dashboard/#member=${member.id}`}>View reports</Button>
+        ) : member.mobile ? (
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => void change("request")}>
+            {pending ? "Resend email" : "Verify reports"}
+          </Button>
+        ) : null}
+        {(approved || pending) && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void change("remove")}>
+            {approved ? "Remove access" : "Cancel request"}
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-sm text-fg">{error}</p>}
+    </div>
+  );
+}
+
 export default function FamilyPage() {
   const { user } = usePatientSession();
   const { toast, confirm } = useFeedback();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
   const [edit, setEdit] = useState<Member | "new" | null>(null);
+
+  const [sharing, setSharing] = useState<Record<string, string> | null>(null);
+  const refresh = useCallback(async () => {
+    const { data, error } = await db.rpc("nova_family_status");
+    setSharing(error ? null : data ?? {});
+  }, []);
+  const waiting = Object.values(sharing ?? {}).includes("pending");
+  useEffect(() => {
+    if (!user) return;
+    function update() { if (!document.hidden) void refresh(); }
+    window.addEventListener("focus", update);
+    document.addEventListener("visibilitychange", update);
+    const timer = waiting ? window.setInterval(update, 12000) : undefined;
+    return () => {
+      window.removeEventListener("focus", update);
+      document.removeEventListener("visibilitychange", update);
+      window.clearInterval(timer);
+    };
+  }, [user, refresh, waiting]);
 
   const load = useCallback(async () => {
     const { data, error: err } = await db.from("family_members").select("id, full_name, relation, date_of_birth, sex, mobile").order("created_at");
@@ -52,7 +137,8 @@ export default function FamilyPage() {
     }
     setError("");
     setMembers((data ?? []) as Member[]);
-  }, []);
+    await refresh();
+  }, [refresh]);
 
   useEffect(() => {
     if (!user) return;
@@ -62,7 +148,7 @@ export default function FamilyPage() {
   const remove = async (m: Member) => {
     const ok = await confirm({
       title: `Remove ${m.full_name}?`,
-      description: "Their past bookings and reports stay. You can add them again any time.",
+      description: "This ends Family report sharing and cancels pending requests. Past bookings and reports sent directly to you stay available.",
       confirmLabel: "Remove",
       tone: "danger",
     });
@@ -79,7 +165,7 @@ export default function FamilyPage() {
     <AccountFrame
       user={user}
       title="Family"
-      description="People you book tests for. Pick them in one tap when booking."
+      description="Book tests for your family and request access to their reports."
       actions={
         <Button size="sm" icon={<Plus />} onClick={() => setEdit("new")} disabled={!user || !!error}>
           Add person
@@ -107,9 +193,10 @@ export default function FamilyPage() {
             const age = ageFrom(m.date_of_birth);
             return (
               <li key={m.id}>
-                <Card className="flex h-full items-start justify-between gap-3">
+                <Card className="flex h-full flex-col gap-4">
+                  <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold text-fg">{m.full_name}</p>
+                    <p className="font-semibold text-fg break-words">{withTitle(m.full_name, m.sex, age)}</p>
                     <p className="text-sm text-fg-muted">
                       {[relationLabel(m.relation), age != null ? `${age} y` : null, m.sex ? m.sex[0].toUpperCase() + m.sex.slice(1) : null].filter(Boolean).join(" · ")}
                     </p>
@@ -119,6 +206,10 @@ export default function FamilyPage() {
                     <Button size="sm" variant="ghost" icon={<Pencil />} aria-label={`Edit ${m.full_name}`} onClick={() => setEdit(m)} />
                     <Button size="sm" variant="ghost" icon={<Trash2 />} aria-label={`Remove ${m.full_name}`} onClick={() => void remove(m)} />
                   </div>
+                  </div>
+                  {m.relation !== "self" && (sharing ? (
+                    <Sharing key={[m.full_name, m.mobile, m.date_of_birth, m.sex, m.relation].join("|")} member={m} state={sharing[m.id]} refresh={refresh} />
+                  ) : <Button size="sm" variant="ghost" onClick={() => void refresh()}>Check report access</Button>)}
                 </Card>
               </li>
             );
@@ -191,6 +282,7 @@ function MemberDrawer({ userId, member, onClose, onSaved }: { userId: string; me
       }
     >
       <div className="flex flex-col gap-4">
+        {member && <p className="text-sm text-fg-muted">Changing these details ends report sharing. You can ask for approval again after saving.</p>}
         {err ? <Alert tone="danger">{err}</Alert> : null}
         <Field id="fm-name" label="Full name">
           <Input id="fm-name" value={f.full_name} onChange={(e) => set("full_name", e.target.value)} autoComplete="off" />

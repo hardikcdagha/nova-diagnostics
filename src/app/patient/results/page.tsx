@@ -16,7 +16,7 @@ import { PatientHelp } from "@/components/patient/PatientShell";
 import { RangeBar, Sparkline, TrendChart } from "@/components/patient/ResultVisuals";
 import { usePatientSession } from "@/components/patient/usePatientSession";
 import { displayName } from "@/lib/names";
-import { displayValue, flagWord, isNumeric, loadLabHistory, shortDate, trendFor, type PatientResult, type PatientVisit } from "@/lib/patientResults";
+import { displayValue, flagWord, isNumeric, watchLabHistory, shortDate, trendFor, type PatientResult, type PatientVisit } from "@/lib/patientResults";
 import { patientSupabase } from "@/lib/supabase/patientClient";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -32,16 +32,22 @@ function ResultsInner() {
 
   useEffect(() => {
     if (!user) return;
-    void loadLabHistory().then(setVisits);
-  }, [user]);
+    return watchLabHistory((rows) => {
+      setVisits(rows);
+      if (!rows?.some((row) => row.visit_id === visitId)) {
+        setDetail(null);
+        setPdf({phase: "idle"});
+      }
+    });
+  }, [user, visitId]);
 
   const visit = visits?.find((v) => v.visit_id === visitId) ?? null;
-  const person = visit?.patient_name ?? "";
+  const person = visit?.person_key ?? "";
 
   const previous = useMemo(() => {
     if (!visits || !visit) return new Map<string, { value: number; date: string } | null>();
     const before = visits
-      .filter((v) => v.patient_name.toLowerCase() === person.toLowerCase() && (v.published_at ?? v.visit_date) < (visit.published_at ?? visit.visit_date))
+      .filter((v) => v.person_key === person && (v.published_at ?? v.visit_date) < (visit.published_at ?? visit.visit_date))
       .sort((a, b) => (b.published_at ?? b.visit_date).localeCompare(a.published_at ?? a.visit_date));
     const m = new Map<string, { value: number; date: string } | null>();
     for (const r of visit.results) {
@@ -214,7 +220,7 @@ function ResultsInner() {
       <PatientHelp message={`Hello Nova Diagnostics, I have a question about my report ${visit.report_number}.`} />
 
       {detail ? (
-        <Drawer open onClose={() => setDetail(null)} width="lg" title={detail.name} subtitle={`${displayName(person)} · ${detail.unit ?? ""}`}>
+        <Drawer open onClose={() => setDetail(null)} width="lg" title={detail.name} subtitle={`${displayName(visit.patient_name)} · ${detail.unit ?? ""}`}>
           <div className="flex flex-col gap-5">
             {trendFor(visits, person, detail.parameter_id).length ? (
               <TrendChart points={trendFor(visits, person, detail.parameter_id)} unit={detail.unit} decimals={detail.decimals} />

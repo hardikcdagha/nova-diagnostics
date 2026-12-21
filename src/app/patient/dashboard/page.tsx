@@ -6,7 +6,7 @@ import { PatientSelect } from "@/components/forms/PatientSelect";
  *
  * Security:
  * - Requires Supabase auth session; redirects to /patient/login if absent.
- * - The reports RPC resolves explicit releases and verified clinical history.
+ * - The reports RPC resolves explicit releases, verified history and approved family access.
  *   The browser never supplies an email or chart ID to select reports.
  * - Downloads use the fallback-report-lookup Edge Function (signed URL, 8-min TTL).
  * - Service role key is never used in frontend code.
@@ -26,7 +26,7 @@ import type { Report } from "@/lib/supabase/types";
 type PatientReport = Pick<
   Report,
   "id" | "report_number" | "patient_name" | "test_name" | "report_date" | "status" | "download_count" | "created_at"
->;
+> & { person_key: string; member_id: string | null };
 
 import { CalendarCheck, CircleAlert, CircleCheck, Download, ExternalLink, FileSearch, FileText, LineChart, Search } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
@@ -64,6 +64,7 @@ export default function PatientDashboardPage() {
 
 function ReportList({ user, refreshProfile }: { user: PatientUser | null; refreshProfile: () => Promise<void> }) {
   const [reports, setReports] = useState<PatientReport[]>([]);
+  const [person, setPerson] = useState("");
   const [reportQuery, setReportQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -78,14 +79,19 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
     let active = true;
     let pending = false;
     let lastList = "";
+    const member = new URLSearchParams(window.location.hash.slice(1)).get("member");
     async function refresh() {
       if (!active || pending || document.hidden) return;
       pending = true;
       try {
-        const { data, error } = await supabase.rpc("nova_my_reports").select("id, report_number, patient_name, test_name, report_date, status, download_count, created_at");
+        const { data, error } = await supabase.rpc("nova_report_index").select("person_key, member_id, id, report_number, patient_name, test_name, report_date, status, download_count, created_at");
         if (!active) return;
         if (error) throw error;
         const items = (data ?? []) as PatientReport[];
+        // A link from Family must never fall back to a different person's list.
+        if (member && window.location.hash === "#member=" + member) {
+          setPerson(items.find((r) => r.member_id === member)?.person_key ?? "unavailable");
+        }
         setReports(items);
         setLoading(false);
         setLoadFailed(false);
@@ -176,11 +182,19 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
     }
   };
 
-  const [person,setPerson]=useState("");
-  const people = new Set(reports.map((r) => displayName(r.patient_name)));
+  const people = new Map(reports.map((r) => [r.person_key, displayName(r.patient_name)]));
+  const options = Array.from(people, ([value, label]) => ({ value, label }));
+  const selectPerson = (key: string) => {
+    if (window.location.hash.startsWith("#member=")) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setPerson(key);
+    setReportQuery("");
+  };
+  const selected = person ? reports.filter((r) => r.person_key === person) : reports;
   const q = reportQuery.trim().toLocaleLowerCase("en-IN");
-  const filteredReports = reports.filter((r) =>
-    (!person||displayName(r.patient_name)===person)&&[r.test_name, r.patient_name, r.report_number].some((v) => v.toLocaleLowerCase("en-IN").includes(q)),
+  const filteredReports = selected.filter((r) =>
+    [r.test_name, r.patient_name, r.report_number].some((v) => v.toLocaleLowerCase("en-IN").includes(q)),
   );
 
   const busy = !user || loading;
@@ -241,12 +255,12 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
           <dl className="nova-metrics">
             <div className="px-4 py-3">
               <dt className="text-xs text-fg-subtle">Reports</dt>
-              <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{reports.length}</dd>
+              <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{selected.length}</dd>
             </div>
             <div className="px-4 py-3">
               <dt className="text-xs text-fg-subtle">Latest</dt>
               <dd className="tabular">
-                {formatDateOnly(reports[0].report_date, { day: "numeric", month: "short", year: "numeric" })}
+                {selected.length ? formatDateOnly(selected[0].report_date, { day: "numeric", month: "short", year: "numeric" }) : "—"}
               </dd>
             </div>
             <div className="px-4 py-3">
@@ -254,13 +268,19 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
               <dd className="tabular mt-0.5 text-xl font-semibold text-fg">{people.size}</dd>
             </div>
           </dl>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <h2 className="text-sm font-semibold text-fg" aria-live="polite">
-              {q||person ? `${filteredReports.length} of ${reports.length} reports` : "Reports by date"} · Newest first
+              {q ? `${filteredReports.length} of ${selected.length} reports` : "Reports by date"} · Newest first
             </h2>
-            {people.size>1&&<div className="min-w-40"><PatientSelect id="reports-person" aria-label="Patient" value={person} options={[{label:"All patients",value:""},...people]} onChange={setPerson}/></div>}
+            {(people.size > 1 || person) && (
+              <div className="w-full sm:w-60">
+                <PatientSelect id="reports-person" aria-label="Patient" value={person}
+                  placeholder="No shared reports"
+                  options={[{ label: "All patients", value: "" }, ...options]} onChange={selectPerson} />
+              </div>
+            )}
             {reports.length > 3 ? (
-              <div className="relative sm:w-80">
+              <div className="relative sm:min-w-60 sm:flex-1 sm:max-w-80">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
                 <input
                   type="search"
@@ -276,9 +296,9 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
 
           {filteredReports.length === 0 ? (
             <Card className="text-center">
-              <p className="font-semibold text-fg">No matching reports</p>
-              <button type="button" onClick={() => setReportQuery("")} className="mt-2 text-sm font-semibold text-accent hover:underline">
-                Clear search
+              <p className="font-semibold text-fg">{selected.length ? "No matching reports" : "No reports available for this person"}</p>
+              <button type="button" onClick={() => selected.length ? setReportQuery("") : selectPerson("")} className="mt-2 text-sm font-semibold text-accent hover:underline">
+                {selected.length ? "Clear search" : "Show all patients"}
               </button>
             </Card>
           ) : (

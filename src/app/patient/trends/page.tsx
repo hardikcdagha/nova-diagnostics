@@ -12,9 +12,9 @@ import { AccountFrame } from "@/components/patient/AccountFrame";
 import { RangeBar, Sparkline, TrendChart } from "@/components/patient/ResultVisuals";
 import { usePatientSession } from "@/components/patient/usePatientSession";
 import { displayName } from "@/lib/names";
-import { displayValue, flagWord, isNumeric, loadLabHistory, shortDate, trendFor, type PatientResult, type PatientVisit } from "@/lib/patientResults";
+import { displayValue, flagWord, isNumeric, watchLabHistory, shortDate, trendFor, type PatientResult, type PatientVisit } from "@/lib/patientResults";
 
-type Latest = { r: PatientResult; date: string; count: number };
+type Latest = { personKey: string; r: PatientResult; date: string; count: number };
 
 export default function PatientTrendsPage() {
   const { user } = usePatientSession();
@@ -25,25 +25,26 @@ export default function PatientTrendsPage() {
 
   useEffect(() => {
     if (!user) return;
-    void loadLabHistory().then((v) => {
+    return watchLabHistory((v) => {
       setVisits(v);
-      if (v?.length) setPerson(v[0].patient_name);
+      setPerson((key) => v?.some((row) => row.person_key === key) ? key : v?.[0]?.person_key ?? "");
+      setOpen((item) => item && v?.some((row) => row.person_key === item.personKey) ? item : null);
     });
   }, [user]);
 
   const people = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const v of visits ?? []) if (!seen.has(v.patient_name.toLowerCase())) seen.set(v.patient_name.toLowerCase(), v.patient_name);
-    return [...seen.values()];
+    for (const v of visits ?? []) seen.set(v.person_key, displayName(v.patient_name));
+    return seen;
   }, [visits]);
 
   const latest = useMemo(() => {
     const m = new Map<string, Latest>();
-    for (const v of (visits ?? []).filter((x) => x.patient_name.toLowerCase() === person.toLowerCase())) {
+    for (const v of (visits ?? []).filter((x) => x.person_key === person)) {
       const date = v.published_at ?? v.visit_date;
       for (const r of v.results) {
         const cur = m.get(r.parameter_id);
-        if (!cur) m.set(r.parameter_id, { r, date, count: 1 });
+        if (!cur) m.set(r.parameter_id, { personKey: person, r, date, count: 1 });
         else {
           cur.count += 1;
           if (date > cur.date) {
@@ -81,12 +82,12 @@ export default function PatientTrendsPage() {
       ) : (
         <>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            {people.length > 1 ? (
+            {people.size > 1 ? (
               <div className="overflow-x-auto">
-                <Segmented label="Person" value={person} onChange={setPerson} options={people.map((p) => ({ value: p, label: displayName(p) }))} />
+                <Segmented label="Person" value={person} onChange={(key) => { setPerson(key); setQ(""); setOpen(null); }} options={Array.from(people, ([value, label]) => ({ value, label }))} />
               </div>
             ) : (
-              <p className="text-sm text-fg-muted">{displayName(person)}</p>
+              <p className="text-sm text-fg-muted">{people.get(person)}</p>
             )}
             <div className="relative sm:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
@@ -135,7 +136,7 @@ export default function PatientTrendsPage() {
       )}
 
       {open ? (
-        <Drawer open onClose={() => setOpen(null)} width="lg" title={open.r.name} subtitle={displayName(person)}>
+        <Drawer open onClose={() => setOpen(null)} width="lg" title={open.r.name} subtitle={people.get(person)}>
           <div className="flex flex-col gap-4">
             {trendFor(visits ?? [], person, open.r.parameter_id).length ? (
               <TrendChart points={trendFor(visits ?? [], person, open.r.parameter_id)} unit={open.r.unit} decimals={open.r.decimals} />

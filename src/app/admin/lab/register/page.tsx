@@ -1371,7 +1371,7 @@ function LabRegisterForm() {
                       setP((x) => {
                         const nx = { ...x, years: e.target.value.replace(/\D/g, "").slice(0, 3), months: "", days: "" };
                         // A title we put in follows the age: Mr. <-> Master, Mrs. <-> Miss.
-                        return autoTitle && nx.name.trim() ? { ...nx, name: withTitle(nx.name, nx.sex, ageForTitle(nx), "any") } : nx;
+                        return nx.name.trim() ? { ...nx, name: withTitle(nx.name, nx.sex, ageForTitle(nx), "any") } : nx;
                       });
                       setErrors((er) => ({ ...er, age: "" }));
                     }}
@@ -1416,7 +1416,7 @@ function LabRegisterForm() {
                           ? autoTitle
                             ? stripTitle(p.name)
                             : p.name
-                          : withTitle(p.name, value, ageForTitle(p), autoTitle ? "any" : "opposite");
+                          : withTitle(p.name, value, ageForTitle(p));
                       if (name === p.name) return;
                       setP((x) => ({ ...x, name }));
                       setAutoTitle(value !== "other");

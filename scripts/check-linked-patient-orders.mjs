@@ -60,7 +60,7 @@ try {
     }
   }
   await db(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
     create schema auth; create schema nova_checkout;
     grant usage on schema auth,nova_checkout to authenticated;
     create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,phone text,phone_confirmed_at timestamptz,created_at timestamptz default now());
@@ -89,6 +89,11 @@ try {
     begin;${migration("_linked_patient_orders")} commit;
     begin;${migration("_historical_patient_reports")} commit;
     begin;${migration("_staff_order_report_delivery")} commit;
+    ${migration("_v10_phase1_accounts_bookings_catalogue")
+      .split("create table if not exists public.family_members (")
+      .map((s, i) => (i ? "create table public.family_members (" + s.split(");")[0] + ");" : ""))
+      .join("")}
+    begin;${migration("_family_report_consent")} commit;
     insert into auth.users(id,email,email_confirmed_at) values ('${staff}','staff@example.invalid',now()),('${owner}','varshu@example.invalid',now()),('${other}','other@example.invalid',now());
     insert into staff_users values('${staff}','admin',true);
     insert into patient_details values ('${owner}','Varshu','9000000001','1999-01-01','female',null);
@@ -548,6 +553,135 @@ insert into patients(full_name,mobile,email) values ('Mr. Third','9000000004','t
   console.log(
     "PASS older personal history and Me retained. A new delivery does not unlock a relative's other reports.",
   );
+
+  // The account owner can request, but never grant themselves, family access.
+  const viewer = randomUUID(),
+    member = randomUUID(),
+    digest = "a".repeat(64);
+  await db(`insert into auth.users(id,email,email_confirmed_at) values ('${viewer}','viewer@example.invalid',now());
+insert into family_members(id,account_user_id,full_name,relation,date_of_birth,sex,mobile)
+values ('${member}','${viewer}','Varshu','parent','1999-01-01','female','9111111111');`);
+  const decide = async (op, who = viewer, hash = digest) =>
+    JSON.parse(
+      await db(
+        "set role service_role;select nova_family_decision('" +
+          op +
+          "'," +
+          (who ? "'" + who + "'" : "null") +
+          ",'" +
+          member +
+          "','" +
+          hash +
+          "')",
+      ),
+    );
+  const status = async (who) => JSON.parse(await db(asUser(who) + "select nova_family_status()"));
+  const index = async (who) =>
+    JSON.parse(await db(asUser(who) + "select coalesce(json_agg(s),'[]') from nova_report_index() s;"));
+  const consentChart = (await get(selfOrder.visit_id)).patient_id;
+  const addPdf = async (num, name = "Varshu") =>
+    db(`insert into reports(report_number,patient_id,patient_name,patient_mobile,patient_sex,test_name,report_date) values
+('${num}','${consentChart}','${name}','9111111111','female','Example',current_date)`);
+  await addPdf("BEFORE", "Varshu");
+  await addPdf("NOT-THE-SAME", "Different");
+  await addPdf("WITHDRAWN");
+  await db("update reports set revoked_at=now() where report_number='WITHDRAWN'");
+  await assert.rejects(
+    db(asUser(viewer) + "select nova_family_decision('approve',null,null,'" + digest + "')"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    db(asUser(viewer) + "select * from nova_checkout.family_permissions"),
+    /permission denied/,
+  );
+  await assert.rejects(db("set role anon;select * from nova_report_index()"), /permission denied/);
+  assert.equal((await decide("request", stranger)).state, "unavailable");
+  assert.deepEqual(await visible(viewer), []);
+  assert.equal((await decide("request")).to, "household@example.invalid");
+  assert.equal((await decide("request")).state, "limited");
+  assert.deepEqual(await status(viewer), { [member]: "pending" });
+  assert.deepEqual(await status(stranger), {});
+  assert.equal((await decide("review", null)).state, "pending");
+  assert.equal((await decide("approve", null, "b".repeat(64))).state, "invalid");
+  assert.deepEqual(await visible(viewer), []);
+  assert.deepEqual(await history(viewer), []);
+  assert.equal((await decide("approve", null)).state, "approved");
+  assert.deepEqual(await status(viewer), { [member]: "approved" });
+  const shared = await index(viewer);
+  assert.equal(shared.length, 2);
+  assert(
+    shared.every(
+      (r) =>
+        r.patient_name === "Mrs. Varshu" &&
+        r.person_key === shared[0].person_key &&
+        r.member_id === member &&
+        r.patient_mobile === null,
+    ),
+  );
+  assert.equal((await history(viewer))[0].person_key, shared[0].person_key);
+  assert.equal(await db(asUser(viewer) + "select count(*) from public.reports"), "0");
+  assert.deepEqual(
+    (await visible(stranger)).map((r) => r.id),
+    [correctedAddress],
+  );
+  await addPdf("AFTER", "Miss Varshu");
+  assert.equal((await visible(viewer)).length, 3);
+  await db(
+    "update nova_checkout.family_permissions set requested_at=now()-interval '2 days' where member_id='" +
+      member +
+      "'",
+  );
+  assert.equal((await decide("review", null)).state, "approved");
+  await decide("remove", stranger);
+  assert.equal((await visible(viewer)).length, 3);
+  assert.equal((await decide("revoke", null)).state, "removed");
+  assert.equal((await decide("approve", null)).state, "invalid");
+  assert.deepEqual(await visible(viewer), []);
+  assert.deepEqual(await history(viewer), []);
+  assert((await visible(daughter)).some((r) => r.id === selfReport));
+  const renew = async () => {
+    await db("delete from nova_checkout.family_requests");
+    assert.equal((await decide("request")).state, "send");
+  };
+  await renew();
+  await db("update nova_checkout.family_permissions set requested_at=now()-interval '16 minutes'");
+  assert.equal((await decide("approve", null)).state, "invalid");
+  assert.deepEqual(await status(viewer), {});
+  await renew();
+  await decide("approve", null);
+  await db("update family_members set full_name='Someone else' where id='" + member + "'");
+  assert.deepEqual(await visible(viewer), []);
+  await db("update family_members set full_name='Varshu' where id='" + member + "'");
+  assert.equal((await decide("approve", null)).state, "invalid");
+  await renew();
+  await decide("approve", null);
+  await db("update patients set email='correction@example.invalid' where id='" + consentChart + "'");
+  assert.deepEqual(await visible(viewer), []);
+  await db("update patients set email='household@example.invalid' where id='" + consentChart + "'");
+  await renew();
+  await decide("approve", null);
+  await decide("remove");
+  assert.deepEqual(await visible(viewer), []);
+  await renew();
+  await decide("approve", null);
+  await db("delete from family_members where id='" + member + "'");
+  assert.deepEqual(await visible(viewer), []);
+  console.log(
+    "PASS email-only approval, past & future, same chart title variants, no cross-patient results, RLS, expiry, edits and both revocation paths.",
+  );
+  for (const [sex, years, title] of [
+    ["male", 17, "Master"],
+    ["male", 18, "Mr."],
+    ["female", 17, "Miss"],
+    ["female", 18, "Mrs."],
+  ]) {
+    await db(
+      `update patients set gender='${sex}',date_of_birth=((now() at time zone 'Asia/Kolkata')::date-interval '${years} years')::date where id='${consentChart}'`,
+    );
+    const data = await index(daughter);
+    assert.equal(data.find((r) => r.id === selfReport)?.patient_name, title + " Varshu");
+  }
+  console.log("PASS Master/Miss through age 17 and Mr./Mrs. on the 18th birthday.");
 } catch (e) {
   console.error(e.message.slice(0, 520));
   process.exitCode = 1;
