@@ -145,6 +145,8 @@ async function run(engine, executablePath, width) {
     role = "staff";
     await open();
     await page.getByRole("heading", { name: /don.t have access/ }).waitFor();
+    // Finish fetching late assets (including the staff logo) before closing the browser.
+    await page.waitForLoadState("networkidle");
     assert.equal(await page.getByRole("link", { name: "Security" }).count(), 0);
     assert.equal(reads, count);
     assert.equal(seen.at(-1).p_browser, seen[0].p_browser);
