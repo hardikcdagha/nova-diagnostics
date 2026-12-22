@@ -6,8 +6,8 @@ The CRM runs at https://crm.novadiagnosticslab.com on its own Cloudflare Worker.
 
 - Use the left menu for CRM modules. On smaller screens, open the menu at the top left. **Filter menu** finds destinations. The search bar above the page finds CRM records or, in lab workflows, patients and orders.
 
-- Open **Staff portal** in a separate tab for orders, results, report delivery and lab administration. The portal has its own session. CRM records retain direct links for actions such as managing a booking or restoring staff access. Opening a new request can mark it Viewed. Confirming a registration creates a real lab number.
-- Open an enquiry and choose Leads to copy its contact fields into a linked draft. Saving a lead as Converted creates a linked contact if none exists. Open a patient or doctor for linked visits and follow a visit to its bill and payments.
+- Open **Staff portal** for enquiries, prescriptions, bookings, patient records, orders, bills, reports and staff access. It opens in a separate tab with its own session.
+- Saving a CRM lead as Converted creates a linked contact if none exists.
 - Set the due date and reminder time on tasks. The team bell checks the earliest 200 open scheduled items every minute while visible. When a dated repeating task is completed a new task is created for the next period. Administrators can configure stage transitions to create linked tasks under Automations.
 - Drag deals between stages on desktop or edit their status on mobile. Enter a probability from 0 to 100 for forecasting. Analytics uses Indian calendar days, invoice creation dates and payment receipt dates.
 - **Service plans** use manual billing. An active plan needs a customer, a positive amount, a period and a billing date. Drafting the next invoice advances the date. Open the draft from related activity to review and issue it. Record actual receipts on issued invoices. This does not charge a card, send an invoice, or change lab bills. Quotations and invoice prints use the last saved values.
@@ -54,7 +54,7 @@ Use Node 22 or newer from the repository root. Install dependencies with `npm ci
 - `node crm/tests/dispatch.mjs` uses mock providers to check email and WhatsApp requests and failure handling.
 - `node crm/tests/database.mjs` runs the migrations against synthetic PostgreSQL fixtures in memory.
 - `node crm/tests/worker.mjs` checks request routing, authentication, permissions, AI data boundaries and the email relay with simulated services.
-- `node crm/tests/browser.mjs` uses installed Chrome. It substitutes synthetic Supabase, AI and messaging responses. An optional first argument selects the site URL. It checks authentication, CRM record creation, three queue workflows, operations navigation, portal cancellation, customer replies and mobile navigation.
+- `node crm/tests/browser.mjs` uses installed Chrome. It substitutes synthetic Supabase, AI and messaging responses. An optional first argument selects the site URL. It checks authentication, CRM record creation, CRM-only navigation, search, retired record links, legacy lab routes, portal cancellation, customer replies and mobile navigation.
 - `node crm/tests/public.mjs` checks the deployed login gates, anonymous API denials and Worker authentication without signing in. The registration fixture in the browser suite runs only on 127.0.0.1 with an intercepted registration RPC.
 - `npm run build` separately builds the main Nova site and checks navigation.
 - `npx wrangler deploy --config crm/wrangler.jsonc` deploys only the CRM. The four December 21 CRM migrations are recorded in Nova’s database. The main site workflow does not apply migrations.

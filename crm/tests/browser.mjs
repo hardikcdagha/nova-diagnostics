@@ -354,11 +354,27 @@ try {
   active = true;
   await click("Sign in");
   await page.getByText("Overview", { exact: true }).last().waitFor();
-  await page.getByText("Recent requests").waitFor();
+  await page.getByRole("heading", { name: "Open tasks" }).waitFor();
   await shot("desk");
   assert.equal(await page.locator(".topPill,.tabs").count(), 0);
   const menu = page.getByRole("navigation", { name: "Staff menu" });
-  await menu.getByRole("button", { name: "Staff access" }).waitFor();
+  const staffLabels = [
+    "Prescription requests",
+    "Enquiries",
+    "Test bookings",
+    "Patients",
+    "Lab visits",
+    "Lab bills",
+    "Lab payments",
+    "Staff access",
+    "Referring doctors",
+    "Lab centres",
+    "Tests & packages",
+  ];
+  for (const name of staffLabels)
+    assert.equal(await menu.getByText(name, { exact: true }).count(), 0, name);
+  assert.equal(await page.locator(".tiles button").count(), 3);
+  assert.equal(await page.getByText("Recent requests").count(), 0);
   const portal = page.getByRole("link", { name: "Staff portal" });
   assert.equal(
     await portal.getAttribute("href"),
@@ -492,57 +508,37 @@ try {
   await page.getByLabel("Name or title").fill("Sample lead");
   await click("Save changes");
   await page.getByText("Sample lead").waitFor();
-  await click("Enquiries");
-  await page.getByText("Synthetic enquiry", { exact: true }).click();
-  await page.getByRole("dialog").getByLabel("Status").selectOption("Contacted");
-  page.once("dialog", (d) => d.accept());
-  await click("Save changes");
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
-  assert.equal(enquiry.status, "Contacted");
-  await page.getByText("Synthetic enquiry", { exact: true }).click();
-  await page.getByText("Reply or propose tests").click();
-  await page.locator("#queue-status").waitFor();
-  assert.equal(await page.locator("#queue-status").inputValue(), "Contacted");
-  await page.locator("#queue-status").selectOption("Resolved");
-  await page
-    .waitForResponse(
-      (r) =>
-        r.url().includes("contact_enquiries") &&
-        r.request().method() === "PATCH",
-      { timeout: 1500 },
-    )
-    .catch(() => {});
-  assert.equal(enquiry.status, "Resolved");
-  await page.goto(base);
-  await click("Enquiries");
-  await page.locator("mark").filter({ hasText: "Resolved" }).waitFor();
-  for (const [table, module, action, next] of [
-    [
-      "home_collection_requests",
-      "Test bookings",
-      "Manage appointment",
-      "Called",
-    ],
-    [
-      "prescription_requests",
-      "Prescription requests",
-      "Manage request",
-      "Contacted",
-    ],
-  ]) {
-    await click(module);
-    await page.getByText(queues[table].full_name, { exact: true }).click();
-    await page.getByText(action, { exact: true }).click();
-    await page.locator("#queue-status").waitFor();
-    const changed = page.waitForResponse(
-      (r) => r.url().includes(table) && r.request().method() === "PATCH",
-    );
-    await page.locator("#queue-status").selectOption(next);
-    await changed;
-    assert.equal(queues[table].status, next);
-    await page.goto(base);
-    await click(module);
-    await page.locator("mark").filter({ hasText: next }).waitFor();
+  const queried = [];
+  const recordTable = (req) => {
+    const url = new URL(req.url());
+    if (url.pathname.includes("/rest/v1/"))
+      queried.push(url.pathname.split("/").pop());
+  };
+  page.on("request", recordTable);
+  await page.getByLabel("Global search").fill("Sample");
+  await page.getByText("Up to five matches per module").waitFor();
+  await page.getByText("Sample lead").waitFor();
+  await click("Calendar");
+  await page.getByText("0 records", { exact: true }).waitFor();
+  await click("Analytics");
+  await page.getByText("Nova performance").waitFor();
+  assert.equal(await page.locator(".tiles button").count(), 3);
+  await click("Overview");
+  await page.getByRole("heading", { name: "Open tasks" }).waitFor();
+  page.off("request", recordTable);
+  assert(queried.includes("crm_records"));
+  assert.deepEqual(
+    queried.filter(
+      (t) => !["crm_records", "crm_nova_summary", "staff_users"].includes(t),
+    ),
+    [],
+  );
+  for (const key of ["patients", "enquiry", "bills", "prescription"]) {
+    await page.goto(base + "#" + key);
+    await page
+      .getByRole("heading", { name: "Overview", exact: true })
+      .waitFor();
+    assert.equal(await page.getByLabel("Filter records").count(), 0);
   }
   await click("Customer requests");
   await click("Refresh requests");
@@ -582,17 +578,10 @@ try {
   ].map((path) => base + "admin/" + path + "/");
   const checksBeforeNavigation = authChecks;
   const documentStart = await page.evaluate(() => performance.timeOrigin);
-  await click("Test bookings");
-  await page
-    .getByText(queues.home_collection_requests.full_name, { exact: true })
-    .click();
-  await page.getByText("Manage appointment", { exact: true }).click();
-  await page.locator("#queue-status").waitFor();
-  await page.keyboard.press("Escape");
-  await page.locator("#queue-status").waitFor({ state: "hidden" });
+  await click("Calendar");
   await page.setViewportSize({ width: 390, height: 800 });
   await click("Open menu");
-  await menu.getByRole("link", { name: "Tasks", exact: true }).click();
+  await click("Tasks");
   await page.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
   assert.equal(
     await page.evaluate(() => performance.timeOrigin),
@@ -659,11 +648,8 @@ try {
       assert.equal(order.tests[0].price_inr, 410);
       assert.equal(order.payment, null);
       await page.goto(base);
-      await click("Lab visits");
       await page
-        .locator("strong")
-        .filter({ hasText: "Synthetic" })
-        .first()
+        .getByRole("heading", { name: "Overview", exact: true })
         .waitFor();
       order = undefined;
     }
@@ -683,8 +669,6 @@ try {
   await click("Submit request");
   await page.getByText("Fixture question").waitFor();
   await page.goto(base);
-  await click("Test bookings");
-  await page.locator("mark").filter({ hasText: "Cancelled" }).waitFor();
   await click("Customer requests");
   await page.getByLabel("Customer-visible reply").fill("Fixture answer");
   page.once("dialog", (d) => d.accept());
@@ -769,7 +753,7 @@ try {
   await page.getByLabel("Work email").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Login, task, lead, three Nova queues, all operation links, support round trip, AI fixture, mobile and logout OK",
+    "Login, task, lead, CRM-only menu, search, calendar, legacy workflow routes, support round trip, AI fixture, mobile and logout OK",
   );
 } finally {
   await b.close();

@@ -4,7 +4,6 @@ import StaffShell, { groups } from "./StaffShell";
 import Select from "./Select";
 import { useEffect, useState } from "react";
 import {
-  Clock3,
   ArrowRight,
   Search,
   Plus,
@@ -21,10 +20,8 @@ import {
   blank,
   org,
   modules,
-  feeds,
   query,
   label,
-  item,
   day,
   money,
   stages,
@@ -54,9 +51,10 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
       const v = location.hash.slice(1).replaceAll("%20", " ");
       if (
         groups.some((g) => g.keys.includes(v)) &&
-        (admin || (!modules[v]?.admin && v !== "staff"))
+        (admin || !modules[v]?.admin)
       )
         setView(v);
+      else setView("Overview");
     };
     read();
     window.addEventListener("hashchange", read);
@@ -248,28 +246,17 @@ function Board({
         wait(true);
         fail("");
         const keys = global
-          ? [...Object.keys(modules), ...Object.keys(feeds)].filter(
-              (k) => admin || (!modules[k]?.admin && k !== "staff"),
-            )
+          ? Object.keys(modules).filter((k) => admin || !modules[k].admin)
           : calendar
-            ? ["events", "tasks", "home"]
+            ? ["events", "tasks"]
             : overview
-              ? ["tasks", "enquiry", "home", "leads", "deals"]
+              ? ["tasks", "leads", "deals"]
               : analytics
-                ? [
-                    "leads",
-                    "deals",
-                    "visits",
-                    "patients",
-                    "doctors",
-                    "bills",
-                    "receipts",
-                    "support",
-                  ]
+                ? ["leads", "deals", "support"]
                 : [view];
         const results = await Promise.all(
           keys
-            .filter((k) => modules[k] || feeds[k])
+            .filter((k) => modules[k])
             .map(async (k) => {
               let q = query(
                 k,
@@ -296,44 +283,20 @@ function Board({
                     new Date(Date.now() - 7 * 86400000).toISOString(),
                   );
               }
-              if (calendar)
-                q =
-                  k === "home"
-                    ? q.or(
-                        "confirmed_date.eq." +
-                          date +
-                          ",and(confirmed_date.is.null,preferred_date.eq." +
-                          date +
-                          ")",
-                      )
-                    : q.eq("due", date);
+              if (calendar) q = q.eq("due", date);
               if (overview && k === "tasks") q = q.neq("stage", "Completed");
-              if (overview && k === "enquiry")
-                q = q.in("status", ["New", "Viewed", "Contacted"]);
-              if (overview && k === "home")
-                q = q.not(
-                  "status",
-                  "in",
-                  '("Completed","Cancelled","No Response")',
-                );
               if (overview && k === "deals")
                 q = q.not("stage", "in", '("Won","Lost")');
               if (overview && k === "leads")
                 q = q.in("stage", ["New", "Contacted", "Qualified"]);
-              if ((overview && k !== "tasks") || analytics)
-                q = q.range(
-                  0,
-                  overview && ["home", "enquiry"].includes(k) ? 3 : 0,
-                );
+              if ((overview && k !== "tasks") || analytics) q = q.range(0, 0);
               if (global) q = q.range(0, 4);
               const { data, error, count } = await q;
               return {
                 k,
                 error,
                 count: count || 0,
-                rows: (data || []).map((r) =>
-                  item(k, r as unknown as Record<string, string>),
-                ),
+                rows: (data || []) as Item[],
               };
             }),
         );
@@ -548,23 +511,6 @@ function Board({
               <button onClick={() => go("tasks")}>
                 View all tasks <ArrowRight size={15} />
               </button>
-              {nova && (
-                <>
-                  <h2>
-                    <Clock3 />
-                    Recent requests
-                  </h2>
-                  {list(
-                    [...by("enquiry"), ...by("home")]
-                      .sort((a, b) =>
-                        b.details.created_at.localeCompare(
-                          a.details.created_at,
-                        ),
-                      )
-                      .slice(0, 5),
-                  )}
-                </>
-              )}
             </>
           ) : analytics ? (
             nova ? (

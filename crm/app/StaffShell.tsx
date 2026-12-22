@@ -17,20 +17,16 @@ import {
   ChartColumn,
   CalendarClock,
   Users,
-  Stethoscope,
-  ClipboardList,
   ExternalLink,
   FileText,
-  Shield,
   Building2,
   Phone,
   Receipt,
   Wallet,
   Package,
-  MessagesSquare,
   type LucideIcon,
 } from "lucide-react";
-import { feeds, industryModules, modules, day, label } from "./model";
+import { industryModules, modules, day, label } from "./model";
 import { company, nova } from "./tenant";
 import type { Staff } from "./StaffSession";
 import Brand from "./Brand";
@@ -52,7 +48,7 @@ export const groups = [
   {
     title: company,
     icon: HeartPulse,
-    keys: [...Object.keys(feeds), ...Object.keys(industryModules)],
+    keys: Object.keys(industryModules),
   },
   {
     title: "Relationships",
@@ -92,17 +88,6 @@ const icons: Record<string, LucideIcon> = {
   Calendar: CalendarDays,
   events: CalendarClock,
   Analytics: ChartColumn,
-  patients: Users,
-  doctors: Stethoscope,
-  home: CalendarDays,
-  enquiry: MessagesSquare,
-  prescription: FileText,
-  visits: ClipboardList,
-  bills: Receipt,
-  receipts: Wallet,
-  catalogue: Package,
-  centres: Building2,
-  staff: Shield,
   companies: Building2,
   calls: Phone,
   campaigns: Megaphone,
@@ -161,7 +146,7 @@ export default function StaffShell({
     title,
     icon,
     items: keys
-      .filter((k) => admin || (!modules[k]?.admin && k !== "staff"))
+      .filter((k) => admin || !modules[k]?.admin)
       .map((key) => ({
         key,
         title: label(key),

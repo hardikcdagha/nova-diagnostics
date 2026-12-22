@@ -1,6 +1,5 @@
 import { org, industry, currency, zone, nova } from "./tenant";
 export { org } from "./tenant";
-import { QUEUES } from "../../src/lib/staff";
 import { createClient } from "@supabase/supabase-js";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 export const db = nova
@@ -232,124 +231,7 @@ export const industryModules = Object.hasOwn(industries, industry)
   ? industries[industry]
   : {};
 Object.assign(modules, industryModules);
-type Feed = {
-  label: string;
-  table: string;
-  name: string;
-  fields: string[];
-  date?: string;
-  amount?: string;
-  order: string;
-  queue?: keyof typeof QUEUES;
-};
-function feed(
-  label: string,
-  table: string,
-  name: string,
-  fields: string,
-  date?: string,
-  amount?: string,
-  order = "created_at",
-  queue?: Feed["queue"],
-): Feed {
-  return {
-    label,
-    table,
-    name,
-    fields: fields.split(","),
-    date,
-    amount,
-    order,
-    queue,
-  };
-}
-export const feeds: Record<string, Feed> = !nova
-  ? {}
-  : {
-      enquiry: feed(
-        "Enquiries",
-        "contact_enquiries",
-        "full_name",
-        "mobile,email,inquiry_type,message,status,updated_at",
-        undefined,
-        undefined,
-        "created_at",
-        "enquiry",
-      ),
-      home: feed(
-        "Test bookings",
-        "home_collection_requests",
-        "full_name",
-        "mobile,email,visit_mode,area_location,preferred_date,preferred_time_slot,confirmed_date,confirmed_time_slot,assigned_collector,booking_source,status,updated_at",
-        "preferred_date",
-        undefined,
-        "created_at",
-        "home",
-      ),
-      prescription: feed(
-        "Prescription requests",
-        "prescription_requests",
-        "full_name",
-        "mobile,email,preferred_service,area_location,status,updated_at",
-        undefined,
-        undefined,
-        "created_at",
-        "prescription",
-      ),
-      patients: feed(
-        "Patients",
-        "patients",
-        "full_name",
-        "mobile,email,source,last_seen_at",
-      ),
-      doctors: feed(
-        "Referring doctors",
-        "lab_doctors",
-        "name",
-        "mobile,email,clinic,qualification,is_active",
-      ),
-      visits: feed(
-        "Lab visits",
-        "lab_visits",
-        "patient_name",
-        "patient_id,doctor_id,doctor_name,lab_no,status,published_at,home_collection_id",
-        "visit_date",
-      ),
-      bills: feed(
-        "Lab bills",
-        "lab_invoices",
-        "bill_no",
-        "visit_id,bill_to,account_name,subtotal_inr,discount_inr",
-        undefined,
-        "total_inr",
-      ),
-      receipts: feed(
-        "Lab payments",
-        "lab_payments",
-        "mode",
-        "invoice_id,reference",
-        undefined,
-        "amount_inr",
-        "received_at",
-      ),
-      catalogue: feed(
-        "Tests & packages",
-        "booking_catalogue",
-        "name",
-        "category,sample_type",
-        undefined,
-        "price_inr",
-        "name",
-      ),
-      centres: feed("Lab centres", "lab_centres", "name", "is_active"),
-      staff: feed(
-        "Staff access",
-        "staff_users",
-        "full_name",
-        "email,role,active",
-      ),
-    };
-export const label = (k: string) => modules[k]?.label || feeds[k]?.label || k;
+export const label = (k: string) => modules[k]?.label || k;
 export const size = 40;
 export function query(
   kind: string,
@@ -359,69 +241,31 @@ export function query(
   archived = false,
   dueFirst = false,
 ) {
-  const f = feeds[kind];
-  const name = f?.name || "title";
-  const cols = f
-    ? [
-        ...new Set(
-          [
-            kind === "catalogue" ? "code" : "id",
-            name,
-            ...f.fields,
-            f.order,
-            f.date,
-            f.amount,
-          ].filter(Boolean),
-        ),
-      ].join(",")
-    : "*";
-  let q = db.from(f?.table || "crm_records").select(cols, { count: "exact" });
-  if (!f) q = q.eq("workspace", org).eq("kind", kind).eq("archived", archived);
+  let q = db
+    .from("crm_records")
+    .select("*", { count: "exact" })
+    .eq("workspace", org)
+    .eq("kind", kind)
+    .eq("archived", archived);
   if (dueFirst) q = q.order("due", { ascending: true, nullsFirst: false });
-  if (stage) q = q.eq(f ? "status" : "stage", stage);
+  if (stage) q = q.eq("stage", stage);
   const term = search.trim().replace(/[^\p{L}\p{N} @.+-]/gu, "");
   if (term) {
     const fields = [
-      name,
-      ...(f
-        ? f.fields.filter((x) =>
-            ["mobile", "email", "clinic", "doctor_name"].includes(x),
-          )
-        : [
-            "owner_name",
-            "details->>Phone",
-            "details->>Email",
-            "details->>Company",
-          ]),
+      "title",
+      "owner_name",
+      "details->>Phone",
+      "details->>Email",
+      "details->>Company",
     ];
     q = q.or(fields.map((x) => x + ".ilike.*" + term + "*").join(","));
   }
   return q
-    .order(f?.order || "updated_at", { ascending: kind === "catalogue" })
-    .order(kind === "catalogue" ? "code" : "id")
+    .order("updated_at", { ascending: false })
+    .order("id")
     .range(page * size, page * size + size - 1);
 }
-export function item(kind: string, row: Record<string, string>): Item {
-  const f = feeds[kind];
-  if (!f) return row as unknown as Item;
-  return {
-    kind,
-    id: String(row.id ?? row.code),
-    title: String(row[f.name] || row.email || row.code || "Unnamed"),
-    stage:
-      row.status ||
-      row.role ||
-      (String(row.is_active ?? row.active) === "false" ? "Inactive" : "Active"),
-    due: row.confirmed_date || (f.date ? row[f.date] : null),
-    amount: f.amount && row[f.amount] != null ? Number(row[f.amount]) : null,
-    details: row,
-    updated_at: row.updated_at,
-  };
-}
-export const stages = (kind: string) =>
-  modules[kind]?.stages ||
-  (feeds[kind]?.queue && QUEUES[feeds[kind].queue!].statuses) ||
-  [];
+export const stages = (kind: string) => modules[kind]?.stages || [];
 export function blank(kind: string, owner_name: string): Item {
   return {
     kind,
