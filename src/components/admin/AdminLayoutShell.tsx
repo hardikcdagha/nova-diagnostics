@@ -22,6 +22,7 @@ import {
   LogOut,
   Menu,
   ScrollText,
+  ShieldCheck,
   Upload,
   X,
   type LucideIcon,
@@ -35,6 +36,7 @@ import { staffSupabase } from "@/lib/supabase/staffClient";
 import { QUEUES, doneFilter, type QueueKind } from "@/lib/staff";
 import { cn } from "@/lib/utils";
 import { GlobalSearch } from "@/components/lab/GlobalSearch";
+import { useStaffPresence } from "./useStaffPresence";
 
 /* ---------- Staff context ---------- */
 
@@ -42,7 +44,7 @@ type QueueCounts = Record<QueueKind, number>;
 
 /**
  * Every role (staff, doctor, admin) opens and edits everything, prices and
- * doctors' cuts included, and deletes records. Admins only: Users and Activity.
+ * doctors' cuts included, and deletes records. Admins only: Users, Activity and Security.
  */
 export type StaffRole = "staff" | "doctor" | "admin";
 
@@ -118,6 +120,7 @@ const NAV_GROUPS: Array<{ label: string; roles: StaffRole[]; items: NavItem[] }>
       { href: "/admin/lab/master", label: "Test catalogue", icon: FlaskConical },
       { href: "/admin/users", label: "Users", icon: UserCog, adminOnly: true },
       { href: "/admin/activity", label: "Activity", icon: Activity, adminOnly: true },
+      { href: "/admin/security", label: "Security", icon: ShieldCheck, adminOnly: true },
     ],
   },
 ];
@@ -171,6 +174,8 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
   const [businessDate, setBusinessDate] = useState("");
   const [counts, setCounts] = useState<QueueCounts>({ home: 0, prescription: 0, enquiry: 0 });
   const [countTick, setCountTick] = useState(0);
+  const publicPage = PUBLIC_PATHS.has(pathname?.replace(/\/$/, "") ?? "");
+  useStaffPresence(!checking && !isPreviewRoute && !publicPage ? staffEmail : null);
 
   // Auth: only active staff_users may stay signed in.
   useEffect(() => {
@@ -215,6 +220,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
         if (!PUBLIC_PATHS.has(currentPath)) router.replace("/admin/login/");
       } else if (event === "SIGNED_OUT") {
         setStaffEmail(null);
+        setStaffRole(null);
         setChecking(false);
         router.replace("/admin/login/");
       }

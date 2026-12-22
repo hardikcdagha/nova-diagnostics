@@ -96,6 +96,7 @@ async function fixture(engine, executablePath) {
         return reply(profile_key === profile.id || /online/i.test(term) ? [profile] : []);
       }
       if (key === "lab_peek_lab_no") return reply(null);
+      if (key === "staff_portal_seen") return route.fulfill({ status: 204 });
       if (request.method() !== "GET") {
         writes.push({ key, data: request.postDataJSON() });
         return reply(key === "lab_register_visit" ? { visit_id: "fixture", lab_no: "DEMO-2" } : []);
@@ -136,6 +137,8 @@ async function fixture(engine, executablePath) {
     await checkCBC();
     console.log(engine.name(), "manual and saved patient keep CBC and edited price");
     await page.getByRole("checkbox", { name: /Anti-HCV/ }).click();
+    // The reordered checkbox regains focus on the next frame.
+    await page.waitForFunction(() => document.activeElement === document.querySelector("#rg-test-hcv input"));
     await field("name").fill("Online");
     await page.getByRole("option", { name: /Online Patient/ }).waitFor();
     await field("name").press("ArrowDown");
@@ -153,6 +156,7 @@ async function fixture(engine, executablePath) {
     assert.equal(order.online_profile_id, profile.id);
     assert.equal(order.patient_id, null);
     await page.getByRole("checkbox", { name: /Complete blood count/ }).click();
+    await page.waitForFunction(() => document.activeElement === document.querySelector("#rg-test-cbc input"));
     await field("mobile").fill("9000");
     await page.getByRole("option", { name: /Sample Patient/ }).click();
     await page.waitForFunction(() => document.querySelector("#rg-name")?.value === "Sample Patient");
