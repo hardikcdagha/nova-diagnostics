@@ -19,7 +19,7 @@ import {
   Users,
   Stethoscope,
   ClipboardList,
-  FlaskConical,
+  ExternalLink,
   FileText,
   Shield,
   Building2,
@@ -27,13 +27,11 @@ import {
   Receipt,
   Wallet,
   Package,
-  ClipboardPlus,
   MessagesSquare,
   type LucideIcon,
 } from "lucide-react";
 import { feeds, industryModules, modules, day, label } from "./model";
 import { company, nova } from "./tenant";
-import { operationGroups } from "./operations";
 import type { Staff } from "./StaffSession";
 import Brand from "./Brand";
 
@@ -113,13 +111,6 @@ const icons: Record<string, LucideIcon> = {
   payments: Wallet,
   team: Users,
   documents: FileText,
-  "lab/register": ClipboardPlus,
-  "lab/patients": Users,
-  reports: FileText,
-  "home-collections": CalendarDays,
-  enquiries: MessagesSquare,
-  "lab/doctors": Stethoscope,
-  users: Shield,
 };
 export default function StaffShell({
   user,
@@ -177,34 +168,6 @@ export default function StaffShell({
         href: "/#" + encodeURIComponent(key),
       })),
   }));
-  if (nova) {
-    const { orders, laboratory, administration } = operationGroups(admin);
-    const workflows = (entries: string[][]) =>
-      entries.map(([title, key]) => ({
-        key,
-        title: key === "enquiries" ? "Manage enquiries" : title,
-        href: "/admin/" + key + "/",
-      }));
-    sections.splice(
-      1,
-      0,
-      {
-        title: "Orders & reports",
-        icon: ClipboardList,
-        items: workflows(orders),
-      },
-      {
-        title: "Laboratory",
-        icon: FlaskConical,
-        items: workflows(laboratory),
-      },
-      {
-        title: "Administration",
-        icon: Shield,
-        items: workflows(administration),
-      },
-    );
-  }
   const term = filter.trim().toLowerCase();
   const matched = sections
     .map((group) => ({
@@ -253,14 +216,8 @@ export default function StaffShell({
                   {title}
                 </>
               );
-              const active = (
-                href.startsWith("/#")
-                  ? current === key
-                  : current === href.slice(0, -1)
-              )
-                ? "page"
-                : undefined;
-              return go && href.startsWith("/#") ? (
+              const active = current === key ? "page" : undefined;
+              return go ? (
                 <button
                   key={key}
                   aria-current={active}
@@ -283,6 +240,16 @@ export default function StaffShell({
           </div>
         ))}
       </nav>
+      {nova && (
+        <a
+          className="portalShortcut"
+          href="https://www.novadiagnosticslab.com/admin/dashboard/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Staff portal <ExternalLink size={16} />
+        </a>
+      )}
       <div className="railAccount">
         <span>{(user.name || user.email).slice(0, 1).toUpperCase()}</span>
         <div>

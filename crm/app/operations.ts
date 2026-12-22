@@ -1,27 +1,4 @@
 import type { Item } from "./model";
-const orders = [
-  ["Bookings", "home-collections"],
-  ["Enquiries", "enquiries"],
-  ["Prescriptions", "prescription-requests"],
-  ["Patient register", "lab/patients"],
-  ["New order", "lab/register"],
-  ["Orders & reports", "reports"],
-  ["Upload report", "reports/upload"],
-];
-const laboratory = [
-  ["Collection", "lab/collection"],
-  ["Lab queue", "lab"],
-  ["Review", "lab/review"],
-  ["Worksheet", "lab/worksheet"],
-  ["Critical calls", "lab/critical"],
-  ["Quality control", "lab/qc"],
-  ["Doctors", "lab/doctors"],
-  ["Referrals", "lab/referrals"],
-  ["Daybook", "lab/daybook"],
-  ["Inventory", "lab/inventory"],
-  ["Tests & pricing", "lab/master"],
-  ["Insights", "lab/insights"],
-];
 export function operationsFor(r: Item): string[][] {
   const id = encodeURIComponent(r.id);
   const links: Record<string, string[][]> = {
@@ -47,17 +24,4 @@ export function operationsFor(r: Item): string[][] {
     staff: [["Manage staff", "/admin/users/"]],
   };
   return links[r.kind] || [];
-}
-
-export function operationGroups(admin: boolean) {
-  return {
-    orders,
-    laboratory,
-    administration: admin
-      ? [
-          ["Staff access", "users"],
-          ["Audit log", "activity"],
-        ]
-      : [],
-  };
 }

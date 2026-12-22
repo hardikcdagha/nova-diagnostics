@@ -60,6 +60,15 @@ try {
     staffLookups = 0;
   let order;
   const tickets = [];
+  const teammate = {
+    id: "fixture-staff",
+    email: "staff@example.invalid",
+    role: "staff",
+    full_name: "Example Staff",
+    active: true,
+    password_set: true,
+  };
+  const staffChanges = [];
   let authChecks = 0;
   let active = false,
     records = [];
@@ -288,6 +297,13 @@ try {
       json = active
         ? { full_name: "Test Staff", role: staffOnly ? "staff" : "admin" }
         : [];
+    if (path.endsWith("/staff_list_users")) json = [teammate];
+    if (path.endsWith("/staff_update_user")) {
+      const patch = req.postDataJSON();
+      staffChanges.push(patch);
+      teammate.active = patch.p_active;
+      json = true;
+    }
     if (path.endsWith("crm_records")) {
       if (req.method() === "POST") {
         records.push({ ...req.postDataJSON(), id: "1" });
@@ -342,8 +358,15 @@ try {
   await shot("desk");
   assert.equal(await page.locator(".topPill,.tabs").count(), 0);
   const menu = page.getByRole("navigation", { name: "Staff menu" });
-  await menu.getByRole("link", { name: "Staff access" }).waitFor();
-  await page.getByLabel("Filter menu").fill("new order");
+  await menu.getByRole("button", { name: "Staff access" }).waitFor();
+  const portal = page.getByRole("link", { name: "Staff portal" });
+  assert.equal(
+    await portal.getAttribute("href"),
+    "https://www.novadiagnosticslab.com/admin/dashboard/",
+  );
+  assert.equal(await portal.getAttribute("target"), "_blank");
+  assert.equal(await menu.locator('a[href^="/admin/"]').count(), 0);
+  await page.getByLabel("Filter menu").fill("patient campaigns");
   assert.equal(await menu.locator("a, button").count(), 1);
   await page.getByLabel("Filter menu").clear();
   await click("Patient campaigns");
@@ -534,29 +557,43 @@ try {
   );
   await click("Close");
   assert.equal(await menu.getByText("Nova operations").count(), 0);
-  const destinations = await menu
-    .locator('a[href^="/admin/"]')
-    .evaluateAll((nodes) => nodes.map((x) => x.href));
-  assert.equal(destinations.length, 21);
+  const destinations = [
+    "home-collections",
+    "enquiries",
+    "prescription-requests",
+    "lab/patients",
+    "lab/register",
+    "reports",
+    "reports/upload",
+    "lab/collection",
+    "lab",
+    "lab/review",
+    "lab/worksheet",
+    "lab/critical",
+    "lab/qc",
+    "lab/doctors",
+    "lab/referrals",
+    "lab/daybook",
+    "lab/inventory",
+    "lab/master",
+    "lab/insights",
+    "users",
+    "activity",
+  ].map((path) => base + "admin/" + path + "/");
   const checksBeforeNavigation = authChecks;
   const documentStart = await page.evaluate(() => performance.timeOrigin);
-  const openWorkflow = async (name) => {
-    await menu.getByRole("link", { name, exact: true }).click();
-    await page
-      .locator('.staffRail [aria-current="page"]')
-      .filter({ hasText: name })
-      .waitFor({ state: "attached" });
-  };
-  await openWorkflow("Bookings");
-  await page.getByText(/Lab visits and free home collections/).waitFor();
-  await openWorkflow("Manage enquiries");
+  await click("Test bookings");
+  await page
+    .getByText(queues.home_collection_requests.full_name, { exact: true })
+    .click();
+  await page.getByText("Manage appointment", { exact: true }).click();
+  await page.locator("#queue-status").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#queue-status").waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 390, height: 800 });
   await click("Open menu");
   await menu.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
-  await click("Open menu");
-  await openWorkflow("Bookings");
-  await page.getByText(/Lab visits and free home collections/).waitFor();
   assert.equal(
     await page.evaluate(() => performance.timeOrigin),
     documentStart,
@@ -567,18 +604,44 @@ try {
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
   for (const url of destinations) {
     await page.goto(url);
-    await page
-      .locator(
-        '.staffRail a[aria-current="page"][href="' +
-          new URL(url).pathname.replace("/lab/referrals/", "/lab/doctors/") +
-          '"]',
-      )
-      .waitFor()
-      .catch((e) => {
-        console.log(url, errors);
-        throw e;
-      });
+    await page.waitForURL(url.replace("/lab/referrals/", "/lab/doctors/"));
+    await page.locator(".staffFrame main#main").waitFor({ state: "attached" });
     assert(page.url().startsWith(base));
+    if (url.endsWith("/admin/users/")) {
+      const actions = page.getByRole("button", {
+        name: "Actions for " + teammate.email,
+      });
+      await actions.click();
+      await page.getByRole("menuitem", { name: "Remove access" }).click();
+      await click("Remove access");
+      const row = page.getByRole("row").filter({ hasText: teammate.email });
+      const restore = row.getByRole("button", { name: "Restore access" });
+      await restore.waitFor();
+      assert.equal(
+        await row.evaluate((el) => getComputedStyle(el).opacity),
+        "1",
+      );
+      await actions.click();
+      assert(
+        await page
+          .getByRole("menuitem", { name: "Restore access" })
+          .isEnabled(),
+      );
+      await actions.click();
+      await restore.click();
+      await row.getByText("Active", { exact: true }).waitFor();
+      assert.equal(await restore.count(), 0);
+      await page.getByText("Access restored", { exact: true }).waitFor();
+      assert.deepEqual(
+        staffChanges,
+        [false, true].map((p_active) => ({
+          p_staff_id: teammate.id,
+          p_role: "staff",
+          p_full_name: teammate.full_name,
+          p_active,
+        })),
+      );
+    }
     if (
       url.endsWith("/lab/register/") &&
       new URL(base).hostname === "127.0.0.1"

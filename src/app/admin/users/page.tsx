@@ -160,13 +160,14 @@ export default function UsersPage() {
     setBusy(r.id);
     const next = { ...r, ...patch };
     const { error } = await db.rpc("staff_update_user", { p_staff_id: r.id, p_role: next.role, p_active: next.active, p_full_name: next.full_name ?? "" });
-    setBusy("");
     if (error) {
+      setBusy("");
       toast({ tone: "danger", title: "Couldn't change it", description: error.message });
       return false;
     }
     toast({ tone: "success", title: done });
     await load();
+    setBusy("");
     return true;
   };
 
@@ -328,7 +329,7 @@ export default function UsersPage() {
                   if (!me && r.active) menu.push("divider", { label: "Remove access", icon: UserMinus, onSelect: () => void setAccess(r, false), danger: true });
                   if (!r.active) menu.push({ label: "Restore access", icon: RotateCcw, onSelect: () => void setAccess(r, true) });
                   return (
-                    <TR key={r.id} className={cn(!r.active && "opacity-60", busy === r.id && "animate-pulse")}>
+                    <TR key={r.id} className={cn(busy === r.id && "animate-pulse")}>
                       <TD>
                         <div className="flex items-center gap-3">
                           <span className={cn("grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold", r.role !== "staff" && r.active ? "bg-teal-50 text-accent" : "bg-surface-muted text-fg-muted")}>
@@ -372,7 +373,12 @@ export default function UsersPage() {
                       </TD>
                       <TD>
                         {!r.active ? (
-                          <Badge tone="neutral">Access removed</Badge>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="neutral">Access removed</Badge>
+                            <Button size="sm" icon={<RotateCcw />} loading={busy === r.id} onClick={() => void setAccess(r, true)}>
+                              Restore access
+                            </Button>
+                          </div>
                         ) : invitePending ? (
                           <Badge tone="warning" dot>
                             Invite pending
