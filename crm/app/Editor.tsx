@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Select from "./Select";
 import { Assistant, Delivery } from "./Outreach";
 import { Attachments, Receipt, Renew } from "./Attachments";
@@ -214,9 +215,14 @@ export default function Editor({
             </dl>
             <div className="tools">
               {operationsFor(initial).map(([text, href]) => (
-                <a className="opsLink" key={href} href={href}>
+                <Link
+                  prefetch={false}
+                  className="opsLink"
+                  key={href}
+                  href={href}
+                >
                   {text}
-                </a>
+                </Link>
               ))}
             </div>
             {kind === "enquiry" && status}

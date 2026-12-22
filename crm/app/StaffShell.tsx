@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   LayoutDashboard,
@@ -33,7 +34,7 @@ import {
 import { feeds, industryModules, modules, day, label } from "./model";
 import { company, nova } from "./tenant";
 import { operationGroups } from "./operations";
-import type { Staff } from "./Workspace";
+import type { Staff } from "./StaffSession";
 import Brand from "./Brand";
 
 export const groups = [
@@ -190,10 +191,7 @@ export default function StaffShell({
       {
         title: "Orders & reports",
         icon: ClipboardList,
-        items: [
-          { key: "admin", title: "Nova operations", href: "/admin/" },
-          ...workflows(orders),
-        ],
+        items: workflows(orders),
       },
       {
         title: "Laboratory",
@@ -271,14 +269,15 @@ export default function StaffShell({
                   {content}
                 </button>
               ) : (
-                <a
+                <Link
+                  prefetch={false}
                   key={key}
                   aria-current={active}
                   href={href}
                   onClick={() => drawer.current?.close()}
                 >
                   {content}
-                </a>
+                </Link>
               );
             })}
           </div>

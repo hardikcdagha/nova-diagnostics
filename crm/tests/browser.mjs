@@ -60,6 +60,7 @@ try {
     staffLookups = 0;
   let order;
   const tickets = [];
+  let authChecks = 0;
   let active = false,
     records = [];
   await page.route("**/*.supabase.co/**", async (route) => {
@@ -279,7 +280,10 @@ try {
         refresh_token: "mock",
         user,
       };
-    if (path.endsWith("/user")) json = user;
+    if (path.endsWith("/user")) {
+      authChecks++;
+      json = user;
+    }
     if (path.endsWith("staff_users"))
       json = active
         ? { full_name: "Test Staff", role: staffOnly ? "staff" : "admin" }
@@ -529,21 +533,38 @@ try {
     ),
   );
   await click("Close");
-  await page.getByRole("link", { name: "Nova operations" }).click();
-  await page.getByRole("heading", { name: "Nova operations" }).waitFor();
-  await shot("ops");
+  assert.equal(await menu.getByText("Nova operations").count(), 0);
+  const destinations = await menu
+    .locator('a[href^="/admin/"]')
+    .evaluateAll((nodes) => nodes.map((x) => x.href));
+  assert.equal(destinations.length, 21);
+  const checksBeforeNavigation = authChecks;
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
+  const openWorkflow = async (name) => {
+    await menu.getByRole("link", { name, exact: true }).click();
+    await page
+      .locator('.staffRail [aria-current="page"]')
+      .filter({ hasText: name })
+      .waitFor({ state: "attached" });
+  };
+  await openWorkflow("Bookings");
+  await page.getByText(/Lab visits and free home collections/).waitFor();
+  await openWorkflow("Manage enquiries");
   await page.setViewportSize({ width: 390, height: 800 });
   await click("Open menu");
   await menu.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
   await click("Open menu");
-  await menu.getByRole("link", { name: "Nova operations" }).click();
-  await page.getByRole("heading", { name: "Nova operations" }).waitFor();
+  await openWorkflow("Bookings");
+  await page.getByText(/Lab visits and free home collections/).waitFor();
+  assert.equal(
+    await page.evaluate(() => performance.timeOrigin),
+    documentStart,
+  );
+  assert.equal(authChecks, checksBeforeNavigation);
   await page.setViewportSize({ width: 1220, height: 820 });
-  const destinations = await page
-    .locator("main a")
-    .evaluateAll((nodes) => nodes.map((x) => x.href));
-  assert(destinations.length >= 20);
+  await page.goto(base + "admin/");
+  await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
   for (const url of destinations) {
     await page.goto(url);
     await page
