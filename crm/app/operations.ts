@@ -1,5 +1,5 @@
 import type { Item } from "./model";
-export const operations = [
+const orders = [
   ["Bookings", "home-collections"],
   ["Enquiries", "enquiries"],
   ["Prescriptions", "prescription-requests"],
@@ -7,6 +7,8 @@ export const operations = [
   ["New order", "lab/register"],
   ["Orders & reports", "reports"],
   ["Upload report", "reports/upload"],
+];
+const laboratory = [
   ["Collection", "lab/collection"],
   ["Lab queue", "lab"],
   ["Review", "lab/review"],
@@ -45,4 +47,17 @@ export function operationsFor(r: Item): string[][] {
     staff: [["Manage staff", "/admin/users/"]],
   };
   return links[r.kind] || [];
+}
+
+export function operationGroups(admin: boolean) {
+  return {
+    orders,
+    laboratory,
+    administration: admin
+      ? [
+          ["Staff access", "users"],
+          ["Audit log", "activity"],
+        ]
+      : [],
+  };
 }

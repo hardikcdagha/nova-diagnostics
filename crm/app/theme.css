@@ -1,0 +1,107 @@
+@font-face {
+  font-family: "Nova Host";
+  src: url(/fonts/nova/host-grotesk-latin-wght-normal.woff2) format("woff2");
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Nova Instrument";
+  src: url(/fonts/nova/instrument-serif-latin-400-italic.woff2) format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Share the tour palette without changing the staff console or printed documents. */
+.crmBody {
+  --font-sans: "Nova Host", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --color-canvas: #291a22;
+  --color-surface: #301e27;
+  --color-surface-muted: #432c37;
+  --color-surface-sunken: #21151b;
+  --color-line: #60444f;
+  --color-line-strong: #996f79;
+  --color-line-input: #af8b92;
+  --color-fg: #fff6eb;
+  --color-fg-muted: #e5d1c9;
+  --color-fg-subtle: #d2bab8;
+  --color-primary: #f6b79f;
+  --color-primary-hover: #ffd1bd;
+  --color-accent: var(--color-primary);
+  --color-accent-hover: var(--color-primary-hover);
+  --color-accent-soft: #4a2e38;
+  --color-focus: #ffd5af;
+  --color-ink-950: #1e1319;
+  --color-ink-900: #23141b;
+  --color-ink-100: #ffede3;
+  --color-ink-200: #e6cfca;
+  --color-ink-300: #d6b8ac;
+  --color-teal-50: #53353c;
+  --color-teal-100: #644048;
+  --color-teal-200: #ffd4b9;
+  --color-teal-300: #ffb694;
+  --color-teal-700: #ffc6b0;
+  --color-teal-800: #ffd0bb;
+  --color-teal-900: #ffe8db;
+  --color-success: #a2e5b4;
+  --color-success-soft: #24392e;
+  --color-success-line: #447d57;
+  --color-warning: #ffdd97;
+  --color-warning-soft: #463427;
+  --color-warning-line: #8b6b43;
+  --color-danger: #ffa6ab;
+  --color-danger-soft: #4c2027;
+  --color-danger-line: #945258;
+  --color-info: #afdcff;
+  --color-info-soft: #253041;
+  --color-info-line: #52698d;
+  --gutter: clamp(1rem, 6.6vw, 9rem);
+  --measure: min(100% - var(--gutter) * 2, 78rem);
+  min-height: 100dvh;
+  color-scheme: dark;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font: 400 1.0625rem/1.5 var(--font-sans);
+  letter-spacing: -0.015em;
+}
+.crmBody ::selection {
+  background: #ffd1bd;
+  color: #24171f;
+}
+.crmBody :where(button, select, summary):not(:disabled) {
+  cursor: pointer;
+}
+.crmBody :where(a, button, select, input, textarea):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.crmBody :where(:target, input, textarea, select, button, a) {
+  scroll-margin-top: 7.5rem;
+}
+.crmBody :is(input, textarea, select) {
+  accent-color: var(--color-accent);
+}
+.crmBody :is(.text-accent, a):hover {
+  text-decoration-color: var(--color-primary);
+}
+/* Same two-layer logo treatment as the dark tour footer. */
+.nova-brand {
+  position: relative;
+  width: clamp(6.2rem, 9.5vw, 8rem);
+  flex-shrink: 0;
+}
+.nova-brand img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: url(#nova-ink) brightness(1.17);
+}
+.nova-brand::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: center / contain no-repeat url(/images/nova-logo-cropped.webp);
+  filter: url(#nova-ink) brightness(0) invert(1);
+  clip-path: inset(51% 0 0);
+}

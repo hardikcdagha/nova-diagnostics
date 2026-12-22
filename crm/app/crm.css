@@ -6,13 +6,13 @@ body.crmBody {
   --font-inter: var(--font-sans);
   --color-fg-inverse: #291a22;
 }
-.crmBody :where(button, input, select, textarea, dialog) {
+.novaCRM :where(button, input, select, textarea, dialog) {
   font: inherit;
   color: inherit;
   border: 0;
   background: none;
 }
-.crmBody :where(a) {
+.novaCRM :where(a) {
   color: inherit;
   text-decoration: none;
 }
@@ -23,6 +23,9 @@ body.crmBody {
   flex-shrink: 0;
 }
 .crmBody .nova-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 18px 4.2vw;
   background: var(--color-canvas);
 }
@@ -382,12 +385,9 @@ body.crmBody {
 }
 .crmLogin {
   display: grid;
-  grid-template-columns: minmax(330px, 435px) 1fr;
-  align-items: center;
-  gap: clamp(55px, 8vw, 140px);
-  width: min(83%, 1170px);
-  margin: clamp(48px, 9vh, 140px) auto 0;
-  padding-bottom: 65px;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
 }
 .crmLogin h1 {
   margin: 20px 0 12px;
@@ -423,38 +423,6 @@ body.crmBody {
   padding: 16px 24px;
   font-size: 17px;
 }
-.labScene {
-  margin: 0;
-  min-height: clamp(455px, 61vh, 710px);
-  display: flex;
-  align-items: flex-end;
-  border-radius: 30px;
-  background:
-    linear-gradient(0deg, #1d1119dd, transparent 37%),
-    url("/images/nova-lab-hero.webp") 52% center/cover;
-}
-.labScene figcaption {
-  padding: 30px 34px;
-  font-size: 15px;
-}
-.labScene figcaption span {
-  display: block;
-  font-size: 25px;
-  letter-spacing: -0.04em;
-  font-weight: 530;
-}
-.crmDesk article {
-  width: min(86%, 1180px);
-  margin: clamp(32px, 5.2vh, 85px) auto 0;
-  padding-bottom: 80px;
-}
-.crmDesk .titleRow {
-  align-items: flex-end;
-  margin-bottom: 24px;
-}
-.crmDesk .titleRow h1 {
-  margin-bottom: 0;
-}
 .crmDesk .search {
   max-width: 725px;
   background: var(--color-surface-sunken);
@@ -479,26 +447,6 @@ body.crmBody {
   color: var(--dim);
   font-size: 13px;
 }
-.tabs {
-  display: flex;
-  gap: clamp(10px, 1.9vw, 30px);
-  border-bottom: 1px solid var(--edge);
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--edge) transparent;
-}
-.novaCRM .tabs button {
-  border-radius: 0;
-  white-space: nowrap;
-  font-weight: 400;
-  font-size: 16px;
-  padding: 12px 6px 14px;
-  border-bottom: 2px solid transparent;
-}
-.novaCRM .tabs button[aria-current] {
-  font-weight: 600;
-  border-color: var(--accent);
-}
 .crmDesk .alerts section {
   position: absolute;
   top: 85%;
@@ -514,57 +462,6 @@ body.crmBody {
   border: 1px solid var(--edge);
   border-radius: 20px;
 }
-.crmDesk .directory {
-  width: min(92vw, 900px);
-  height: fit-content;
-  max-height: 91dvh;
-  inset: 0;
-  margin: auto;
-  border: 1px solid var(--edge);
-  border-radius: 24px;
-}
-.directory h2 {
-  margin: 0;
-}
-.directory nav {
-  columns: 3;
-  column-gap: 32px;
-}
-.directory nav > div {
-  break-inside: avoid;
-  margin-bottom: 24px;
-}
-.directory small {
-  margin-bottom: 12px;
-}
-.directory nav button {
-  border-top: 1px solid var(--edge);
-  border-radius: 0;
-  width: 100%;
-  padding: 8px 0;
-  justify-content: space-between;
-}
-.directory nav button[aria-current] {
-  color: var(--accent);
-}
-@media (max-width: 900px) {
-  .directory nav {
-    columns: 2;
-  }
-  .crmLogin {
-    grid-template-columns: 1fr;
-    width: min(88%, 480px);
-  }
-  .labScene {
-    display: none;
-  }
-  .crmDesk article {
-    width: 92%;
-  }
-  .crmBody .topPill :is(button, a) {
-    padding: 8px 10px;
-  }
-}
 @media (max-width: 660px) {
   .crmBody .nova-header {
     padding: 14px 4%;
@@ -573,14 +470,8 @@ body.crmBody {
     font-size: 14px;
     padding: 2px 6px;
   }
-  .crmBody .topPill .siteLink,
-  .crmBody .topPill button[aria-label="Refresh"],
-  .crmBody .topPill button[aria-label="Toggle theme"] {
+  .crmBody .topPill .siteLink {
     display: none;
-  }
-  .crmBody .topPill .operationsLink {
-    font-size: 0;
-    gap: 0;
   }
   .crmBody .topPill :is(button, a) {
     padding: 8px;
@@ -622,9 +513,6 @@ body.crmBody {
   .crmDesk .titleRow button {
     padding: 10px 14px;
   }
-  .directory nav {
-    columns: 1;
-  }
   .crmLogin form > p {
     font-size: 16px;
   }
@@ -637,7 +525,7 @@ body.crmBody {
     background: white;
     color: black;
   }
-  .crmDesk > main,
+  .crmDesk .staffFrame,
   .crmDesk header,
   .crmDesk dialog > :not(.printCopy) {
     display: none;
@@ -686,9 +574,6 @@ body.crmBody {
 .crmBody :is(.tools, .topPill) > .crmSelect {
   margin: 0;
 }
-.crmBody .operationsBar .crmSelect select {
-  padding-right: 42px;
-}
 .crmDesk .filters {
   gap: 12px;
   margin: 24px 0;
@@ -725,28 +610,6 @@ body.crmBody {
     display: flex;
     align-items: flex-end;
     min-height: 39px;
-  }
-  .crmDesk .titleRow {
-    position: relative;
-    min-height: 78px;
-  }
-  .crmDesk .titleRow button {
-    position: absolute;
-    bottom: 1px;
-    right: 0;
-    font-size: 14px;
-  }
-  .crmDesk .titleRow h1 {
-    max-width: calc(92vw - 133px);
-    overflow-wrap: anywhere;
-    font-size: clamp(26px, 7vw, 34px);
-    margin-top: 20px;
-  }
-  .crmDesk .titleRow > div {
-    width: 100%;
-  }
-  .crmDesk .titleRow .crumb {
-    font-size: 11px;
   }
 }
 @media (forced-colors: active) {

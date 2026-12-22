@@ -326,17 +326,6 @@ try {
   await page.getByLabel("Password", { exact: true }).fill("fixture-only");
   const click = async (name) => {
     const target = page.getByRole("button", { name, exact: true });
-    if (
-      [
-        "Leads",
-        "Prescription requests",
-        "Customer requests",
-        "Communications",
-        "Lab visits",
-      ].includes(name) &&
-      !(await target.count())
-    )
-      await page.getByRole("button", { name: "Open menu" }).click();
     await target.click();
   };
 
@@ -347,6 +336,12 @@ try {
   await page.getByText("Overview", { exact: true }).last().waitFor();
   await page.getByText("Recent requests").waitFor();
   await shot("desk");
+  assert.equal(await page.locator(".topPill,.tabs").count(), 0);
+  const menu = page.getByRole("navigation", { name: "Staff menu" });
+  await menu.getByRole("link", { name: "Staff access" }).waitFor();
+  await page.getByLabel("Filter menu").fill("new order");
+  assert.equal(await menu.locator("a, button").count(), 1);
+  await page.getByLabel("Filter menu").clear();
   await click("Patient campaigns");
   await page.getByText(/Bulk email paused/).waitFor();
   await page.getByText("One", { exact: false }).first().waitFor();
@@ -420,6 +415,19 @@ try {
   for (const width of [1257, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 790 });
     await shot("tasks" + width);
+    if (width === 390) {
+      await click("Open menu");
+      await menu.waitFor();
+      await shot("drawer");
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await click("Open menu");
+      await click("Overview");
+      await menu.waitFor({ state: "hidden" });
+      await click("Open menu");
+      await click("Tasks");
+      await page.getByLabel("Work filter").waitFor();
+    }
     const controls = await page.locator(".filters select").all();
     assert.equal(controls.length, 2);
     for (const select of controls) {
@@ -524,6 +532,14 @@ try {
   await page.getByRole("link", { name: "Nova operations" }).click();
   await page.getByRole("heading", { name: "Nova operations" }).waitFor();
   await shot("ops");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await click("Open menu");
+  await menu.getByRole("link", { name: "Tasks", exact: true }).click();
+  await page.getByRole("heading", { name: "Tasks", exact: true }).waitFor();
+  await click("Open menu");
+  await menu.getByRole("link", { name: "Nova operations" }).click();
+  await page.getByRole("heading", { name: "Nova operations" }).waitFor();
+  await page.setViewportSize({ width: 1220, height: 820 });
   const destinations = await page
     .locator("main a")
     .evaluateAll((nodes) => nodes.map((x) => x.href));
@@ -531,7 +547,11 @@ try {
   for (const url of destinations) {
     await page.goto(url);
     await page
-      .getByLabel("Open workflow")
+      .locator(
+        '.staffRail a[aria-current="page"][href="' +
+          new URL(url).pathname.replace("/lab/referrals/", "/lab/doctors/") +
+          '"]',
+      )
       .waitFor()
       .catch((e) => {
         console.log(url, errors);
@@ -659,6 +679,8 @@ try {
     ),
   );
   await click("Open menu");
+  await menu.waitFor();
+  assert.equal(await menu.getByText(/Staff access|Audit log/).count(), 0);
   await click("Sign out");
   await page.getByLabel("Work email").waitFor();
   assert.deepEqual(errors, []);

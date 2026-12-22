@@ -20,7 +20,7 @@ try {
     const button = page.getByRole("button", { name: "Sign in", exact: true });
     await button.waitFor({ timeout: 10000 });
     assert(await button.isEnabled());
-    assert.equal(await page.locator(".crmDesk, .operationsBar").count(), 0);
+    assert.equal(await page.locator(".crmDesk, .staffRail").count(), 0);
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

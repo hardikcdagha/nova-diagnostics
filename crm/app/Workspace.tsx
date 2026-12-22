@@ -1,5 +1,6 @@
 "use client";
 import Campaigns from "./Campaigns";
+import StaffShell, { groups } from "./StaffShell";
 import Select from "./Select";
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import {
@@ -7,22 +8,14 @@ import {
   EyeOff,
   ArrowUpRight,
   UserRound,
-  X,
   Clock3,
   ArrowRight,
-  Menu,
-  LogOut,
   Search,
   Plus,
   Sun,
   Moon,
   RefreshCw,
-  LayoutDashboard,
   CalendarDays,
-  ContactRound,
-  BriefcaseBusiness,
-  HeartPulse,
-  Settings2,
   CheckSquare,
   ChevronRight,
   Download,
@@ -33,7 +26,6 @@ import {
   org,
   modules,
   feeds,
-  industryModules,
   query,
   label,
   item,
@@ -152,26 +144,9 @@ export default function Workspace({
     );
   return (
     <div className="novaCRM">
-      <header className="nova-header">
-        <Brand />
-        {nova && (
-          <nav className="topPill">
-            <a href="/portal/">
-              <UserRound size={18} />
-              Patient support
-            </a>
-            <a className="siteLink" href="https://www.novadiagnosticslab.com/">
-              Visit website <ArrowUpRight size={17} />
-            </a>
-          </nav>
-        )}
-      </header>
       <main className="crmLogin">
         <form onSubmit={login}>
-          <small className="crumb">
-            Nova CRM <ChevronRight size={14} />
-            <span>Staff access</span>
-          </small>
+          <Brand />
           <h1>Sign in to CRM</h1>
           <p>Use your {company} staff credentials.</p>
           <label>
@@ -207,102 +182,32 @@ export default function Workspace({
             {busy ? "Checking access…" : "Sign in"}
             <ArrowRight size={19} />
           </button>
+          {nova && (
+            <nav className="loginLinks">
+              <a href="/portal/">
+                <UserRound size={18} />
+                Patient support
+              </a>
+              <a
+                className="siteLink"
+                href="https://www.novadiagnosticslab.com/"
+              >
+                Visit website <ArrowUpRight size={17} />
+              </a>
+            </nav>
+          )}
         </form>
-        {nova && (
-          <figure className="labScene" aria-label="Nova Diagnostics laboratory">
-            <figcaption>
-              <span>Nova Diagnostics</span>Vashi, Navi Mumbai
-            </figcaption>
-          </figure>
-        )}
       </main>
     </div>
   );
 }
-const groups = [
-  {
-    title: "Workspace",
-    icon: LayoutDashboard,
-    keys: [
-      "Overview",
-      ...(nova ? ["Customer requests"] : []),
-      "tasks",
-      "Calendar",
-      "events",
-      "Analytics",
-    ],
-  },
-  {
-    title: company,
-    icon: HeartPulse,
-    keys: [...Object.keys(feeds), ...Object.keys(industryModules)],
-  },
-  {
-    title: "Relationships",
-    icon: ContactRound,
-    keys: [
-      "leads",
-      "contacts",
-      "companies",
-      "deals",
-      "calls",
-      "consents",
-      "campaigns",
-      ...(nova ? ["Patient campaigns"] : []),
-      "support",
-    ],
-  },
-  {
-    title: "Operations",
-    icon: BriefcaseBusiness,
-    keys: [
-      "products",
-      "quotes",
-      "invoices",
-      "payments",
-      "documents",
-      "projects",
-      "subscriptions",
-      "team",
-      "branches",
-    ],
-  },
-  { title: "Configuration", icon: Settings2, keys: ["rules", "fields"] },
-];
 function Desk({ user, logout }: { user: Staff; logout: () => void }) {
   const [view, setView] = useState("Overview"),
-    [open, menu] = useState(false),
     [dark, theme] = useState(true),
     [version, refresh] = useState(0),
     [editing, edit] = useState<Item>(),
     [search, find] = useState("");
   const admin = user.role === "admin";
-  const tabs = nova
-    ? [
-        "Overview",
-        "enquiry",
-        "home",
-        "patients",
-        "tasks",
-        "Patient campaigns",
-        "Calendar",
-        "deals",
-        "Analytics",
-      ]
-    : [
-        "Overview",
-        "leads",
-        "contacts",
-        "tasks",
-        "Calendar",
-        "deals",
-        "Analytics",
-      ];
-  const directory = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (open) directory.current?.showModal();
-    else directory.current?.close();
-  }, [open]);
   useEffect(() => {
     const read = () => {
       const v = location.hash.slice(1).replaceAll("%20", " ");
@@ -318,7 +223,7 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
   }, [admin]);
 
   function go(k: string) {
-    menu(false);
+    window.scrollTo(0, 0);
     history.replaceState(null, "", "#" + encodeURIComponent(k));
     setView(k);
     find("");
@@ -331,7 +236,6 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
         if (!editing) document.getElementById("crm-search")?.focus();
       }
       if (e.key === "Escape") {
-        menu(false);
         edit(undefined);
       }
     }
@@ -342,158 +246,84 @@ function Desk({ user, logout }: { user: Staff; logout: () => void }) {
   const add = modules[current] ? current : "tasks";
   return (
     <div className={"novaCRM crmDesk" + (dark ? "" : " light")}>
-      <dialog
-        className="directory"
-        ref={directory}
-        onCancel={() => menu(false)}
-        aria-label="CRM directory"
-      >
-        <div className="row">
-          <h2>Menu</h2>
-          <button aria-label="Close menu" onClick={() => menu(false)}>
-            <X size={20} />
-          </button>
-        </div>
-        <nav>
-          {groups.map(({ title, icon: Icon, keys }) => {
-            const visible = keys.filter(
-              (k) => admin || (!modules[k]?.admin && k !== "staff"),
-            );
-            return (
-              visible.length > 0 && (
-                <div key={title}>
-                  <small>
-                    <Icon size={15} />
-                    {title}
-                  </small>
-                  {visible.map((k) => (
-                    <button
-                      key={k}
-                      aria-current={view === k ? "page" : undefined}
-                      onClick={() => go(k)}
-                    >
-                      {label(k)}
-                      {view === k && <ChevronRight size={14} />}
-                    </button>
-                  ))}
-                </div>
-              )
-            );
-          })}
-        </nav>
-        <p>
-          {user.name} · {user.role}
-        </p>
-        <button onClick={logout} title="Sign out">
-          <LogOut size={17} />
-          Sign out
-        </button>
-      </dialog>
-      <header className="nova-header">
-        <Brand />
-        <div className="topPill">
-          {nova && (
-            <a href="/admin/" className="operationsLink">
-              <HeartPulse size={18} />
-              Nova operations
-            </a>
-          )}
-          <Reminders edit={edit} version={version} />
-          <button aria-label="Refresh" onClick={() => refresh((v) => v + 1)}>
-            <RefreshCw size={17} />
-          </button>
-          <button aria-label="Toggle theme" onClick={() => theme(!dark)}>
-            {dark ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <button aria-label="Open menu" onClick={() => menu(true)}>
-            Menu <Menu size={19} />
-          </button>
-        </div>
-      </header>
-      <main>
-        <article>
-          <div className="row titleRow">
-            <div>
-              <small className="crumb">
-                Nova CRM <ChevronRight size={14} />
-                <span>
-                  {new Date(day() + "T12:00:00").toLocaleDateString("en-IN", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })}
-                </span>
-              </small>
-              <h1>{label(current)}</h1>
-            </div>
-            {current === "Patient campaigns" ? (
-              admin && (
-                <button
-                  className="primary"
-                  onClick={() =>
-                    document
-                      .getElementById("compose-campaign")
-                      ?.scrollIntoView()
-                  }
-                >
-                  <Plus size={17} />
-                  New campaign
-                </button>
-              )
-            ) : (
-              <button
-                className="primary"
-                onClick={() => edit(blank(add, user.name))}
-              >
-                <Plus size={17} />
-                {add === "tasks" ? "New task" : "Add record"}
-              </button>
-            )}
-          </div>
+      <StaffShell
+        user={user}
+        logout={logout}
+        current={current}
+        go={go}
+        search={
           <label className="search">
             <Search size={20} />
             <input
               aria-label="Global search"
               id="crm-search"
               type="search"
-              placeholder="Search across CRM"
+              placeholder="Search CRM"
               value={search}
               onChange={(e) => find(e.target.value)}
             />
             <kbd>⌘ K</kbd>
           </label>
-          <nav className="tabs" aria-label="Quick views">
-            {(!tabs.includes(current) && current !== "Search"
-              ? [current, ...tabs]
-              : tabs
-            ).map((k) => (
-              <button
-                key={k}
-                aria-current={current === k ? "page" : undefined}
-                onClick={() => go(k)}
-              >
-                {label(k)}
-              </button>
-            ))}
-          </nav>
-          {current === "Patient campaigns" && nova ? (
-            <Campaigns key={String(admin)} admin={admin} />
-          ) : current === "Customer requests" ? (
-            <Requests key={version} client={db} staff />
-          ) : (
-            <Board
-              key={current + version}
-              owner={user.name}
-              view={current}
-              go={go}
-              edit={edit}
-              search={search}
-              admin={admin}
-            />
-          )}
-        </article>
-      </main>
+        }
+        actions={
+          <>
+            {" "}
+            <Reminders edit={edit} version={version} />
+            <button aria-label="Refresh" onClick={() => refresh((v) => v + 1)}>
+              <RefreshCw size={17} />
+            </button>
+            <button aria-label="Toggle theme" onClick={() => theme(!dark)}>
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </>
+        }
+      >
+        <main>
+          <article>
+            <div className="row titleRow">
+              <h1>{label(current)}</h1>
+              {current === "Patient campaigns" ? (
+                admin && (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      document
+                        .getElementById("compose-campaign")
+                        ?.scrollIntoView()
+                    }
+                  >
+                    <Plus size={17} />
+                    New campaign
+                  </button>
+                )
+              ) : (
+                <button
+                  className="primary"
+                  onClick={() => edit(blank(add, user.name))}
+                >
+                  <Plus size={17} />
+                  {add === "tasks" ? "New task" : "Add record"}
+                </button>
+              )}
+            </div>
+            {current === "Patient campaigns" && nova ? (
+              <Campaigns key={String(admin)} admin={admin} />
+            ) : current === "Customer requests" ? (
+              <Requests key={version} client={db} staff />
+            ) : (
+              <Board
+                key={current + version}
+                owner={user.name}
+                view={current}
+                go={go}
+                edit={edit}
+                search={search}
+                admin={admin}
+              />
+            )}
+          </article>
+        </main>
+      </StaffShell>
       {editing && (
         <Editor
           key={key(editing)}

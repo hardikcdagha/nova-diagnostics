@@ -1,5 +1,5 @@
 "use client";
-import Select from "../Select";
+import { GlobalSearch } from "@/components/lab/GlobalSearch";
 import { usePathname } from "next/navigation";
 import { StaffContext } from "@/components/admin/AdminLayoutShell";
 import {
@@ -10,9 +10,9 @@ import { FeedbackProvider } from "@/components/ds";
 import { NewOrderShortcut } from "@/components/admin/NewOrderShortcut";
 import Workspace from "../Workspace";
 import { nova } from "../tenant";
-import { operations } from "../operations";
+import { operationGroups } from "../operations";
 import "./operations.css";
-import Brand from "../Brand";
+import StaffShell from "../StaffShell";
 export default function Operations({
   children,
 }: {
@@ -26,13 +26,7 @@ export default function Operations({
       Content={({ user, logout }) => {
         const admin = user.role === "admin";
         const restricted = ["/admin/users", "/admin/activity"].includes(path);
-        const links = admin
-          ? [
-              ...operations,
-              ["Staff access", "users"],
-              ["Audit log", "activity"],
-            ]
-          : operations;
+        const links = Object.values(operationGroups(admin)).flat();
         return (
           <StaffContext.Provider
             key={user.id}
@@ -52,58 +46,40 @@ export default function Operations({
             <FeedbackProvider>
               <AdminEmailProvider>
                 <NewOrderShortcut />
-                <header className="nova-header print:hidden">
-                  <Brand />
-                  <div className="operationsBar topPill">
-                    <button onClick={() => location.assign("/")}>
-                      ← Nova CRM
-                    </button>
-                    <a href="/admin/">Operations</a>
-                    <Select
-                      aria-label="Open workflow"
-                      value={path.slice(7)}
-                      onChange={(e) => {
-                        if (e.target.value)
-                          location.assign("/admin/" + e.target.value + "/");
-                      }}
-                    >
-                      <option value="">Choose workflow</option>
-                      {links.map(([title, url]) => (
-                        <option value={url} key={url}>
-                          {title}
-                        </option>
-                      ))}
-                    </Select>
-                    <AdminComposeEmailButton />
-                    <button onClick={logout}>Sign out</button>
-                  </div>
-                </header>
-                <main
-                  id="main"
-                  className="mx-auto w-full max-w-[1440px] p-4 sm:p-7"
+                <StaffShell
+                  user={user}
+                  logout={logout}
+                  current={path}
+                  search={<GlobalSearch />}
+                  actions={<AdminComposeEmailButton />}
                 >
-                  {restricted && !admin ? (
-                    <p>Administrator access required.</p>
-                  ) : path === "/admin" ? (
-                    <>
-                      <p className="opsKicker">NOVA CRM　›　WORKSPACE</p>
-                      <h1>Nova operations</h1>
-                      <div className="opsDirectory">
-                        {links.map(([title, url]) => (
-                          <a
-                            className="opsRoute"
-                            key={url}
-                            href={"/admin/" + url + "/"}
-                          >
-                            {title} <span>↗</span>
-                          </a>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    children
-                  )}
-                </main>
+                  {" "}
+                  <main
+                    id="main"
+                    className="mx-auto w-full max-w-[1440px] p-4 sm:p-7"
+                  >
+                    {restricted && !admin ? (
+                      <p>Administrator access required.</p>
+                    ) : path === "/admin" ? (
+                      <>
+                        <h1>Nova operations</h1>
+                        <div className="opsDirectory">
+                          {links.map(([title, url]) => (
+                            <a
+                              className="opsRoute"
+                              key={url}
+                              href={"/admin/" + url + "/"}
+                            >
+                              {title} <span>↗</span>
+                            </a>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      children
+                    )}
+                  </main>
+                </StaffShell>
               </AdminEmailProvider>
             </FeedbackProvider>
           </StaffContext.Provider>
