@@ -76,7 +76,7 @@ const worker = {
     try {
       const verify = await fetch(root + "/rest/v1/rpc/crm_access", {
         method: "POST",
-        headers,
+        headers: config.NOVA_CLINIC ? { ...headers, "content-profile": "clinic_" + config.NOVA_CLINIC } : headers,
         body: JSON.stringify({
           org: "nova",
           privileged: route === "manage-staff",

@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./scripts/public-config.cjs";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, NOVA_CLINIC } from "./scripts/public-config.cjs";
 
 const nextConfig: NextConfig = {
   output: "export",
@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_NOVA_CLINIC: NOVA_CLINIC,
   },
 };
 
