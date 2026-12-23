@@ -82,6 +82,20 @@ export function parseNumeric(raw: string): number | null {
   return Number(cleaned);
 }
 
+const PLAIN_NUMBER = /^([<>]=?\s*)?(\d+)(\.\d*)?$/;
+
+/** Puts Indian commas in a number as typed: "200000" reads "2,00,000". Anything else stays as it is. */
+export function groupDigits(text: string) {
+  const m = PLAIN_NUMBER.exec(text.replace(/,/g, ""));
+  return m ? `${m[1] ?? ""}${m[2].replace(/(\d)(?=(\d\d)+\d$)/g, "$1,")}${m[3] ?? ""}` : text;
+}
+
+/** Takes the commas out of a typed number again. Words keep theirs. */
+export function ungroupDigits(text: string) {
+  const plain = text.replace(/,/g, "");
+  return !plain || PLAIN_NUMBER.test(plain) ? plain : text;
+}
+
 export function flagFor(value: number | null, text: string, r: RangeRow | null): Flag {
   if (!r) return null;
   if (value == null) {

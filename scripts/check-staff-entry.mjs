@@ -51,6 +51,7 @@ const parameters = [
   ["manual", ["Low", "High"]],
   ["verified", ["Absent", "Present"]],
   ["memo", [], "memo"],
+  ["PLT", [], "numeric"],
 ].map(([code, options, result_type = "option"]) => ({ id: code, code, name: code, options, result_type, decimals: 0 }));
 
 async function fixture(engine, executablePath) {
@@ -237,6 +238,52 @@ async function fixture(engine, executablePath) {
       engine.name(),
       "focused and expanded shortcuts, repeat, catalogue order, protected values and no automatic writes",
     );
+
+    // The platelet count shows Indian commas while it is typed; the plain number is saved.
+    writes.length = 0;
+    const plt = row("PLT");
+    const at = () => plt.evaluate((el) => [el.value, el.selectionStart]);
+    const put = (n) => plt.evaluate((el, n) => el.setSelectionRange(n, n), n);
+    await plt.click();
+    const seen = [];
+    for (const digit of "200000") {
+      await page.keyboard.press(digit);
+      seen.push(await plt.inputValue());
+    }
+    assert.deepEqual(seen, ["2", "20", "200", "2,000", "20,000", "2,00,000"]);
+    await page.keyboard.press("Backspace");
+    assert.deepEqual(await at(), ["20,000", 6]);
+    await page.keyboard.press("0");
+    await put(1);
+    await page.keyboard.press("5"); // in the middle: the cursor stays after the new digit
+    assert.deepEqual(await at(), ["25,00,000", 2]);
+    await page.keyboard.press("7");
+    assert.deepEqual(await at(), ["2,57,00,000", 4]);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+    assert.deepEqual(await at(), ["2,00,000", 1]);
+    await put(2);
+    await page.keyboard.press("Backspace"); // just after a comma: takes the digit before it
+    assert.deepEqual(await at(), ["00,000", 0]);
+    await page.keyboard.press("2");
+    await put(1);
+    await page.keyboard.press("Delete"); // just before a comma: takes the digit after it
+    assert.deepEqual(await at(), ["20,000", 1]);
+    await page.keyboard.press("0");
+    await page.keyboard.press(","); // a comma typed by hand changes nothing
+    assert.deepEqual(await at(), ["2,00,000", 3]);
+    await plt.fill("Clumped, adequate");
+    assert.equal(await plt.inputValue(), "Clumped, adequate");
+    await plt.fill("1,75,000");
+    assert.equal(await plt.inputValue(), "1,75,000");
+    await row("count").fill("200000");
+    assert.equal(await row("count").inputValue(), "200000", "other results stay as typed");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForFunction(() => !document.body.innerText.includes("unsaved") && document.body.innerText.includes("Saved"));
+    const count = writes.find((x) => x.key === "lab_results" && x.data.value_num === 175000)?.data;
+    assert.equal(count?.value_text, null);
+    assert.equal(count?.status, "entered");
+    console.log(engine.name(), "platelet commas while typing, editing and pasting; plain number saved");
   } finally {
     await browser.close();
   }
