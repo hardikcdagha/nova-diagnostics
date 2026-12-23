@@ -186,8 +186,10 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
       };
     }
 
+    let retry: number | undefined;
     const verifyStaff = async (userId: string, email: string | undefined) => {
-      const { data } = await staffSupabase
+      window.clearTimeout(retry);
+      const { data, error, status } = await staffSupabase
         .from("staff_users")
         .select("id, role")
         .eq("user_id", userId)
@@ -195,6 +197,12 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
         .maybeSingle();
 
       if (!mounted) return;
+
+      // The server could not be reached or was busy. That is not a refusal, so stay signed in and ask again.
+      if (error && (!status || status === 429 || status >= 500)) {
+        retry = window.setTimeout(() => void verifyStaff(userId, email), 3000);
+        return;
+      }
 
       if (!data) {
         await staffSupabase.auth.signOut({ scope: "local" });
@@ -228,6 +236,7 @@ export default function AdminLayoutShell({ children }: { children: React.ReactNo
 
     return () => {
       mounted = false;
+      window.clearTimeout(retry);
       subscription.unsubscribe();
     };
   }, [isPreviewRoute, router]);

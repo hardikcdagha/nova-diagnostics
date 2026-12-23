@@ -1,7 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+import { connect } from "./connection";
 
 /**
  * Patient portal Supabase browser client.
@@ -15,10 +12,8 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
  * All /patient pages and /auth/callback must import from this module, NOT from
  * the shared @/lib/supabase/client.
  */
-export const patientSupabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    storageKey: "nova-patient-auth",
-    persistSession: true,
-    autoRefreshToken: true,
-  },
+export const patientSupabase = connect({
+  storageKey: "nova-patient-auth",
+  persistSession: true,
+  autoRefreshToken: true,
 });

@@ -45,7 +45,20 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      if (code) {
+      const tokenHash = params.get("token_hash");
+      const type = params.get("type");
+      if (tokenHash && (type === "magiclink" || type === "email_change")) {
+        // Links sent by the shared project's sign-in service.
+        const { error: err } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+        if (err) {
+          setError("This login link has expired or already been used. Please request a new one.");
+        } else if (type === "email_change") {
+          router.replace("/patient/profile");
+        } else {
+          router.replace(loginDestination());
+          try{sessionStorage.removeItem("nova.return")}catch{}
+        }
+      } else if (code) {
         // PKCE flow: exchange one-time code for a session
         const { error: err } = await supabase.auth.exchangeCodeForSession(code);
         if (err) {
