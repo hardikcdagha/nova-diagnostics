@@ -28,6 +28,7 @@ import { buildBillPdf } from "@/lib/lab/billPdf";
 import { PAYMENT_MODES, VISIT_STATUS, type LabParameter, type LabResult, type PaymentMode } from "@/lib/lab/types";
 import { staffSupabase } from "@/lib/supabase/staffClient";
 import { LabNoEditor } from "@/components/lab/LabNoEditor";
+import { CountInput, COUNTS_WITH_COMMAS } from "@/components/lab/CountInput";
 import { ResultSelect } from "@/components/lab/ResultSelect";
 import { SampleLabelsButton } from "@/components/lab/SampleLabels";
 import { useStaff } from "@/components/admin/AdminLayoutShell";
@@ -874,6 +875,17 @@ function SectionRows({
                 </Select>
               ) : p.result_type === "memo" ? (
                 <Textarea {...common} ref={(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null) => register(x.r.id, el)} rows={3} value={x.shown} onChange={(e) => setRaw(x.r.id, e.target.value)} />
+              ) : p.result_type === "numeric" && COUNTS_WITH_COMMAS.has(p.code) ? (
+                <CountInput
+                  {...common}
+                  ref={(el: HTMLInputElement | null) => register(x.r.id, el)}
+                  inputMode="decimal"
+                  value={x.shown}
+                  placeholder={p.formula && !locked ? "auto" : (p.default_value ?? "")}
+                  title={p.formula ? `Auto-fill: ${p.formula}` : undefined}
+                  onValue={(value) => setRaw(x.r.id, value)}
+                  className={`h-9 tabular ${x.flag ? "font-semibold" : ""} ${x.auto ? "bg-surface-muted/60" : ""}`}
+                />
               ) : (
                 <Input
                   {...common}
