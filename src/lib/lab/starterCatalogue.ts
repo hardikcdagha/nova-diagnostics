@@ -222,19 +222,27 @@ export const STARTER_PARAMETERS: Spec[] = [
   { code: "GLU_1H", name: "Glucose, 1 hour after 75 g glucose", unit: "mg/dL", dec: 0, dept: B, ranges: [any(null, 180)] },
   { code: "GLU_2H", name: "Glucose, 2 hours after 75 g glucose", unit: "mg/dL", dec: 0, dept: B, ranges: [text("Normal below 140; impaired 140 to 199; diabetes 200 and above", null, 139)] },
 
-  // Semen analysis (WHO 2010 lower reference limits)
-  { code: "SEM_VOL", name: "Volume", unit: "mL", dec: 1, dept: C, sub: "Physical examination", ranges: [any(1.5, null)] },
-  { code: "SEM_LIQ", name: "Liquefaction time", unit: "min", type: "text", dept: C, ranges: [text("Within 30 min")] },
-  { code: "SEM_VISC", name: "Viscosity", type: "option", options: ["Normal", "Increased"], dept: C, ranges: [normal("Normal")] },
+  // Semen analysis: the lines, wording and order of the lab's own EzyReports "Semen routine" report.
+  { code: "SEM_VOL", name: "Semen quantity in c.c.", unit: "mL", dec: 1, dept: C, sub: "Physical Examination" },
+  { code: "SEM_COLOUR", name: "Colour", type: "text", dept: C },
   { code: "SEM_PH", name: "pH", unit: "", dec: 1, dept: C, ranges: [any(7.2, null)] },
-  { code: "SEM_CONC", name: "Sperm concentration", unit: "million/mL", dec: 0, dept: C, sub: "Microscopic examination", ranges: [any(15, null)] },
-  { code: "SEM_TMOT", name: "Total motility", unit: "%", dec: 0, dept: C, ranges: [any(40, null)] },
-  { code: "SEM_PMOT", name: "Progressive motility", unit: "%", dec: 0, dept: C, ranges: [any(32, null)] },
-  { code: "SEM_NPMOT", name: "Non-progressive motility", unit: "%", dec: 0, dept: C },
-  { code: "SEM_IMMOT", name: "Immotile", unit: "%", dec: 0, dept: C },
-  { code: "SEM_MORPH", name: "Normal forms", unit: "%", dec: 0, dept: C, ranges: [any(4, null)] },
-  { code: "SEM_PUS", name: "Pus cells", unit: "/hpf", type: "text", dept: C, ranges: [text("0 to 5")] },
-  { code: "SEM_RBC", name: "Red blood cells", unit: "/hpf", type: "text", dept: C, ranges: [text("Nil")] },
+  { code: "SEM_VISC", name: "Viscosity", type: "option", options: ["Normal", "Increased"], dept: C, ranges: [normal("Normal")] },
+  { code: "SEM_LIQ", name: "Liquifaction (in mins)", type: "text", dept: C, ranges: [text("Within 30 min")] },
+  { code: "SEM_CONC", name: "Total Sperm count (million/cu. mm.)", unit: "million/mL", dec: 0, dept: C, sub: "Semen Microscopy" },
+  { code: "SEM_WHOLE", name: "Count in whole specimen", unit: "million", dec: 0, dept: C },
+  { code: "SEM_TMOT", name: "Motile Sperms (% of Total sperms)", unit: "%", dec: 0, dept: C },
+  { code: "SEM_MOT0", name: "Motility (On collection)", unit: "%", dec: 0, dept: C },
+  { code: "SEM_MOT4", name: "Motility (at 4 hours)", unit: "%", dec: 0, dept: C },
+  { code: "SEM_GRADE", name: "Grade of motility", type: "option", options: ["IV", "III", "II", "I"], dept: C },
+  { code: "SEM_HEAD", name: "Abnormal Head (%)", dec: 0, dept: C, sub: "Morphological Abnormalities" },
+  { code: "SEM_MID", name: "Abnormal Mid-piece (%)", dec: 0, dept: C },
+  { code: "SEM_TAIL", name: "Abnormal Tail (%)", dec: 0, dept: C },
+  { code: "SEM_MIXED", name: "Mixed Defects (%)", dec: 0, dept: C },
+  { code: "SEM_ABN", name: "Total Percentage of abnormal sperms (%)", dec: 0, dept: C },
+  { code: "SEM_IMM", name: "Immature Spermatozoa (per hpf)", type: "text", dept: C },
+  { code: "SEM_PUS", name: "Pus Cells", type: "text", dept: C, ranges: [text("0 to 5")] },
+  { code: "SEM_MACRO", name: "Macrophages per h.p.f.", type: "text", dept: C },
+  { code: "SEM_FRUCT", name: "Fructose", type: "option", options: ["Present", "Absent"], dept: C },
 ];
 
 type PanelSpec = { code: string; name: string; dept: string; params: string[]; test?: { name: string; sample: string; container: string; price?: number } };
@@ -268,7 +276,7 @@ export const STARTER_PANELS: PanelSpec[] = [
   { code: "GTT2", name: "Glucose tolerance test (2 samples)", dept: B, params: ["FBS", "GLU_2H"], test: { name: "Glucose tolerance test (2 samples)", sample: "Plasma", container: "Fluoride (grey)", price: 120 } },
   { code: "GTT3", name: "Glucose tolerance test (3 samples)", dept: B, params: ["FBS", "GLU_1H", "GLU_2H"], test: { name: "Glucose tolerance test (3 samples)", sample: "Plasma", container: "Fluoride (grey)", price: 180 } },
   { code: "PROT", name: "Serum proteins", dept: B, params: ["TPROT", "ALB", "GLOB", "AGRATIO"], test: { name: "Serum proteins (total, albumin, globulin, A/G)", sample: "Serum", container: "Plain (red) / SST" } },
-  { code: "SEMEN", name: "Semen analysis", dept: C, params: ["SEM_VOL", "SEM_LIQ", "SEM_VISC", "SEM_PH", "SEM_CONC", "SEM_TMOT", "SEM_PMOT", "SEM_NPMOT", "SEM_IMMOT", "SEM_MORPH", "SEM_PUS", "SEM_RBC"], test: { name: "Semen analysis", sample: "Semen", container: "Sterile container" } },
+  { code: "SEMEN", name: "Semen analysis", dept: C, params: ["SEM_VOL", "SEM_COLOUR", "SEM_PH", "SEM_VISC", "SEM_LIQ", "SEM_CONC", "SEM_WHOLE", "SEM_TMOT", "SEM_MOT0", "SEM_MOT4", "SEM_GRADE", "SEM_HEAD", "SEM_MID", "SEM_TAIL", "SEM_MIXED", "SEM_ABN", "SEM_IMM", "SEM_PUS", "SEM_MACRO", "SEM_FRUCT"], test: { name: "Semen analysis", sample: "Semen", container: "Sterile container" } },
 ];
 
 // Single-parameter tests.
