@@ -26,6 +26,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_NOVA_CLINIC: ${{ secrets.NEXT_PUBLIC_NOVA_CLINIC }}
 
       - name: Deploy to Cloudflare Workers
         uses: cloudflare/wrangler-action@v3

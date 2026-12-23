@@ -1,7 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+import { connect } from "./connection";
 
 /**
  * Staff/admin Supabase browser client.
@@ -15,10 +12,8 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
  * All /admin pages and AdminLayoutShell must import from this module, NOT from
  * the shared @/lib/supabase/client.
  */
-export const staffSupabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    storageKey: "nova-staff-auth",
-    persistSession: true,
-    autoRefreshToken: true,
-  },
+export const staffSupabase = connect({
+  storageKey: "nova-staff-auth",
+  persistSession: true,
+  autoRefreshToken: true,
 });

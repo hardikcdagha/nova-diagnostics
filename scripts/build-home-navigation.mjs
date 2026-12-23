@@ -3,9 +3,9 @@
 import env from "@next/env";
 import { writeFileSync } from "node:fs";
 env.loadEnvConfig(process.cwd());
-const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: publicKey } = await import("./public-config.cjs");
+const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: publicKey, NOVA_CLINIC: clinic } = await import("./public-config.cjs");
 if (!endpoint || !publicKey) throw Error("Missing public app configuration.");
-function navigation(endpoint, key) {
+function navigation(endpoint, key, schema) {
   const menu = document.querySelector(".mast .aux .menu");
   if (!menu || document.querySelector("#home-cart")) return;
   document.querySelector(".mast .aux [data-to=lookup]")?.remove();
@@ -119,6 +119,7 @@ function navigation(endpoint, key) {
         headers: {
           "content-type": "application/json",
           apikey: key,
+          ...(schema && { "content-profile": schema }),
           Authorization: "Bearer " + (session?.access_token || key),
         },
         body: JSON.stringify({ token: token || null }),
@@ -143,5 +144,5 @@ function navigation(endpoint, key) {
 }
 writeFileSync(
   "out/patient-navigation.js",
-  "(" + navigation.toString() + ")(" + JSON.stringify(endpoint) + "," + JSON.stringify(publicKey) + ");\n",
+  "(" + navigation.toString() + ")(" + JSON.stringify(endpoint) + "," + JSON.stringify(publicKey) + (clinic && "," + JSON.stringify("clinic_" + clinic)) + ");\n",
 );
