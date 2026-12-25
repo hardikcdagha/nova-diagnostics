@@ -83,7 +83,8 @@ export async function loadDetails(user: User) {
   const linkState = verified.error || !response ? ("error" as const) : response.state;
   const record = linkState === "linked" ? response?.details : undefined;
   const savedName = first(d?.full_name);
-  const birth = first(d?.birth_date, record?.dob);
+  // What they typed at sign-up fills the gaps until they save a profile. After that, a blank is their choice.
+  const birth = d ? first(d.birth_date, record?.dob) : first(record?.dob, me?.date_of_birth, meta.date_of_birth, meta.dob);
   const years = d?.age_years ?? record?.years;
   return {
     name:
@@ -93,8 +94,8 @@ export async function loadDetails(user: User) {
         ? first(d?.mobile, record?.phone)
         : first(meta.phone, meta.mobile_unverified, legacy.data?.phone, me?.mobile, user.phone, meta.mobile),
     ),
-    dob: d || record ? birth : first(me?.date_of_birth, meta.date_of_birth, meta.dob),
-    sex: titleSex(d || record ? first(d?.sex, record?.sex) : first(me?.sex, meta.sex, meta.gender)),
+    dob: birth,
+    sex: titleSex(d ? first(d.sex, record?.sex) : first(record?.sex, me?.sex, meta.sex, meta.gender)),
     linkState,
     recordedAge: !birth && years != null ? String(years) : "",
     recordedDay: d?.age_years != null ? "" : record?.observed || "",

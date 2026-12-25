@@ -50,18 +50,20 @@ export function BookingFlow() {
   if (cat.error)
     return (
       <section className="checkout">
+        <h1>Book a test</h1>
         <p>Prices couldn’t load. Your cart is saved.</p>
         <Button onClick={cat.refresh}>Retry prices</Button>
       </section>
     );
   if (!cat.ready || !cart.ready)
     return (
-      <section className="checkout" role="status">
-        Loading your cart…
+      <section className="checkout">
+        <h1>Book a test</h1>
+        <p role="status">Loading your cart…</p>
       </section>
     );
   return (
-    <Suspense fallback={<p>Loading checkout…</p>}>
+    <Suspense fallback={<section className="checkout"><h1>Book a test</h1><p role="status">Loading checkout…</p></section>}>
       <Checkout key={cart.owner || "guest"} cat={cat} />
     </Suspense>
   );
