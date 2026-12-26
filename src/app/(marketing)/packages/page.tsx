@@ -4,7 +4,7 @@ import { VisitDirectory } from "@/components/VisitDirectory";
 export const metadata: Metadata = {
   title: "Health Packages in Vashi",
   description:
-    "Explore preventive health packages at Nova Diagnostics in Vashi, including full body checkup, diabetes care, thyroid care, senior citizen and wellness packages.",
+    "Compare prices and tests for Nova Diagnostics’ basic, full body, diabetes, thyroid, senior citizen and fever packages in Vashi.",
   alternates: {
     canonical: "/packages",
   },

@@ -631,3 +631,13 @@ body:has(.cart-drawer[open]) { overflow:hidden }
  .checkout-summary{display:none}
  .checkout-body :is(input,button,a) {scroll-margin-bottom:6rem}
 }
+
+.package-price { margin-block: .45rem; min-height: 3rem; font-variant-numeric: tabular-nums }
+.package-price > div { display: flex; align-items: baseline; gap: .65rem }
+.package-price del { color: var(--color-fg-muted); font-size: 1rem; text-decoration-thickness: .095em }
+.package-price strong { color: var(--color-primary); font-size: 1.45rem; line-height: 1.25; font-weight: 650 }
+.package-price small { display: block; color: var(--color-fg-muted); font-size: .875rem; line-height: 1.4 }
+.package-price.compact { margin: 0; text-align: right; white-space: normal; max-width: 8rem }
+.package-price.compact > div { justify-content: flex-end; gap: .35rem; flex-wrap: wrap }
+.package-price.compact del, .package-price.compact small { font-size: .8rem }
+.package-price.compact strong { font-size: 1.05rem }

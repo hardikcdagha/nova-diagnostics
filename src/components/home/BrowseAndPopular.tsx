@@ -7,7 +7,8 @@ import { Segmented } from "@/components/ds";
 import { packages } from "@/data/packages";
 import { tests } from "@/data/tests";
 import { siteConfig } from "@/config/site";
-import { CartAction,RequestQuote } from "@/components/booking/Cart";
+import { PackagePrice } from "@/components/PackagePrice";
+import { CartAction, RequestQuote } from "@/components/booking/Cart";
 import { useBookingCatalogue } from "@/components/booking/Catalogue";
 import {inr} from "@/lib/booking";
 import { fastingLabel } from "@/lib/utils";
@@ -72,8 +73,8 @@ export function MostBooked() {
       </div>
 
       {tab === "packages" ? (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {packages.slice(0, 8).map((p) => (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {packages.map((p) => (
             <li key={p.slug} className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs">
               <h3 className="text-base font-semibold text-fg">
                 <Link href={`/packages/${p.slug}/`} className="hover:text-accent">
@@ -81,11 +82,12 @@ export function MostBooked() {
                 </Link>
               </h3>
               <p className="mt-1 text-sm text-fg-subtle">
-                {p.slug==="full-body-checkup"?"Test list pending review":p.includedTests.length+" test groups"} · {fastingLabel(p.fasting)}
+                {p.includedTests.length} test groups · {fastingLabel(p.fasting)}
               </p>
-              <p className="mt-1 text-sm text-fg-subtle">{p.reportTime}</p>
-              <div className="mt-auto flex items-center justify-between gap-3 pt-5">
-                <RequestQuote name={p.name}/>
+              <p className="mt-1 text-sm text-fg-subtle">Reports · {p.reportTime}</p>
+              <PackagePrice healthPackage={p} />
+              <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+                <RequestQuote name={p.name} label="Enquire now" />
               </div>
             </li>
           ))}

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, Check, Clock, Utensils } from "lucide-react";
 import type { HealthPackage } from "@/data/packages";
-import { fastingLabel, hasPrice } from "@/lib/utils";
+import { PackagePrice } from "./PackagePrice";
+import { fastingLabel } from "@/lib/utils";
 
 export function PackageCard({ healthPackage }: { healthPackage: HealthPackage }) {
   const shown = healthPackage.includedTests.slice(0, 4);
@@ -18,15 +19,13 @@ export function PackageCard({ healthPackage }: { healthPackage: HealthPackage })
           ) : (
             <span />
           )}
-          {hasPrice(healthPackage.price) ? (
-            <span className="tabular text-sm font-semibold text-fg">{healthPackage.price}</span>
-          ) : null}
         </div>
         <h3 className="mt-4 font-display text-2xl font-medium text-fg">
           <Link href={`/packages/${healthPackage.slug}`} className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none">
             {healthPackage.name}
           </Link>
         </h3>
+        <PackagePrice healthPackage={healthPackage} />
         <p className="mt-1.5 text-sm text-fg-subtle">For {healthPackage.idealFor.charAt(0).toLowerCase() + healthPackage.idealFor.slice(1)}</p>
         <p className="mt-4 text-[0.9375rem] leading-7 text-fg-muted">{healthPackage.description}</p>
       </div>

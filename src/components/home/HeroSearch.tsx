@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, MapPin, Search, XCircle } from "lucide-react";
-import { packages } from "@/data/packages";
+import { getPackageBySlug, packages } from "@/data/packages";
 import { tests } from "@/data/tests";
 import { servicePincodes, siteConfig } from "@/config/site";
 import { cn, getWhatsappUrl } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { cn, getWhatsappUrl } from "@/lib/utils";
 type Item = { kind: "test" | "package"; slug: string; name: string; meta: string };
 
 const ITEMS: Item[] = [
-  ...tests.map((t) => ({ kind: "test" as const, slug: t.slug, name: t.name, meta: `${t.category} · ${t.sampleType}` })),
+  ...tests.filter((t) => !getPackageBySlug(t.slug)).map((t) => ({ kind: "test" as const, slug: t.slug, name: t.name, meta: `${t.category} · ${t.sampleType}` })),
   ...packages.map((p) => ({ kind: "package" as const, slug: p.slug, name: p.name, meta: `Package · ${p.includedTests.length} test groups` })),
 ];
 

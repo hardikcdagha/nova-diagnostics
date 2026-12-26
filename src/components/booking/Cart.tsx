@@ -8,11 +8,11 @@ import { useBookingCatalogue } from "./Catalogue";
 import { estimate, inr } from "@/lib/booking";
 import { overlaps } from "@/lib/overlaps";
 
-export function RequestQuote({ name }: { name: string }) {
+export function RequestQuote({ name, label = "Request quote" }: { name: string; label?: string }) {
   const { setInquiry } = useVisit();
   return (
     <Link href="/contact/#book" className="nova-add" onClick={() => setInquiry(name)}>
-      Request quote
+      {label}
     </Link>
   );
 }

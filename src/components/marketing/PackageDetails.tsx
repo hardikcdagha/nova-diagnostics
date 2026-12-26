@@ -1,13 +1,14 @@
 import { RequestQuote } from "@/components/booking/Cart";
-import {  Check, Clock, Home, IndianRupee, MessageCircle, Phone, Users, Utensils } from "lucide-react";
+import { Check, Clock, Home, MessageCircle, Phone, Users, Utensils } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { FactList, PageHeader } from "@/components/marketing/PageHeader";
+import { PackagePrice } from "@/components/PackagePrice";
 import { PackageCard } from "@/components/PackageCard";
 import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { siteConfig } from "@/config/site";
 import { getRelatedPackages, type HealthPackage } from "@/data/packages";
-import { fastingLabel, getCallUrl, getWhatsappUrl, hasPrice } from "@/lib/utils";
+import { fastingLabel, getCallUrl, getWhatsappUrl } from "@/lib/utils";
 
 export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage }) {
   const relatedPackages = getRelatedPackages(healthPackage.slug);
@@ -18,7 +19,6 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
     { icon: <Utensils />, label: "Fasting", value: fastingLabel(healthPackage.fasting) },
     { icon: <Clock />, label: "Report time", value: healthPackage.reportTime },
     { icon: <Home />, label: "Home collection", value: "Available in Vashi and nearby" },
-    ...(hasPrice(healthPackage.price) ? [{ icon: <IndianRupee />, label: "Price", value: healthPackage.price }] : []),
   ];
   const faqs = [
     {
@@ -30,8 +30,8 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
       answer: "Ask Nova to check eligibility for your location and the final test list.",
     },
     {
-      question: "How much does it cost?",
-      answer: "Call or WhatsApp the lab for the current price. The team will also confirm the exact test list before you book.",
+      question: "How do I book this package?",
+      answer: "Select Enquire now or contact Nova by phone or WhatsApp. The team will confirm your appointment and preparation.",
     },
   ];
 
@@ -44,7 +44,8 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
         description={healthPackage.description}
         actions={
           <>
-            <RequestQuote name={healthPackage.name}/>
+            <div className="w-full"><PackagePrice healthPackage={healthPackage} /></div>
+            <RequestQuote name={healthPackage.name} label="Enquire now" />
             <Button href={whatsappHref} variant="secondary" icon={<MessageCircle />}>
               WhatsApp
             </Button>
@@ -58,9 +59,6 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
           <article className="flex min-w-0 flex-col gap-12">
             <section>
               <h2 className="font-display text-display-md font-medium text-fg">What&apos;s included</h2>
-              <p className="mt-3 text-[0.9375rem] leading-7 text-fg-muted">
-                An overview of the test groups in this package. The team confirms the exact list during review.
-              </p>
               <ul className="mt-6 grid gap-3 sm:grid-cols-2">
                 {healthPackage.includedTests.map((item) => (
                   <li key={item} className="flex gap-3 rounded-md border border-line bg-canvas p-4 text-[0.9375rem] text-fg">
@@ -96,7 +94,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
             <div className="rounded-lg border border-line bg-canvas p-6">
               <h2 className="text-lg font-semibold text-fg">Need help booking?</h2>
               <p className="mt-2 text-sm leading-6 text-fg-muted">
-                Ask the lab to verify the test list and price. This package needs review before booking.
+                Call Nova to arrange a visit or ask about home collection.
               </p>
               <div className="mt-5 grid gap-3">
                 <Button href={getCallUrl()} variant="ghost" block icon={<Phone />}>

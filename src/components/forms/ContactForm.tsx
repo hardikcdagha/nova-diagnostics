@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import {useVisit} from "@/components/VisitSelection";
+import { packages } from "@/data/packages";
 import { Send } from "lucide-react";
 import { PatientSelect } from "@/components/forms/PatientSelect";
 import { Alert, Button, Checkbox, Field, Input, Textarea, describedBy } from "@/components/ds";
@@ -51,7 +52,10 @@ export function ContactForm() {
   useEffect(() => {
     if(!inquiry)return;
     void Promise.resolve().then(()=>{
-      setForm(f=>({...f,reason:"Package inquiry",message:"Please confirm the price and preparation for "+inquiry+"."}));
+      const message = packages.some(p => p.name === inquiry)
+        ? `I’d like to book the ${inquiry}. Please confirm availability and preparation.`
+        : `Please confirm the price and preparation for ${inquiry}.`;
+      setForm(f => ({ ...f, reason: "Package inquiry", message }));
       setInquiry("");
     });
   }, [inquiry,setInquiry]);
