@@ -65,7 +65,8 @@ export function displayValue(r: PatientResult) {
   if (isNumeric(r)) {
     return Number(r.value_num).toLocaleString("en-IN", { minimumFractionDigits: r.decimals, maximumFractionDigits: r.decimals });
   }
-  return r.value_text ?? "";
+  // As on the printed report, a number saved before the parameter became a picklist or text still shows.
+  return r.value_text ?? (r.value_num != null ? String(Number(r.value_num)) : "");
 }
 
 /** Recheck access on return to an open tab, including after revocation. */
