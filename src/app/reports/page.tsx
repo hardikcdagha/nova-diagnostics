@@ -139,7 +139,11 @@ export default function ReportLookupPage() {
       <p className="text-center text-sm text-fg-subtle">
         Want all your reports in one place?{" "}
         <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
-          Sign in with your email
+          Sign in
+        </Link>{" "}
+        or{" "}
+        <Link href="/patient/register" className="font-semibold text-accent underline-offset-4 hover:underline">
+          create an account
         </Link>
       </p>
     </div>

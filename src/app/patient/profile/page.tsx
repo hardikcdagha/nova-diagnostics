@@ -5,6 +5,7 @@ import { ageAt, today } from "@/components/patient/profile";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, LogOut, Mail, MonitorSmartphone, UserRound } from "lucide-react";
 import { Alert, Button, Card, Field, Input, Skeleton, describedBy, useFeedback } from "@/components/ds";
+import { MobileCheck } from "@/components/patient/MobileCheck";
 import { VerifyProfile } from "@/components/patient/VerifyProfile";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { usePatientSession, type PatientUser } from "@/components/patient/usePatientSession";
@@ -21,6 +22,7 @@ export default function PatientProfilePage() {
       {user ? (
         <>
           {user.failed?<Alert tone="warning">Your saved profile could not load. <button onClick={()=>void refresh()}>Retry</button></Alert>:<DetailsCard key={user.id + user.linkState} user={user} onSaved={refresh} />}
+          <MobileCheck key={"mobile" + user.phone} user={user} onChange={refresh} />
           <EmailCard user={user} />
           <PasswordCard user={user} onSaved={refresh} />
           <SessionsCard user={user} />

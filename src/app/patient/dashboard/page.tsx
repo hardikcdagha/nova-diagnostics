@@ -26,6 +26,7 @@ import { CalendarCheck, CircleAlert, CircleCheck, FileSearch, FileText, LineChar
 import { Alert, Button, Card, EmptyState, Skeleton, buttonClasses } from "@/components/ds";
 import { AccountFrame } from "@/components/patient/AccountFrame";
 import { PatientHelp } from "@/components/patient/PatientShell";
+import { MobileCheck } from "@/components/patient/MobileCheck";
 import { VerifyProfile } from "@/components/patient/VerifyProfile";
 import { usePatientSession, type PatientUser } from "@/components/patient/usePatientSession";
 import { loadLabHistory } from "@/lib/patientResults";
@@ -140,6 +141,7 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
       {!busy && !loadFailed && showVerification && (
         <VerifyProfile state={user.linkState} email={user.email} onChange={refreshProfile} reports />
       )}
+      {!busy && !loadFailed && user.linkState !== "linked" && <MobileCheck user={user} onChange={refreshProfile} prompt />}
       {busy ? (
         <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading your reports">
           <Skeleton className="h-20 w-full" />
@@ -165,7 +167,7 @@ function ReportList({ user, refreshProfile }: { user: PatientUser | null; refres
             title="No reports here yet"
             description={needsProof
               ? "New reports sent to your email appear here once released. To find older records, use the verification option above."
-              : "Reports from before you signed up appear here when we can match them to your lab record. New reports appear once the lab releases them."}
+              : "Reports sent to your sign-in email appear here once the lab releases them. Gave the lab a different email or only a mobile number? Verify the number, or ask the lab for a code."}
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <Button href="/reports" variant="secondary" icon={<FileSearch />}>
