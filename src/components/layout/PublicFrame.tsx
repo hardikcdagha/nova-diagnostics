@@ -3,6 +3,7 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 import { siteConfig } from "@/config/site";
 import { AccountLinks } from "@/components/booking/Cart";
+import { Christmas } from "./Christmas";
 import { SiteMenu } from "./SiteMenu";
 import "./public-site.css";
 
@@ -48,6 +49,7 @@ export function PublicFrame({ children, patientLabel }: { children: ReactNode; p
         </nav>
         <div className="nova-legal">
           <a href={siteConfig.url}>Home</a>
+          <Christmas />
           <Link prefetch={false} href="/privacy-policy/">Privacy</Link>
           <Link prefetch={false} href="/terms/">Terms and refunds</Link>
         </div>
