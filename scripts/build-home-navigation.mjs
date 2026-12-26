@@ -1,7 +1,8 @@
 // The homepage has its own Worker. Keep its navigation on the same origin as
 // checkout, without pulling React, the tour or an auth refresh into the other app.
 import env from "@next/env";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
+import { regularFrom } from "../src/lib/christmas.mjs";
 env.loadEnvConfig(process.cwd());
 const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: publicKey, NOVA_CLINIC: clinic } = await import("./public-config.cjs");
 if (!endpoint || !publicKey) throw Error("Missing public app configuration.");
@@ -142,7 +143,15 @@ function navigation(endpoint, key, schema) {
   });
   if (typeof BroadcastChannel !== "undefined") new BroadcastChannel("nova-cart-sync").onmessage = update;
 }
+// The cinematic homepage is outside Next. Load the same display and cutoff
+// there without making navigation or the tour depend on the decorations.
+copyFileSync("src/lib/christmas.mjs", "out/christmas.mjs");
 writeFileSync(
   "out/patient-navigation.js",
-  "(" + navigation.toString() + ")(" + JSON.stringify(endpoint) + "," + JSON.stringify(publicKey) + (clinic && "," + JSON.stringify("clinic_" + clinic)) + ");\n",
+  "(" + navigation.toString() + ")(" + JSON.stringify(endpoint) + "," + JSON.stringify(publicKey) + (clinic && "," + JSON.stringify("clinic_" + clinic)) + ");\n" +
+  `if (Date.now() < ${regularFrom} && document.body.dataset.page === "home") {
+    import("/christmas.mjs").then(({ mountChristmas }) =>
+      mountChristmas(document.querySelector("footer .legal"), document.querySelector("#journey .scene.lead"))
+    ).catch(() => {});
+  }\n`,
 );

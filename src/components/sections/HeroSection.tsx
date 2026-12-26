@@ -28,6 +28,7 @@ export function HeroSection() {
             Trusted pathology laboratory in Sector 14, Vashi, serving Navi Mumbai for over 34 years. Visit the lab, or book a home sample collection.
           </p>
 
+          <div data-christmas-offer />
           <div className="mt-8">
             <HeroSearch />
           </div>
