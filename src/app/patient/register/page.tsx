@@ -104,7 +104,7 @@ export default function PatientRegisterPage() {
     <AuthLayout>
       <h1 className="font-display text-display-md font-medium text-fg">Create your account</h1>
       <p className="mt-2 text-[0.9375rem] leading-7 text-fg-muted">
-        Use the email you gave the lab and its reports show here. Gave only a mobile number? You can verify that next. Already registered?{" "}
+        Use the email you gave the lab and its reports show here. Gave only a mobile number? You can add those reports once you’ve signed up. Already registered?{" "}
         <Link href="/patient/login" className="font-semibold text-accent underline-offset-4 hover:underline">
           Sign in
         </Link>
@@ -159,7 +159,7 @@ export default function PatientRegisterPage() {
             aria-describedby={describedBy(ids.email, { error: errors.email })}
           />
         </Field>
-        <Field id={ids.mobile} label="Mobile number" optional hint="For booking updates. You can verify it later to see reports saved under it." error={errors.mobile}>
+        <Field id={ids.mobile} label="Mobile number" optional hint="For booking updates. Reports saved under it show only once it’s confirmed as yours." error={errors.mobile}>
           <Input
             id={ids.mobile}
             value={form.mobile}
