@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { ArrowRight, Clock, Droplets, Home, Utensils } from "lucide-react";
+import { PackageCard } from "./PackageCard";
+import { getPackageBySlug } from "@/data/packages";
 import type { LabTest } from "@/data/tests";
 import { fastingLabel, hasPrice } from "@/lib/utils";
 
 export function TestCard({ test }: { test: LabTest }) {
+  const healthPackage = getPackageBySlug(test.slug);
+  if (healthPackage) return <PackageCard healthPackage={healthPackage} />;
+
   return (
     <article className="group relative flex h-full flex-col rounded-lg border border-line bg-surface p-6 shadow-xs transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md">
       <div className="flex items-start justify-between gap-4">

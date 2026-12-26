@@ -6,9 +6,16 @@ export type HealthPackage = {
   includedTests: string[];
   fasting: string;
   reportTime: string;
-  price: string;
+  actualPrice: number;
+  christmasPrice: number;
+  packagePrice: number;
   highlight?: string;
 };
+
+const fullBodyTests = [
+  "CBC", "Urine routine", "Lipid profile", "Liver profile", "Kidney profile",
+  "HIV", "HBsAg", "Fasting blood sugar (FBS)", "HbA1c", "Thyroid profile (T3, T4, TSH)",
+];
 
 export const packages: HealthPackage[] = [
   {
@@ -16,11 +23,16 @@ export const packages: HealthPackage[] = [
     slug: "basic-health-check",
     idealFor: "First-time preventive screening",
     description:
-      "A concise routine health check for people who want a simple overview of key wellness markers.",
-    includedTests: ["CBC", "Blood sugar screening", "Urine routine", "Basic liver and kidney markers"],
-    fasting: "As advised",
+      "A routine check of your blood count, urine, fasting blood sugar and selected liver and kidney markers.",
+    includedTests: [
+      "CBC", "Urine routine", "Fasting blood sugar (FBS)", "SGOT",
+      "Alkaline phosphatase (ALP)", "Creatinine", "Blood urea nitrogen (BUN)",
+    ],
+    fasting: "Yes",
     reportTime: "Same day or next day",
-    price: "Contact for price",
+    actualPrice: 1000,
+    christmasPrice: 500,
+    packagePrice: 800,
     highlight: "Simple starter checkup",
   },
   {
@@ -29,10 +41,12 @@ export const packages: HealthPackage[] = [
     idealFor: "Annual family wellness review",
     description:
       "A broader preventive checkup combining commonly requested blood and urine screening groups.",
-    includedTests: ["Confirm the current test list with Nova"],
-    fasting: "Confirm preparation with Nova",
+    includedTests: fullBodyTests,
+    fasting: "Yes",
     reportTime: "Confirm with Nova",
-    price: "Contact for price",
+    actualPrice: 4310,
+    christmasPrice: 2500,
+    packagePrice: 3000,
     highlight: "Popular preventive option",
   },
   {
@@ -40,11 +54,13 @@ export const packages: HealthPackage[] = [
     slug: "diabetes-care-package",
     idealFor: "Diabetes screening and follow-up",
     description:
-      "A focused package for sugar monitoring and related preventive health review as advised by doctors.",
-    includedTests: ["Fasting blood sugar", "Post meal sugar", "HbA1c", "Kidney markers", "Lipid profile"],
+      "Check fasting and post-meal blood sugar, HbA1c and creatinine in one package.",
+    includedTests: ["Fasting blood sugar (FBS)", "Post-meal blood sugar", "HbA1c", "Creatinine"],
     fasting: "Yes",
     reportTime: "Same day or next day",
-    price: "Contact for price",
+    actualPrice: 870,
+    christmasPrice: 500,
+    packagePrice: 600,
     highlight: "For regular monitoring",
   },
   {
@@ -52,72 +68,42 @@ export const packages: HealthPackage[] = [
     slug: "thyroid-care-package",
     idealFor: "Thyroid screening and follow-up",
     description:
-      "A thyroid-focused package for routine screening or ongoing doctor-advised monitoring.",
-    includedTests: ["TSH", "Thyroid profile", "CBC", "Vitamin D or B12 as advised"],
+      "A thyroid profile and complete blood count for routine screening or follow-up.",
+    includedTests: ["Thyroid profile (T3, T4, TSH)", "CBC"],
     fasting: "No",
     reportTime: "Same day or next day",
-    price: "Contact for price",
-    highlight: "No fasting in many cases",
+    actualPrice: 750,
+    christmasPrice: 500,
+    packagePrice: 600,
+    highlight: "Thyroid profile and CBC",
   },
   {
     name: "Senior Citizen Health Check",
     slug: "senior-citizen-health-check",
     idealFor: "Older adults and regular family monitoring",
     description:
-      "A practical screening package designed around routine wellness markers and convenient home collection.",
-    includedTests: ["CBC", "Sugar profile", "Lipid profile", "Liver markers", "Kidney markers", "Urine routine"],
-    fasting: "As advised",
+      "All the tests in the Full Body Checkup, plus vitamin B12 and vitamin D3.",
+    includedTests: [...fullBodyTests, "Vitamin B12", "Vitamin D3"],
+    fasting: "Yes",
     reportTime: "Same day or next day",
-    price: "Contact for price",
+    actualPrice: 7700,
+    christmasPrice: 2900,
+    packagePrice: 3500,
     highlight: "Home collection friendly",
-  },
-  {
-    name: "Women's Wellness Package",
-    slug: "womens-wellness-package",
-    idealFor: "Preventive wellness for women",
-    description:
-      "A wellness checkup that can be tailored for fatigue, nutrition and routine preventive health needs.",
-    includedTests: ["CBC", "Thyroid screening", "Vitamin D", "Vitamin B12", "Iron profile", "Sugar screening"],
-    fasting: "As advised",
-    reportTime: "Same day or next day",
-    price: "Contact for price",
-    highlight: "Wellness oriented",
   },
   {
     name: "Fever and Infection Panel",
     slug: "fever-and-infection-panel",
     idealFor: "Doctor-advised fever testing",
     description:
-      "A symptom and prescription-led testing option for fever evaluation, with guidance from the lab team on test list coordination.",
-    includedTests: ["CBC", "CRP", "Dengue test as advised", "Malaria test as advised", "Other prescription-based tests"],
+      "A blood and urine panel for fever evaluation, including dengue and malaria tests.",
+    includedTests: ["CBC", "CRP", "Dengue", "Malaria", "Urine routine", "SGOT", "ESR"],
     fasting: "No",
     reportTime: "As advised",
-    price: "Contact for price",
+    actualPrice: 1800,
+    christmasPrice: 800,
+    packagePrice: 1200,
     highlight: "Prescription guided",
-  },
-  {
-    name: "Heart Health Package",
-    slug: "heart-health-package",
-    idealFor: "Preventive heart-health screening",
-    description:
-      "A preventive package focused on cholesterol, sugar and related wellness markers often reviewed for heart health.",
-    includedTests: ["Lipid profile", "Blood sugar screening", "HbA1c", "Kidney markers", "Selected routine markers"],
-    fasting: "As advised",
-    reportTime: "Same day or next day",
-    price: "Contact for price",
-    highlight: "Preventive focus",
-  },
-  {
-    name: "Vitamin Deficiency Check",
-    slug: "vitamin-deficiency-check",
-    idealFor: "Fatigue and nutrition review",
-    description:
-      "A focused package for commonly requested vitamin and nutrition-related markers as advised by doctors.",
-    includedTests: ["Vitamin D", "Vitamin B12", "CBC", "Iron profile as advised"],
-    fasting: "No",
-    reportTime: "Same day or next day",
-    price: "Contact for price",
-    highlight: "Nutrition support",
   },
 ];
 

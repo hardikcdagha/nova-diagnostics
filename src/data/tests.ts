@@ -468,9 +468,9 @@ export const tests: LabTest[] = [
     category: "Blood Tests",
     description:
       "A broad preventive health screening option for routine wellness review.",
-    sampleType: "Blood and urine, depending on package",
-    fasting: "As advised",
-    reportTime: "Same day or next day",
+    sampleType: "Blood and urine",
+    fasting: "Yes",
+    reportTime: "Confirm with Nova",
     price: "Contact for price",
     homeCollection: true,
     whatIsIt:

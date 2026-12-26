@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useVisit } from "./VisitSelection";
 import { PatientSelect } from "./forms/PatientSelect";
 import { aliases, matchesCatalogue, suggestsTest } from "@/lib/catalogueSearch";
-import { CartAction } from "./booking/Cart";
+import { PackagePrice } from "./PackagePrice";
+import { CartAction, RequestQuote } from "./booking/Cart";
+import { fastingLabel } from "@/lib/utils";
 import { overlaps } from "@/lib/overlaps";
 import { ArrowRight, FileUp, Search, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/ui/Breadcrumbs";
-import { packages, type HealthPackage } from "@/data/packages";
+import { getPackageBySlug, packages, type HealthPackage } from "@/data/packages";
 import { testCategories } from "@/data/tests";
 
 import { rateRequired, useBookingCatalogue } from "./booking/Catalogue";
@@ -18,7 +20,7 @@ import { estimate, inr, offer } from "@/lib/booking";
 const groups = ["All", "Health checks", "Thyroid & diabetes", "Other packages"];
 function groupOf(slug: string) {
   if (slug.startsWith("thyroid") || slug.startsWith("diabetes")) return groups[2];
-  return slug.includes("check") && !slug.includes("vitamin") ? groups[1] : groups[3];
+  return slug.includes("check") ? groups[1] : groups[3];
 }
 
 function toggle(values: string[], value: string) {
@@ -38,12 +40,13 @@ function Comparison({ choices, clear }: { choices: HealthPackage[]; clear: () =>
         {choices.map(item => (
           <div key={item.slug}>
             <h3>{item.name}</h3>
+            <PackagePrice healthPackage={item} />
             <p>{item.includedTests.join(" · ")}</p>
-            <p>Preparation · {item.fasting}</p>
+            <p>{fastingLabel(item.fasting)}</p>
           </div>
         ))}
       </div>
-      <p>Matching test names · {shared.join(", ") || "None listed"}. Please confirm exact coverage with Nova.</p>
+      <p>Included in both · {shared.join(", ") || "None listed"}</p>
     </section>
   );
 }
@@ -135,7 +138,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
         <span role="status">{matches.length} {matches.length === 1 ? "match" : "matches"}</span>
         {isPackage ? compare.length === 1 ? (
           <span>Choose one more to compare with {compared[0].name}. <button type="button" onClick={() => setCompare([])}>Cancel</button></span>
-        ) : !compare.length && "Select two packages to compare their tests." : error ? <button type="button" onClick={refresh}>Prices unavailable · Retry</button> : ready ? "Prices before any online discount." : "Checking lab prices…"}
+        ) : !compare.length && "Select two packages to compare." : error ? <button type="button" onClick={refresh}>Prices unavailable · Retry</button> : ready ? "Online discounts apply to tests added to the cart." : "Checking lab prices…"}
       </div>
       {isPackage && compared.length === 2 && <div ref={comparison} tabIndex={-1} className="scroll-mt-28">
         <Comparison choices={compared} clear={() => setCompare([])} />
@@ -152,6 +155,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
       {matches.length > 0 && <h2 className="sr-only">{isPackage ? "Matching packages" : "Matching tests"}</h2>}
       {matches.map(item => {
         const pkg = "includedTests" in item;
+        const healthPackage = pkg ? item : getPackageBySlug(item.slug);
         const rate = prices.get(item.slug);
         const unavailable = !pkg && rateRequired(item.slug) && !rate;
 
@@ -160,14 +164,21 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
           <article key={item.slug} className={pkg ? "nova-row package" : "nova-row"}>
             <div>
               <h3>{pkg || item.detail ? <Link href={`/${kind}/${item.slug}/`}>{item.name}</Link> : item.name}</h3>
+              {pkg && <PackagePrice healthPackage={item} />}
               {!pkg && aliases[item.slug] && <span>{aliases[item.slug]}</span>}
             </div>
             <p>{pkg ? item.includedTests.join(" · ") : item.sampleType}</p>
-            {!pkg && <strong className="nova-amount">{rate ? inr(rate.price_inr) : unavailable ? ready || error ? "Unavailable" : "Checking…" : "Quote only"}</strong>}
+            {!pkg && (healthPackage ? (
+              <div className="nova-amount"><PackagePrice healthPackage={healthPackage} compact /></div>
+            ) : (
+              <strong className="nova-amount">{rate ? inr(rate.price_inr) : unavailable ? ready || error ? "Unavailable" : "Checking…" : "Quote only"}</strong>
+            ))}
             <div className="nova-buttons">
               {pkg && <button type="button" aria-pressed={comparing} disabled={!comparing && compare.length === 2}
                 aria-label={`Compare ${item.name}`} onClick={() => comparePackage(item.slug)}>{comparing ? "Comparing" : "Compare"}</button>}
-              <CartAction slug={item.slug} name={item.name} price={rate?.price_inr} loading={unavailable && !ready && !error}/>
+              {healthPackage ? <RequestQuote name={item.name} label="Enquire now" /> : (
+                <CartAction slug={item.slug} name={item.name} price={rate?.price_inr} loading={unavailable && !ready && !error} />
+              )}
             </div>
           </article>
         );
