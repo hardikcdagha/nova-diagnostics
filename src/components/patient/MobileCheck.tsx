@@ -152,7 +152,7 @@ export function MobileCheck({ user, onChange, prompt }: { user: PatientUser; onC
               <div className="flex flex-col gap-3 text-sm">
                 <p>1. From <b>{pretty(now.asked ?? "")}</b>, send us this ready-made message on WhatsApp.</p>
                 <a href={getWhatsappUrl(message)} target="_blank" rel="noopener noreferrer" className={buttonClasses({ className: "self-start" })}><MessageCircle className="size-4" aria-hidden />Open WhatsApp</a>
-                <p className="text-fg-subtle">WhatsApp on another phone? Send <b className="select-all whitespace-nowrap text-fg">{message.split(" ").at(-1)}</b> to {siteConfig.displayPhone}.</p>
+                <p className="text-fg-subtle">WhatsApp on another phone? Send <b className="select-all whitespace-nowrap text-fg">{message.split(" ").at(-1)}</b> to {siteConfig.displayWhatsapp}.</p>
                 <p>2. We reply with a 6-digit code. Type it here. Don&apos;t share it with anyone.</p>
               </div>
             ) : <p className="text-sm">We sent a 6-digit code to {pretty(now.asked ?? "")} on WhatsApp.</p>}

@@ -21,7 +21,8 @@ export const siteConfig = {
   logoImage: "/images/nova-logo.jpg",
   phone: "+918433706778",
   displayPhone: "+91 8433706778",
-  whatsappNumber: "918433706778",
+  whatsappNumber: "918169202706",
+  displayWhatsapp: "+91 8169202706",
   email: "contact@novadiagnosticslab.com",
   address:
     "Shop No. 27, Daffodils CHS, Plot No 1-1 & 1-2, Sector-14, Vashi, Navi Mumbai - 400703, Maharashtra, India",

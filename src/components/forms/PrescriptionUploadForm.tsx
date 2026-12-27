@@ -110,7 +110,7 @@ export function PrescriptionUploadForm() {
       setFile(null);
       setForm(initialState);
     } catch {
-      setSubmitError(`We couldn't upload your prescription. Please try again, or WhatsApp it to ${siteConfig.displayPhone}.`);
+      setSubmitError(`We couldn't upload your prescription. Please try again, or call ${siteConfig.displayPhone} for help.`);
     } finally {
       setSubmitting(false);
     }

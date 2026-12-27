@@ -13,6 +13,10 @@ let checked = 0;
 for (const file of readdirSync("out", { recursive: true })) {
   if (!file.endsWith("index.html")) continue;
   const page = html(file);
+  for (const [, phone] of page.matchAll(/href="https:\/\/wa\.me\/(\d+)/g)) {
+    assert.equal(phone, "918169202706", "Unexpected Nova WhatsApp number on " + file);
+  }
+  assert(!page.includes('href="tel:+918169202706"'), "WhatsApp line used for calls on " + file);
   if (!page.includes('class="nova-public"')) continue;
   const current = new URL("/" + file.replace(/index\.html$/, ""), base);
   for (const [, href] of page.matchAll(/<a [^>]*href="([^"]+)"/g)) {
@@ -57,4 +61,7 @@ for (const [file, ids] of [
 console.log(`Verified ${routes.size} menu destinations and ${destinations.size} internal links on ${checked} exported pages.`);
 
 const homeCollection = html("home-sample-collection/index.html");
+assert(html("contact/index.html").includes('href="tel:+918433706778"'));
+assert(html("rates/index.html").includes('href="https://wa.me/918169202706?text='));
+assert(html("patient-navigation.js").includes('"918169202706"'));
 if (!homeCollection.includes('href="/book/?visit=home"') || homeCollection.includes('id="hc-time"')) throw Error("Home collection needs to use the shared checkout");

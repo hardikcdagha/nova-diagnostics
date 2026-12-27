@@ -1,12 +1,22 @@
 // The homepage has its own Worker. Keep its navigation on the same origin as
 // checkout, without pulling React, the tour or an auth refresh into the other app.
 import env from "@next/env";
-import { copyFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { regularFrom } from "../src/lib/christmas.mjs";
 env.loadEnvConfig(process.cwd());
 const { SUPABASE_URL: endpoint, SUPABASE_ANON_KEY: publicKey, NOVA_CLINIC: clinic } = await import("./public-config.cjs");
 if (!endpoint || !publicKey) throw Error("Missing public app configuration.");
-function navigation(endpoint, key, schema) {
+// Keep the standalone cinematic homepage and the public app on one WhatsApp number.
+const whatsapp = readFileSync("src/config/site.ts", "utf8").match(/whatsappNumber:\s*"(91[6-9]\d{9})"/)?.[1];
+if (!whatsapp) throw Error("Missing Nova WhatsApp destination");
+function navigation(endpoint, key, schema, whatsapp) {
+  for (const link of document.querySelectorAll('a[data-to="wa"], a[href^="https://wa.me/"]')) {
+    const url = new URL(link.href);
+    if (url.origin === "https://wa.me") {
+      url.pathname = "/" + whatsapp;
+      link.href = url.href;
+    }
+  }
   const menu = document.querySelector(".mast .aux .menu");
   if (!menu || document.querySelector("#home-cart")) return;
   document.querySelector(".mast .aux [data-to=lookup]")?.remove();
@@ -149,7 +159,7 @@ function navigation(endpoint, key, schema) {
 copyFileSync("src/lib/christmas.mjs", "out/christmas.mjs");
 writeFileSync(
   "out/patient-navigation.js",
-  "(" + navigation.toString() + ")(" + JSON.stringify(endpoint) + "," + JSON.stringify(publicKey) + (clinic && "," + JSON.stringify("clinic_" + clinic)) + ");\n" +
+  "(" + navigation.toString() + ")(" + [endpoint, publicKey, clinic ? "clinic_" + clinic : null, whatsapp].map(value => JSON.stringify(value)).join(",") + ");\n" +
   `if (Date.now() < ${regularFrom} && document.body.dataset.page === "home") {
     import("/christmas.mjs").then(({ mountChristmas }) =>
       mountChristmas(document.querySelector("footer .legal"), document.querySelector("#journey .scene.lead"))
