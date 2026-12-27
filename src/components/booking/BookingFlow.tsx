@@ -828,6 +828,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
                   </label>
                 )}
                 {!reported && <p>No report email selected. Arrange report collection with the lab.</p>}
+                <p>Nova sends your booking details, including the tests and any collection address, to authorised lab staff through WhatsApp.</p>
                 <label className="check">
                   <input
                     type="checkbox"

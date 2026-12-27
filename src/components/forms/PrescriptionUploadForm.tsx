@@ -230,6 +230,7 @@ export function PrescriptionUploadForm() {
         </details>
 
         <div>
+          <p className="mb-2 text-sm text-fg-subtle">Nova sends your prescription and request details to authorised lab staff through WhatsApp. If you prefer, bring your prescription to the lab instead.</p>
           <Checkbox
             id={ids.consent}
             checked={form.consent}

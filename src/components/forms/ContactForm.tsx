@@ -163,6 +163,7 @@ export function ContactForm() {
         />
       </Field>
       <div>
+        <p className="mb-2 text-sm text-fg-subtle">Nova forwards this enquiry and your contact details to authorised lab staff through WhatsApp.</p>
         <Checkbox
           id={ids.consent}
           checked={form.consent}

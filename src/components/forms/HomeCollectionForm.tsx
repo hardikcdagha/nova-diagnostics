@@ -265,6 +265,7 @@ export function HomeCollectionForm() {
       </Field>
 
       <div>
+        <p className="mb-2 text-sm text-fg-subtle">Nova sends your collection details and any uploaded prescription to authorised lab staff through WhatsApp.</p>
         <Checkbox
           id={ids.consent}
           checked={form.consent}
