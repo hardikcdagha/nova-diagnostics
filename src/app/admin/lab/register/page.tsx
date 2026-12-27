@@ -1661,6 +1661,11 @@ function LabRegisterForm() {
                             </button>
                           </span>
                         ) : null}
+                        {list > 0 && x.price > list && (
+                          <span role="alert" className="block text-xs font-medium text-danger">
+                            Above the usual rate. Use the displayed price. List extra services separately and obtain consent to a written estimate first, except in emergencies.
+                          </span>
+                        )}
                         {err ? <span className="block text-xs font-medium text-danger">{err}</span> : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-1">

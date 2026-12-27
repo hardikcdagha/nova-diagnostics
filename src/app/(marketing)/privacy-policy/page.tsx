@@ -20,6 +20,10 @@ const sections = [
     body: "Information is used to respond to inquiries, book tests, coordinate home sample collection, identify prescription-based test lists, generate diagnostic reports, deliver reports securely, and provide patient support. We do not sell or share your personal information with third parties for marketing.",
   },
   {
+    title: "Automated WhatsApp bookings",
+    body: "If you choose WhatsApp, your messages pass through WhatsApp and Nova’s messaging provider. Our automated assistant uses your number and message to answer queries. For an adult self-booking, send your name, age and sex only when confirming the quoted visit. Nova records the appointment and contact details. This does not authorise report delivery. Messages and booking details are not sent to Gemini. Please use our website for home addresses or prescriptions. Call the lab if you prefer to talk to staff.",
+  },
+  {
     title: "Digital report delivery",
     body: "When a report is ready, Nova Diagnostics may send a secure private link to your registered mobile number via WhatsApp. This link allows you to download your report PDF directly. Report links use secure random tokens and are not guessable. Access to reports is logged for security and support purposes. Secure links should not be shared unless you wish another person to access your report.",
   },

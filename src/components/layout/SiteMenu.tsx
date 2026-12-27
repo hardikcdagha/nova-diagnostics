@@ -11,6 +11,7 @@ import { siteConfig } from "@/config/site";
 const groups = [
   { heading: "Testing and visits", paths: [
     ["Find a test", "/tests/"], ["Health packages", "/packages/"],
+    ["Rates · दरपत्रक · शुल्क", "/rates/"],
     ["Home collection", "/home-sample-collection/"], ["Upload prescription", "/upload-prescription/"],
     ["Visit us", "/pathology-lab-in-vashi/"], ["Book a test", "/book/"],
   ] },

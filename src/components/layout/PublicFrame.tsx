@@ -37,6 +37,7 @@ export function PublicFrame({ children, patientLabel }: { children: ReactNode; p
         <nav aria-label="Visit the lab">
           <Link prefetch={false} href="/tests/">Find a test</Link>
           <Link prefetch={false} href="/packages/">Health packages</Link>
+          <Link prefetch={false} href="/rates/">Rates · दरपत्रक · शुल्क</Link>
           <Link prefetch={false} href="/home-sample-collection/">Home collection</Link>
           <Link prefetch={false} href="/book/">Book a test</Link>
           <Link prefetch={false} href="/upload-prescription/">Upload prescription</Link>

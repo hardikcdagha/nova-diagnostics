@@ -52,6 +52,7 @@ function navigation(endpoint, key, schema) {
   insert("/packages/", "Packages").className = "home-secondary";
   const bookings = insert("/patient/bookings/", "My bookings");
   bookings.className = "home-secondary";
+  if (saved) insert("/rates/", "Rates · दरपत्रक · शुल्क", saved);
   const drawerBookings = saved && insert("/patient/bookings/", "My bookings", saved);
   const receipt = saved && insert("/reports/", "Find a report with a number", saved);
   const account = insert(

@@ -104,6 +104,7 @@ export function VisitDirectory({ kind }: { kind: "tests" | "packages" }) {
         <h1>{isPackage ? "Health packages" : "Tests in Vashi"}</h1>
         {!isPackage && <Link href="/upload-prescription/"><FileUp size={18} aria-hidden />Upload a prescription</Link>}
       </div>
+      <Link href="/rates/" className="inline-block my-3 text-accent underline underline-offset-4">All rates · दरपत्रक · शुल्क सूची</Link>
       {!isPackage && <p className="nova-offer">{offer} Home collection is free in covered areas.</p>}
       <form className="nova-search-tools" role="search" onSubmit={event => {
         event.preventDefault();

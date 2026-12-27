@@ -1,0 +1,39 @@
+.rate-card{max-width:960px;margin:auto;padding:clamp(24px,5vw,64px) 5%;line-height:1.6}
+.rate-card h1,.rate-card h2{line-height:1.25;font-size:clamp(26px,4vw,44px);font-weight:550;margin:.4em 0}
+.rate-card h1 span{display:inline-block;font-size:.7em;color:var(--color-accent);margin-right:.35em}
+.rate-card nav{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}
+.rate-card nav a,.rate-card button{border:1px solid var(--color-line-strong);border-radius:28px;padding:9px 16px;cursor:pointer}
+.rate-card nav a:first-child{background:#f8b69e;color:#281820}
+.rate-card label,.rate-card input,.rate-card td small,.rate-card li span,.rate-note span{display:block}
+.rate-card label{margin-top:24px;font-weight:550}
+.rate-card input{width:100%;padding:12px 16px;border:1px solid var(--color-line-strong);border-radius:12px;margin:6px 0;font:inherit}
+.rate-card table{width:100%;border-collapse:collapse;margin-bottom:40px}
+.rate-card th,.rate-card td{text-align:left;padding:14px 0;border-bottom:1px solid var(--color-line);font-weight:550}
+.rate-card td,.rate-card thead th:last-child{text-align:right;vertical-align:top;font-variant-numeric:tabular-nums;min-width:86px}
+.rate-card tbody th{overflow-wrap:anywhere}
+.rate-card th span,.rate-card small,.rate-card p,.rate-note,.rate-card li span+span{color:var(--color-fg-muted);font-weight:400}
+.rate-card th span:not(:empty){display:block}
+.rate-card th a{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--color-line-strong)}
+.rate-card ol{list-style:decimal;padding-left:1.5em}
+.rate-card li{padding:.6em 0}
+.rate-note{padding:16px;border-left:3px solid #f8b69e;background:var(--color-surface-muted);margin:16px 0}
+.rate-card section{scroll-margin-top:110px}
+@media screen{.rate-hidden{display:none}}
+@media print{
+  .nova-public>header,.nova-public>footer,.nova-public>.nova-skip,.rate-card :is(nav,label,button,.rate-count,.rate-book),.nova-ornaments{display:none!important}
+  body:has(.rate-card),.nova-public:has(.rate-card),.rate-card *{background:white!important;color:black!important;box-shadow:none!important}
+  .rate-card{padding:0;font-size:10pt;line-height:1.35}
+  .rate-card section{break-before:page}
+  .rate-card th span[lang=hi]::before{content:"·  "}
+  .rate-card tr,.rate-card li{break-inside:avoid}
+  .rate-card td,.rate-card th,.rate-card li{padding:4pt 0}
+  .rate-card th span:not(:empty){display:inline;margin-left:10pt}
+  .rate-card h2{font-size:16pt}
+}
+.rate-book{display:block;font-size:14px;text-decoration:underline;color:var(--color-accent);padding:8px 0}
+@media screen and (max-width:540px){
+  .rate-card nav{gap:8px 14px;margin:14px 0}
+  .rate-card nav button,.rate-card nav a:not(:first-child){padding:9px 0;border:none;text-decoration:underline;text-underline-offset:3px}
+  .rate-card label{margin-top:12px}
+  .rate-note{font-size:15px;line-height:1.45;padding:12px}
+}
