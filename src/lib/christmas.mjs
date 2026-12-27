@@ -39,8 +39,9 @@ const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 function contentBounds() {
   const rects = [];
   const elements = document.querySelectorAll(
-    "a, button, input, select, textarea, h1, h2, h3, label, .nudge, .phase, .illustration, .package-price, " +
-    "main p, main dt, main dd, main li:not(:has(h3)), .nova-amount, .nova-results, .nova-row span"
+    "header, a, button, input, select, textarea, h1, h2, h3, label, .nudge, .phase, .illustration, .package-price, " +
+    "main p, main dt, main dd, main li:not(:has(h3)), footer p, footer small, address, " +
+    ".nova-amount, .nova-results, .nova-row span"
   );
   for (const el of elements) {
     const box = el.getBoundingClientRect();
@@ -49,7 +50,7 @@ function contentBounds() {
     if (el.checkVisibility ? !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
       : getComputedStyle(el).visibility === "hidden") continue;
     // Text blocks often stretch across a whole row, well past the last word.
-    if (el.matches("h1,h2,h3,p,dt,dd,li,label,.package-price")) {
+    if (el.matches("h1,h2,h3,p,dt,dd,li,label,address,small,.package-price")) {
       const range = document.createRange();
       range.selectNodeContents(el);
       rects.push(...range.getClientRects());
@@ -75,25 +76,33 @@ function drift(layer) {
     width = innerWidth;
     height = innerHeight;
     rects = contentBounds();
-    const count = clamp(Math.round(width * height / 65000), 11, ornaments.length);
+    // Keep a full mix on phones. Use smaller repeats to fill larger spaces.
+    const count = clamp(12 + Math.round(width * height / 30000), 24, 54);
     const unit = clamp(Math.min(width * .106, height * .091), 34, 84);
     field.replaceChildren();
     items = [];
-    for (const [name, scale] of ornaments.slice(0, count)) {
+    for (let i = 0; i < count; i++) {
+      const [name, scale] = ornaments[i % ornaments.length];
+      const size = i < ornaments.length ? scale : scale * random(.64, .92);
       const el = document.createElement("i");
       el.className = "nova-ornament";
       el.dataset.kind = name;
-      const radius = Math.round(unit * scale / 2);
+      const radius = Math.round(unit * size / 2);
       el.style.width = 2 * radius + "px";
       const angle = random(0, Math.PI * 2);
       const speed = random(24, 47) * clamp(width / 920, .72, 1.5);
-      let x, y;
-      // Spread the first frame across clear space. There are no fixed home positions.
-      for (let attempt = 0; attempt < 45; attempt++) {
-        x = random(radius + 4, width - radius - 4);
-        y = random(radius + 4, height - radius - 4);
-        if (!covered(x, y, radius, rects) &&
-          items.every(o => Math.hypot(x - o.x, y - o.y) > 1.6 * (radius + o.radius))) break;
+      // Keep the best clear spot even when a crowded page has no perfect fit.
+      let x, y, best = -Infinity;
+      for (let attempt = 0; attempt < 36; attempt++) {
+        const px = random(radius + 4, width - radius - 4);
+        const py = random(radius + 4, height - radius - 4);
+        let space = 1.6;
+        for (const o of items) {
+          space = Math.min(space, Math.hypot(px - o.x, py - o.y) / (radius + o.radius));
+        }
+        if (covered(px, py, radius, rects)) space -= 1;
+        if (space > best) { best = space; x = px; y = py; }
+        if (best >= 1.6) break;
       }
       items.push({ el, radius, x, y, speed, angle, turn: 0, nextTurn: 0,
         vx: speed * Math.cos(angle), vy: speed * Math.sin(angle), phase: random(0, 6.28) });
@@ -116,8 +125,10 @@ function drift(layer) {
       o.angle += o.turn * dt;
       // Accelerate into each new bearing. A push carries momentum before easing back to drift.
       const blend = 1 - Math.exp(-2.6 * dt);
-      o.vx += (o.speed * Math.cos(o.angle) - o.vx) * blend;
-      o.vy += (o.speed * Math.sin(o.angle) - o.vy) * blend;
+      // Pass through copy faster so more of the flight stays in open space.
+      const speed = o.speed * (o.dimmed ? 1.7 : 1);
+      o.vx += (speed * Math.cos(o.angle) - o.vx) * blend;
+      o.vy += (speed * Math.sin(o.angle) - o.vy) * blend;
       if (pointer && now < pointer.until) {
         const dx = o.x - pointer.x, dy = o.y - pointer.y;
         const distance = Math.hypot(dx, dy);
@@ -146,8 +157,10 @@ function drift(layer) {
       for (const other of items) {
         if (other === o) continue;
         const dx = o.x - other.x, dy = o.y - other.y;
+        const reach = (o.radius + other.radius) * 1.24;
+        if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue;
         const distance = Math.hypot(dx, dy) || 1;
-        const overlap = (o.radius + other.radius) * 1.24 - distance;
+        const overlap = reach - distance;
         if (overlap > 0) {
           o.vx += dx / distance * overlap * 16 * dt;
           o.vy += dy / distance * overlap * 16 * dt;
@@ -168,7 +181,11 @@ function drift(layer) {
       }
       const tilt = Math.sin(now * .0011 + o.phase) * 10 + clamp(o.vx / 9, -18, 18);
       o.el.style.transform = `translate3d(${o.x - o.radius}px,${o.y - o.radius}px,0) rotate(${tilt}deg)`;
-      o.el.style.opacity = covered(o.x, o.y, o.radius * .78, rects) ? ".1" : ".96";
+      const dimmed = covered(o.x, o.y, o.radius * .84, rects);
+      if (dimmed !== o.dimmed) {
+        o.dimmed = dimmed;
+        o.el.style.opacity = dimmed ? ".1" : ".96";
+      }
     }
     frame = requestAnimationFrame(tick);
   }
@@ -261,25 +278,33 @@ export function mountChristmas(controls, hero) {
     try { localStorage.setItem(key, paused ? "1" : "0"); } catch {}
   };
 
-  // The cinematic homepage pins its scene until the services section is
-  // released. Skipping the tour and scrolling back use the same class change.
-  const services = document.querySelector('body[data-page="home"] #main .first-task');
+  // The title can linger for several frames after scrolling starts. Hide the
+  // offer on the first scroll, including playback, and restore it at the top.
+  function updateOffer() {
+    const hidden = window.scrollY > 0;
+    if (banner.hidden !== hidden) banner.hidden = hidden;
+  }
+
+  // Only the floating decorations wait for the tour to release the page.
   const root = document.documentElement;
   function updateScene() {
-    const tour = services && root.classList.contains("tour");
-    const slot = tour ? services : hero;
-    if (slot && banner.parentNode !== slot) slot.append(banner);
-    if (tour && !root.classList.contains("released")) {
+    if (root.classList.contains("tour") && !root.classList.contains("released")) {
       floating?.stop();
       floating = undefined;
     } else {
       floating ??= drift(layer);
     }
   }
-  const sceneObserver = services ? new MutationObserver(updateScene) : null;
+  const sceneObserver = hero ? new MutationObserver(updateScene) : null;
   css.onload = () => {
     if (!isChristmas()) return;
     layer.hidden = false;
+    if (hero) {
+      updateOffer();
+      hero.append(banner);
+      window.addEventListener("scroll", updateOffer, { passive: true });
+      window.addEventListener("pageshow", updateOffer);
+    }
     controls?.append(pause);
     sceneObserver?.observe(root, { attributeFilter: ["class"] });
     updateScene();
@@ -292,6 +317,8 @@ export function mountChristmas(controls, hero) {
     unsubscribe?.();
     css.onload = null;
     sceneObserver?.disconnect();
+    window.removeEventListener("scroll", updateOffer);
+    window.removeEventListener("pageshow", updateOffer);
     floating?.stop();
     layer.remove();
     banner.remove();
