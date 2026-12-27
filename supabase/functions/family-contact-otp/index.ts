@@ -36,7 +36,7 @@ async function sendPhone(phone: string, text: string) {
   const r = await fetch(url + "/message/sendText/" + encodeURIComponent(instance), {
     method: "POST",
     headers: { apikey: key, "Content-Type": "application/json" },
-    body: JSON.stringify({ number: "91" + phone, text }),
+    body: JSON.stringify({ number: "91" + phone, text, linkPreview: false }),
     signal: AbortSignal.timeout(10000),
   });
   return r.ok;
@@ -101,9 +101,11 @@ Deno.serve(async (req) => {
     const emailCode = delivering ? code() : body.emailCode;
     const phoneCode = delivering ? code() : body.phoneCode;
     const purpose = entry.purpose ?? "booking";
-    if (!["booking", "mobile", "reports", "both"].includes(purpose)) return reply("invalid");
+    if (!["booking", "mobile", "reports", "both", "phone_reports"].includes(purpose)) return reply("invalid");
     const changeMobile = purpose === "mobile" || purpose === "both";
-    const askReports = purpose === "reports" || purpose === "both";
+    const viaPhone = purpose === "phone_reports";
+    const askReports = purpose === "reports" || purpose === "both" || viaPhone;
+    if (viaPhone && op === "start" && entry.delivery !== "mobile") return reply("invalid");
     if (changeMobile && (typeof entry.mobile !== "string" || !/^[6-9]\d{9}$/.test(entry.mobile))) {
       return reply("invalid");
     }
@@ -138,10 +140,10 @@ Deno.serve(async (req) => {
     if (state !== "send" || !delivering) return reply(state);
     // Only a single, server-selected destination can receive a message.
     if (!!email === !!mobile) return reply("failed", 503);
-    const sharing = !!email && askReports;
-    if (sharing && (!token || !result.data.requester)) return reply("failed", 503);
+    const sharing = askReports && op === "start";
+    if (sharing && (!token || !result.data.requester || viaPhone !== !!mobile)) return reply("failed", 503);
     const terms = sharing
-      ? `The Nova account ${result.data.requester} requests your permission to book tests and view ALL your past and future released lab reports, including results, trends and downloadable PDFs. Giving them this code approves sharing until either of you removes access. Downloaded copies cannot be recalled. If you want bookings only, ask for a booking-only code instead.`
+      ? `The Nova account ${result.data.requester} wants to book tests for you and see ALL your past and future released reports, including results, trends and downloadable PDFs. Sharing this code gives that account permission until either of you stops sharing. Downloaded copies cannot be recalled. For bookings only, ask for a booking-only code.`
       : "Only share this code with someone you trust to add this contact to their Nova Family for bookings.";
     const change = changeMobile
       ? `With both codes, you also authorize Nova to set the lab mobile to the number ending in ${
@@ -155,7 +157,7 @@ Deno.serve(async (req) => {
       "If you did not request this or do not agree, do not share the code.",
       `Your Family verification code is ${email ? emailCode : phoneCode}. It expires in 10 minutes.`,
       sharing
-        ? `Keep this link private. After approval, use it to stop sharing at any time.\nhttps://www.novadiagnosticslab.com/patient/share/#${token}`
+        ? `Share only the six digits. Do not forward this message. Keep this private link to stop sharing at any time.\nhttps://www.novadiagnosticslab.com/patient/share/#${token}`
         : "This code alone does not share reports or sign anyone in.",
     ].filter(Boolean).join("\n\n");
     const sent = email

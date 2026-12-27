@@ -51,7 +51,7 @@ function Sharing({ member, state, refresh }: {
     const sending = op === "request";
     const accepted = await confirm(sending ? {
       title: `Request access for ${member.full_name}?`,
-      description: "Nova will email them at the address on their lab record. They’ll see your account email and have 15 minutes to agree to share past and future reports. Either of you can stop sharing at any time.",
+      description: "Nova will email an approval link to the address on their lab record. They have 15 minutes to approve sharing past and future reports with your account. No code is needed. Either of you can stop sharing at any time.",
       confirmLabel: "Send approval link",
     } : {
       title: approved ? "Stop sharing reports?" : "Cancel this request?",
@@ -82,7 +82,7 @@ function Sharing({ member, state, refresh }: {
       <p className="text-sm text-fg-muted" role="status">
         {approved ? "Past and future reports shared" : pending ? "Waiting for email approval · Link valid for 15 minutes" :
           !member.mobile && !member.email ? "Add an email or mobile number on file at the lab to request reports." :
-          !member.date_of_birth ? "For reports, include their date of birth if it’s on file at Nova." : member.booking_email_verified ? "Email verified for bookings. Send one approval link for reports. No new code needed." : "Ask to see past and future reports."}
+          "They can approve report sharing by email without another code. Include their date of birth if Nova has it on file."}
       </p>
       <div className="flex flex-wrap gap-2">
         {approved ? (
@@ -250,12 +250,12 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
     mobile: member?.mobile ?? "",
     email: member?.email ?? "",
   });
-  const [updateLab, setUpdateLab] = useState<boolean | null>(null);
+  const [updateLab, setUpdateLab] = useState(false);
   const [includeReports, setIncludeReports] = useState(true);
   const hasBoth = Boolean(f.email.trim() && f.mobile.trim());
-  const canRequest = f.relation !== "self" && f.email.trim().toLowerCase() !== accountEmail.trim().toLowerCase();
-  const numberChanged = !member || normalizeIndianMobile(f.mobile) !== member.mobile;
-  const syncNumber = hasBoth && (updateLab ?? numberChanged);
+  const canRequest = f.relation !== "self" && f.email.trim().toLowerCase() !== accountEmail.trim().toLowerCase()
+    && Boolean(f.email.trim() || f.date_of_birth);
+  const syncNumber = hasBoth && updateLab;
   const [step, setStep] = useState<Step>({ kind: "details" });
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
@@ -269,7 +269,16 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
   const today = new Date().toISOString().slice(0, 10);
   const destination = (channel: Channel) => f[channel].trim();
   const current = step.kind === "code" ? step.sent.channel : null;
-  const withReports = canRequest && includeReports && (first?.channel ?? current) === "email";
+  // Follow the first challenge through resend, verification and optional
+  // second-contact handling. Switching channels starts a fresh challenge.
+  const purposeFor = (channel?: Channel | null) => {
+    const share = channel && canRequest && includeReports;
+    if (syncNumber) return share && channel === "email" ? "both" : "mobile";
+    if (!share) return "booking";
+    return channel === "mobile" ? "phone_reports" : "reports";
+  };
+  const purpose = purposeFor(first?.channel ?? current);
+  const withReports = purpose === "reports" || purpose === "phone_reports" || purpose === "both";
   const codeId = current === "email" ? "fm-email-code" : "fm-phone-code";
   useEffect(() => {
     if (!wait) return;
@@ -294,9 +303,10 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
     setBusy(true);
     setErr("");
     try {
-      const reports = op === "start" ? canRequest && includeReports && channel === "email" : withReports;
+      const requestPurpose = op === "start" ? purposeFor(channel) : purpose;
+      const reports = ["reports","phone_reports","both"].includes(requestPurpose);
       const entry = {
-        purpose: syncNumber ? (reports ? "both" : "mobile") : (reports ? "reports" : "booking"),
+        purpose: requestPurpose,
         id: member?.id ?? null,
         full_name: f.full_name.trim(),
         relation: f.relation,
@@ -320,7 +330,7 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
         const updates = [
           data.mobileUpdated && "Mobile updated at Nova",
           data.reportsShared && "Reports shared",
-          reports && !data.reportsShared && "Report access needs separate approval",
+          reports && !data.reportsShared && "Booking saved. Check their lab details or request an email approval link for reports.",
           first && op === "finish" && syncNumber && !data.mobileUpdated && "Booking contact saved. Lab record unchanged.",
         ].filter(Boolean);
         toast({ tone: "success", title: member ? "Saved" : "Added", description: updates.join(" · ") || entry.full_name });
@@ -400,17 +410,18 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
         {step.kind === "choose" ? (
           <>
             <p tabIndex={-1} id="fm-next" className="text-sm text-fg-muted outline-none">
-              {step.channels.length === 2
-                ? "Choose one to start. One code is enough if both contacts match the same person at Nova."
-                : "Verify this contact to save the booking details. We skip contacts you’ve already verified."}
+              {syncNumber
+                ? "Changing the number at the lab requires both contacts. Choose email first to include reports."
+                : "Choose where to send one code. Only share it with the family member’s permission."}
             </p>
-            {canRequest && step.channels.includes("email") && (
+            {canRequest && (!syncNumber || step.channels.includes("email")) && (
               <label className="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 text-sm">
                 <input id="fm-share" type="checkbox" disabled={busy} checked={includeReports}
                   onChange={e => setIncludeReports(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-current" />
                 <span>
-                  <strong>Request reports by email</strong>
-                  <span className="mt-1 block text-fg-muted">Choose email first. Sharing that code lets you view past and future reports until either of you stops sharing.</span>
+                  <strong>Include report sharing</strong>
+                  <span className="mt-1 block text-fg-muted">If their details match Nova’s records, sharing the code lets you book tests and see their past and future reports until either of you stops sharing. Uncheck for bookings only.</span>
+                  {!syncNumber && step.channels.includes("mobile") && <span className="mt-1 block text-fg-muted">For a shared mobile number, use their registered email instead.</span>}
                 </span>
               </label>
             )}
@@ -428,9 +439,7 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
                 <ArrowRight className="size-4 shrink-0" aria-hidden />
               </button>
             ))}
-            {step.channels.length === 2 && (
-              <p className="text-sm text-fg-muted">WhatsApp alone is for bookings. If both contacts need verification, you can save just the first one.</p>
-            )}
+            {syncNumber && includeReports && canRequest && <p className="text-sm text-fg-muted">Starting with WhatsApp verifies the number change only.</p>}
           </>
         ) : step.kind === "more" ? (
           <>
@@ -473,7 +482,7 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
               )}
             </div>
             {first && <Button block variant="secondary" disabled={busy} onClick={() => void submit("only")}>{onlyLabel(first.channel)}</Button>}
-            <p className="text-sm text-fg-muted">{withReports ? "Use the email code only if they agree to share their past and future reports with you." : "These codes won’t grant report access."}
+            <p className="text-sm text-fg-muted">{withReports ? "Enter the code only if they agree to share their past and future reports with you. Ask for just the code, not the private link." : "This code is for bookings only and won’t grant report access."}
               {syncNumber && " Both codes are needed to change the lab mobile."}</p>
           </>
         ) : (
@@ -511,7 +520,7 @@ function MemberDrawer({ accountEmail, member, onClose, onSaved }: { accountEmail
                     <span className="mt-1 block text-fg-muted">Requires a code from their registered email and one from the new number. For a shared number, enter their date of birth.</span>
                   </span>
                 </label>
-              ) : <p className="text-sm text-fg-muted">Use their registered email to request reports in the same step.</p>}
+              ) : <p className="text-sm text-fg-muted">For report sharing, enter their registered email or their personal WhatsApp number and date of birth. A shared number needs email approval.</p>}
             </fieldset>
           </fieldset>
         )}
