@@ -203,7 +203,7 @@ function drift(layer) {
   document.addEventListener("visibilitychange", sync, options);
   motion.addEventListener("change", sync, options);
   sync();
-  return { sync, stop() { cancelAnimationFrame(frame); events.abort(); } };
+  return { sync, stop() { cancelAnimationFrame(frame); events.abort(); field.remove(); } };
 }
 
 function snowfall() {
@@ -261,12 +261,28 @@ export function mountChristmas(controls, hero) {
     try { localStorage.setItem(key, paused ? "1" : "0"); } catch {}
   };
 
+  // The cinematic homepage pins its scene until the services section is
+  // released. Skipping the tour and scrolling back use the same class change.
+  const services = document.querySelector('body[data-page="home"] #main .first-task');
+  const root = document.documentElement;
+  function updateScene() {
+    const tour = services && root.classList.contains("tour");
+    const slot = tour ? services : hero;
+    if (slot && banner.parentNode !== slot) slot.append(banner);
+    if (tour && !root.classList.contains("released")) {
+      floating?.stop();
+      floating = undefined;
+    } else {
+      floating ??= drift(layer);
+    }
+  }
+  const sceneObserver = services ? new MutationObserver(updateScene) : null;
   css.onload = () => {
     if (!isChristmas()) return;
     layer.hidden = false;
-    hero?.append(banner);
     controls?.append(pause);
-    floating = drift(layer);
+    sceneObserver?.observe(root, { attributeFilter: ["class"] });
+    updateScene();
   };
   document.body.append(layer);
   document.head.append(css);
@@ -275,6 +291,7 @@ export function mountChristmas(controls, hero) {
   function remove() {
     unsubscribe?.();
     css.onload = null;
+    sceneObserver?.disconnect();
     floating?.stop();
     layer.remove();
     banner.remove();
