@@ -1,4 +1,4 @@
-/* The offer belongs to the page, outside the animated tour. */
+/* The offer is part of the opening title. Leave the tour's layout untouched. */
 a.nova-christmas-offer {
   position: relative;
   isolation: isolate;
@@ -34,10 +34,17 @@ a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset:
 .nova-christmas-offer strong { margin-top: .2em; font-size: 1.38em; font-weight: 570; letter-spacing: -.025em }
 .nova-christmas-offer > svg { flex: none; box-sizing: border-box; width: 2.35em; height: 2.35em; padding: .56em; border-radius: 50%; color: #291a22; background: #f6b79f }
 .nova-christmas-offer:hover > svg { background: #ffd1bd }
-/* Keep the services layout measurable while the 3D scene is pinned. */
-html.tour:not(.released) :is(.nova-christmas-offer, .nova-ornaments) {
+.tour .lead a.nova-christmas-offer { position: absolute; top: 100%; left: 0; max-width: none }
+/* Keep the static hero's height stable as the offer hides. */
+a.nova-christmas-offer[hidden], .tour :is(.away,.exploring) .nova-christmas-offer,
+.tour.task-ready .nova-christmas-offer, .tour:not(.released) .nova-ornaments {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Keep the centre of the scene free for the scroll prompt. */
+@media (max-width: 1240px) and (min-height: 531px), (orientation: portrait) {
+  .tour .lead a.nova-christmas-offer { top: max(100%, 39dvh); margin-top: 5dvh }
 }
 @media (max-width: 760px) {
   a.nova-christmas-offer { width: min(340px, 90vw); padding: 8px 12px 8px 9px; font-size: 15px; border-radius: 17px; gap: 7px }
@@ -48,6 +55,13 @@ html.tour:not(.released) :is(.nova-christmas-offer, .nova-ornaments) {
   a.nova-christmas-offer { width: min(296px, 90vw); font-size: 13px; border-radius: 15px; padding: 7px 10px 7px 7px }
   .nova-christmas-offer > span:first-child { width: 49px; height: 50px }
   .nova-christmas-offer small { font-size: .74em; letter-spacing: .025em }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  .tour .lead a.nova-christmas-offer { left: calc(91vw - 296px); top: 0; margin-top: 0 }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  .tour .lead a.nova-christmas-offer { top: -4px; padding-block: 4px }
+  .tour .nova-christmas-offer > span:first-child { height: 43px }
 }
 .nova-christmas {
   position: fixed;
