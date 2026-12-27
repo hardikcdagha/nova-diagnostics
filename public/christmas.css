@@ -11,28 +11,29 @@ a.nova-christmas-offer {
   max-width: 100%;
   margin-top: 22px;
   padding: 9px 16px 9px 12px;
-  border-radius: 20px;
-  border: 1px solid #ebc887;
-  color: #fff9e8;
-  background: radial-gradient(ellipse at 10% 120%, #226058, transparent 57%),
-    linear-gradient(115deg,#153d34,#0e302b 72%,#1e4e3c);
-  box-shadow: inset 0 1px 0 #ffffff18, 0 6px 24px #16201e36;
+  border-radius: 24px;
+  border: 1px solid #f6b79f70;
+  color: #fff6eb;
+  background: radial-gradient(ellipse at 0% 110%, #70445088, transparent 60%),
+    linear-gradient(115deg, #36212dee, #23141bf5);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 #fff6eb12, 0 6px 19px #210d162b;
   font-size: 16px;
   line-height: 1.2;
   text-decoration: none;
   text-align: left;
   pointer-events: auto;
 }
-a.nova-christmas-offer:hover { color: #fff9e8; text-decoration: none; border-color: #fff5c7 }
-a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 7px #1d3b30 }
+a.nova-christmas-offer:hover { color: #fff6eb; text-decoration: none; border-color: #f6b79f }
+a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 7px #291a22 }
 .nova-christmas-offer > span:first-child { position: relative; flex: none; width: 71px; height: 73px }
-.nova-christmas-offer > span:first-child svg:first-child { position: absolute; inset: -4% auto auto -5%; width: 90%; height: 108% }
-.nova-christmas-offer > span:first-child svg + svg { position: absolute; bottom: 0; right: 0; width: 48%; height: 48%; transform: rotate(7deg) }
+.nova-christmas-offer > span:first-child i:first-child { position: absolute; inset: 0 auto auto -10%; width: 100%; aspect-ratio: 1 }
+.nova-christmas-offer > span:first-child i + i { position: absolute; bottom: 0; right: 0; width: 51%; aspect-ratio: 1; transform: rotate(7deg) }
 .nova-christmas-offer small, .nova-christmas-offer strong { display: block; font-family: inherit }
-.nova-christmas-offer small { color: #ffdb93; font-size: .69em; font-weight: 650; letter-spacing: .08em; text-transform: uppercase }
+.nova-christmas-offer small { color: #f6b79f; font-size: .69em; font-weight: 650; letter-spacing: .08em; text-transform: uppercase }
 .nova-christmas-offer strong { margin-top: .2em; font-size: 1.38em; font-weight: 570; letter-spacing: -.025em }
-.nova-christmas-offer > svg { flex: none; box-sizing: border-box; width: 2.35em; height: 2.35em; padding: .56em; border-radius: 50%; color: #16362c; background: #ffdf9c }
-.nova-christmas-offer:hover > svg { background: #fff0cd }
+.nova-christmas-offer > svg { flex: none; box-sizing: border-box; width: 2.35em; height: 2.35em; padding: .56em; border-radius: 50%; color: #291a22; background: #f6b79f }
+.nova-christmas-offer:hover > svg { background: #ffd1bd }
 .tour .lead a.nova-christmas-offer { position: absolute; top: 100%; left: 0; max-width: none }
 .tour :is(.away,.exploring) .nova-christmas-offer, .tour.task-ready .nova-christmas-offer { display: none }
 
@@ -67,19 +68,30 @@ a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset:
   contain: strict;
 }
 .nova-christmas * { pointer-events: none }
-.nova-christmas > svg {
-  position: absolute;
-  width: clamp(36px, 4.6vw, 80px);
-  height: auto;
-  aspect-ratio: 100 / 128;
-  filter: drop-shadow(0 3px 4px #27111c42);
-  animation: nova-bob 6.5s ease-in-out infinite alternate;
+/* A single transparent atlas keeps all nine photographic decorations in one request. */
+.nova-ornament {
+  display: block;
+  aspect-ratio: 1;
+  background: url("/nova-holiday.webp") no-repeat;
+  background-size: 300% 300%;
+  filter: drop-shadow(0 2px 3px #200e1840);
 }
-.nova-christmas > .spruce-left { left: .55%; bottom: 17%; rotate: -7deg }
-.nova-christmas > .spruce-right { right: .6%; top: 30%; width: clamp(30px, 4.15vw, 75px); rotate: 9deg; animation-delay: -4s }
-.nova-christmas > .gold-bauble { left: 1.65%; top: 23%; width: clamp(22px, 2.6vw, 43px); rotate: -18deg; animation-delay: -2s }
-.nova-christmas > .parcel { right: 1.25%; bottom: 23%; width: clamp(24px, 3.2vw, 56px); rotate: 14deg; animation-delay: -5s }
-.nova-christmas > .candy { right: 1.7%; top: 55%; width: clamp(22px, 2.4vw, 48px); rotate: -15deg; animation-delay: -1s }
+.nova-ornament[data-kind="fir"] { background-position: 0 0 }
+.nova-ornament[data-kind="reindeer"] { background-position: 50% 0 }
+.nova-ornament[data-kind="santa"] { background-position: 100% 0 }
+.nova-ornament[data-kind="gift"] { background-position: 0 50% }
+.nova-ornament[data-kind="bells"] { background-position: 50% 50% }
+.nova-ornament[data-kind="bauble"] { background-position: 100% 50% }
+.nova-ornament[data-kind="hat"] { background-position: 0 100% }
+.nova-ornament[data-kind="cane"] { background-position: 50% 100%; clip-path: inset(0 7%) }
+.nova-ornament[data-kind="star"] { background-position: 100% 100% }
+.nova-ornaments > i {
+  position: absolute;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  transition: opacity .18s ease;
+  will-change: transform;
+}
 .nova-snow { opacity: .72 }
 .tour:not(.task-ready) .nova-snow { opacity: 1 }
 .nova-snow i {
@@ -98,43 +110,14 @@ a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset:
   70% { transform: translate3d(-18px, 73vh, 0) rotate(140deg) }
   100% { transform: translate3d(8px, calc(100vh + 48px), 0) rotate(200deg) }
 }
-@keyframes nova-bob {
-  from { transform: translateY(-6px) rotate(-4deg) }
-  to { transform: translateY(7px) rotate(5deg) }
-}
-.nova-christmas.paused .nova-snow { display: none }
-.nova-christmas.paused > svg { animation-play-state: paused }
+.nova-christmas.paused { display: none }
 button.nova-snow-control { background: none; font: inherit; color: inherit; padding: 0; min-height: 44px; border: 0; text-decoration: underline; text-underline-offset: .24em; cursor: pointer }
 body:has(dialog[open], input:focus, textarea:focus, select:focus, .stage.exploring) .nova-christmas { visibility: hidden }
-/* Leave the page gutters clear of text, forms and the edge of the screen. */
-@media (max-width: 1280px) {
-  .nova-christmas { --tree: clamp(17px, 3.2vw, 32px) }
-  .nova-christmas > .spruce-left { left: 0; width: var(--tree); bottom: 15% }
-  .nova-christmas > .spruce-right { right: 0; width: var(--tree); top: 18% }
-  .nova-christmas > .gold-bauble { left: .3vw; width: calc(var(--tree) * .78); top: 35% }
-  .nova-christmas > .parcel { right: .2vw; width: calc(var(--tree) * .85); bottom: 23% }
-  .nova-christmas > .candy { right: .3vw; width: calc(var(--tree) * .72); top: 47% }
-}
 @media (max-width: 760px) {
-  .nova-christmas { --tree: clamp(17px, 4.7vw, 23px) }
   .nova-snow i:nth-child(n+28) { display: none }
 }
-@media (max-width: 760px) and (min-height: 531px) {
-  .tour:not(.task-ready) .nova-christmas > .spruce-left { left: 4%; width: clamp(26px, 5dvh, 46px); bottom: max(107px, 19dvh) }
-  .tour:not(.task-ready) .nova-christmas > .spruce-right { right: 5%; width: 44px; top: 18% }
-  .tour:not(.task-ready) .nova-christmas > .gold-bauble { left: 9%; top: 42%; width: 22px }
-  .tour:not(.task-ready) .nova-christmas > .parcel { right: 6%; bottom: max(108px, 20dvh); width: 27px }
-  .tour:not(.task-ready) .nova-christmas > .candy { right: 5%; top: 42%; width: 21px }
-}
-@media (max-height: 530px) and (orientation: landscape) {
-  .tour .nova-christmas > svg { width: 18px }
-  .tour .nova-christmas > .spruce-right { top: 45% }
-  .tour .nova-christmas > .parcel { bottom: 38% }
-  .tour .nova-christmas > .candy { display: none }
-}
 @media (prefers-reduced-motion: reduce) {
-  .nova-christmas > svg { animation: none }
-  .nova-snow, button.nova-snow-control { display: none }
+  .nova-christmas, button.nova-snow-control { display: none }
 }
 @media print {
   .nova-christmas, a.nova-christmas-offer, button.nova-snow-control { display: none !important }
