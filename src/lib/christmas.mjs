@@ -281,8 +281,7 @@ export function mountChristmas(controls, hero) {
   // The title can linger for several frames after scrolling starts. Hide the
   // offer on the first scroll, including playback, and restore it at the top.
   function updateOffer() {
-    const hidden = window.scrollY > 0;
-    if (banner.hidden !== hidden) banner.hidden = hidden;
+    banner.toggleAttribute("data-scrolled", window.scrollY > 0);
   }
 
   // Only the floating decorations wait for the tour to release the page.

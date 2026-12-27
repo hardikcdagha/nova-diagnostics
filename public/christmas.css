@@ -36,7 +36,7 @@ a.nova-christmas-offer:focus-visible { outline: 3px solid white; outline-offset:
 .nova-christmas-offer:hover > svg { background: #ffd1bd }
 .tour .lead a.nova-christmas-offer { position: absolute; top: 100%; left: 0; max-width: none }
 /* Keep the static hero's height stable as the offer hides. */
-a.nova-christmas-offer[hidden], .tour :is(.away,.exploring) .nova-christmas-offer,
+a.nova-christmas-offer[data-scrolled], .tour :is(.away,.exploring) .nova-christmas-offer,
 .tour.task-ready .nova-christmas-offer, .tour:not(.released) .nova-ornaments {
   visibility: hidden;
   pointer-events: none;
