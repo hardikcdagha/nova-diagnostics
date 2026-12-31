@@ -451,7 +451,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
       {step > 0 && step < 4 && (
         <div className="mobile-summary">
           <button aria-expanded={summary} onClick={() => setSummary(!summary)}>
-            {summary ? "Hide" : "Show"} {cart.selected.length === 1 ? "test" : "tests"} · {inr(quote.total!)}{" "}
+            {summary ? "Hide" : "Show"} {cart.selected.length === 1 ? "item" : "items"} · {inr(quote.total!)}{" "}
             {lab ? "at the lab" : "at home"}
           </button>
           {summary && <Quote quote={quote} visit={d.visit} lines />}
@@ -467,10 +467,10 @@ function Checkout({ cat }: { cat: Catalogue }) {
             {step === 0 && (
               <>
                 {!cart.selected.length ? (
-                  <p>Search for a test to get started.</p>
+                  <p>Search for a test or package to get started.</p>
                 ) : (
                   <p>
-                    {cart.selected.length} {cart.selected.length === 1 ? "test" : "tests"} · {offer}
+                    {cart.selected.length} {cart.selected.length === 1 ? "item" : "items"} · {offer}
                   </p>
                 )}
                 <CartLines catalogue={cat} />
@@ -482,11 +482,11 @@ function Checkout({ cat }: { cat: Catalogue }) {
                       checked={acknowledged === signature}
                       onChange={(e) => accept(e.target.checked ? signature : "")}
                     />
-                    I want to keep both and pay for each test.
+                    I want to keep both and pay for each item.
                   </label>
                 )}
-                {cart.selected.length > 0 && !quote.total && <p>Remove unavailable tests to continue.</p>}
-                <Field id="bk-search" label={cart.selected.length ? "Add another test" : "Find a test"}>
+                {cart.selected.length > 0 && !quote.total && <p>Remove unavailable items to continue.</p>}
+                <Field id="bk-search" label={cart.selected.length ? "Add a test or package" : "Find a test or package"}>
                   <Input
                     id="bk-search"
                     type="search"
@@ -512,7 +512,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
                 <div className="inline-actions">
                   <Link href="/tests/">Browse all tests</Link>
                   <Link href="/upload-prescription/">Upload a prescription</Link>
-                  <Link href="/contact/">Ask for a quote</Link>
+                  <Link href="/packages/">Browse packages</Link>
                 </div>
                 {!owner && (
                   <p>
@@ -869,7 +869,7 @@ function Checkout({ cat }: { cat: Catalogue }) {
         <aside>
           {step > 0 && step < 4 && (
             <div className="checkout-card checkout-summary">
-              <strong>{step === 1 ? "Your tests" : lab ? "Visit the lab" : "Free home collection"}</strong>
+              <strong>{step === 1 ? "Your selection" : lab ? "Visit the lab" : "Free home collection"}</strong>
               <Quote quote={quote} visit={d.visit} lines />
               <button disabled={busy || retry} className="text-left text-accent" onClick={() => void go(0)}>
                 Edit cart

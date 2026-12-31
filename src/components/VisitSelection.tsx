@@ -78,7 +78,6 @@ function useVisitState() {
   const enabled = !/^\/(admin|r|auth)(\/|$)/.test(path);
   const [owner, setOwner] = useState<string | null | undefined>();
   const [inquiry, setInquiry] = useState("");
-  const [compare, setCompare] = useState<string[]>([]);
   const [filters, setFilters] = useState<Record<string, { query: string; category: string }>>({});
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
@@ -142,7 +141,6 @@ function useVisitState() {
       setUndo(null);
       setInquiry("");
       setFilters({});
-      setCompare([]);
       current.current = { version: 0, data: empty() };
       setData(current.current.data);
       setTimeout(() => void reload(true), 0);
@@ -276,8 +274,6 @@ function useVisitState() {
       }
     },
     setSelected,
-    compare,
-    setCompare,
     filters,
     setFilters,
   };

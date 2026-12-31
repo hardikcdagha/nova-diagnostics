@@ -1,5 +1,5 @@
-import { RequestQuote } from "@/components/booking/Cart";
-import { Check, Clock, Home, MessageCircle, Phone, Users, Utensils } from "lucide-react";
+import { PackageCart } from "@/components/booking/Cart";
+import { Check, Clock, Home, Phone, Users, Utensils } from "lucide-react";
 import { Button, Container, Section, SectionHeader } from "@/components/ds";
 import { FactList, PageHeader } from "@/components/marketing/PageHeader";
 import { PackagePrice } from "@/components/PackagePrice";
@@ -8,12 +8,11 @@ import { DisclaimerBox } from "@/components/ui/DisclaimerBox";
 import { FAQAccordion } from "@/components/ui/FAQAccordion";
 import { siteConfig } from "@/config/site";
 import { getRelatedPackages, type HealthPackage } from "@/data/packages";
-import { fastingLabel, getCallUrl, getWhatsappUrl } from "@/lib/utils";
+import { fastingLabel, getCallUrl } from "@/lib/utils";
 
 export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage }) {
   const relatedPackages = getRelatedPackages(healthPackage.slug);
 
-  const whatsappHref = getWhatsappUrl(`Hello Nova Diagnostics, I have a question about the ${healthPackage.name}.`);
   const facts = [
     { icon: <Users />, label: "Suits", value: healthPackage.idealFor },
     { icon: <Utensils />, label: "Fasting", value: fastingLabel(healthPackage.fasting) },
@@ -31,7 +30,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
     },
     {
       question: "How do I book this package?",
-      answer: "Select Enquire now or contact Nova by phone or WhatsApp. The team will confirm your appointment and preparation.",
+      answer: "Select Add to cart, open your cart and choose a lab visit or home collection. Pick a time and confirm your booking. Pay at your visit.",
     },
   ];
 
@@ -45,10 +44,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
         actions={
           <>
             <div className="w-full"><PackagePrice healthPackage={healthPackage} /></div>
-            <RequestQuote name={healthPackage.name} label="Enquire now" />
-            <Button href={whatsappHref} variant="secondary" icon={<MessageCircle />}>
-              WhatsApp
-            </Button>
+            <PackageCart healthPackage={healthPackage} />
           </>
         }
         aside={<FactList items={facts} />}
@@ -78,7 +74,7 @@ export function PackageDetails({ healthPackage }: { healthPackage: HealthPackage
                     : healthPackage.fasting === "As advised"
                       ? "Whether you need to fast depends on the tests your doctor or the lab recommends."
                       : `${healthPackage.fasting}.`}{" "}
-                Nova will confirm preparation and timing when reviewing your enquiry.
+                Nova will confirm preparation and timing for your booking.
               </p>
             </section>
             <section>

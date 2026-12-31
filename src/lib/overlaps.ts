@@ -1,5 +1,12 @@
 // Component containment from Nova's billable test panels at launch.
+const fullBody = ["CBC", "URINE", "LIPID", "LFT", "KFT", "HIV", "HBSAG", "FBS", "HBA1C", "THYROID"];
 const contains: Record<string, string[]> = {
+  PKG_BASIC: ["CBC", "URINE", "FBS", "SGOT", "ALP", "CREAT"],
+  PKG_FULL: fullBody,
+  PKG_SENIOR: [...fullBody, "B12", "VITD", "PKG_FULL"],
+  PKG_DIABETES: ["FBS", "PPBS", "HBA1C", "CREAT"],
+  PKG_THYROID: ["THYROID", "CBC"],
+  PKG_FEVER: ["CBC", "CRP", "URINE", "SGOT", "ESR"],
   AEC_P: ["TLC"],
   ANAEMP: ["CBC", "HB", "PLT", "PS", "RETIC", "TLC"],
   ANCP: ["BLOODGRP", "CBC", "HB", "HBSAG", "HIV", "PLT", "RBS", "TLC", "URINE", "VDRL"],
@@ -57,7 +64,7 @@ const contains: Record<string, string[]> = {
 export function overlaps(tests: { code: string; name: string }[]) {
   return tests.flatMap((profile) =>
     tests
-      .filter((other) => contains[profile.code]?.includes(other.code))
+      .filter((other) => contains[profile.code]?.some(code => code === other.code || (profile.code.startsWith("PKG_") && contains[code]?.includes(other.code))))
       .map((other) => profile.name + " includes " + other.name),
   );
 }

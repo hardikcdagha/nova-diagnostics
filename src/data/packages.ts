@@ -1,6 +1,7 @@
 export type HealthPackage = {
   name: string;
   slug: string;
+  code: string;
   idealFor: string;
   description: string;
   includedTests: string[];
@@ -21,6 +22,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Basic Health Check",
     slug: "basic-health-check",
+    code: "PKG_BASIC",
     idealFor: "First-time preventive screening",
     description:
       "A routine check of your blood count, urine, fasting blood sugar and selected liver and kidney markers.",
@@ -38,6 +40,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Full Body Checkup",
     slug: "full-body-checkup",
+    code: "PKG_FULL",
     idealFor: "Annual family wellness review",
     description:
       "A broader preventive checkup combining commonly requested blood and urine screening groups.",
@@ -52,6 +55,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Diabetes Care Package",
     slug: "diabetes-care-package",
+    code: "PKG_DIABETES",
     idealFor: "Diabetes screening and follow-up",
     description:
       "Check fasting and post-meal blood sugar, HbA1c and creatinine in one package.",
@@ -66,6 +70,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Thyroid Care Package",
     slug: "thyroid-care-package",
+    code: "PKG_THYROID",
     idealFor: "Thyroid screening and follow-up",
     description:
       "A thyroid profile and complete blood count for routine screening or follow-up.",
@@ -80,6 +85,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Senior Citizen Health Check",
     slug: "senior-citizen-health-check",
+    code: "PKG_SENIOR",
     idealFor: "Older adults and regular family monitoring",
     description:
       "All the tests in the Full Body Checkup, plus vitamin B12 and vitamin D3.",
@@ -94,6 +100,7 @@ export const packages: HealthPackage[] = [
   {
     name: "Fever and Infection Panel",
     slug: "fever-and-infection-panel",
+    code: "PKG_FEVER",
     idealFor: "Doctor-advised fever testing",
     description:
       "A blood and urine panel for fever evaluation, including dengue and malaria tests.",

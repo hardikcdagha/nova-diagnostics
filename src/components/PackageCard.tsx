@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Check, Clock, Utensils } from "lucide-react";
 import type { HealthPackage } from "@/data/packages";
+import { PackageCart } from "./booking/Cart";
 import { PackagePrice } from "./PackagePrice";
 import { fastingLabel } from "@/lib/utils";
 
@@ -56,6 +57,7 @@ export function PackageCard({ healthPackage }: { healthPackage: HealthPackage })
           See what&apos;s included
           <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </span>
+        <div className="relative mt-4 self-start"><PackageCart healthPackage={healthPackage} /></div>
       </div>
     </article>
   );

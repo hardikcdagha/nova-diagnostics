@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Check, ShoppingCart, X } from "lucide-react";
+import type { HealthPackage } from "@/data/packages";
+import { usePackageOffer } from "../PackagePrice";
 import { useVisit } from "@/components/VisitSelection";
 import { useBookingCatalogue } from "./Catalogue";
 import { estimate, inr } from "@/lib/booking";
@@ -70,6 +72,12 @@ export function CartAction({
   );
 }
 
+export function PackageCart({ healthPackage: p }: { healthPackage: HealthPackage }) {
+  const offerActive = usePackageOffer();
+  return <CartAction slug={p.slug} name={p.name} loading={offerActive === null}
+    price={offerActive ? p.christmasPrice : p.packagePrice} />;
+}
+
 export function DetailCart({ slug }: { slug: string }) {
   const { bySlug, error, ready, refresh } = useBookingCatalogue();
   const item = bySlug.get(slug);
@@ -105,7 +113,7 @@ export function CartLines({ catalogue }: { catalogue: ReturnType<typeof useBooki
           return (
             <li key={s}>
               <div>
-                <strong>{item?.name || "Unavailable test"}</strong>
+                <strong>{item?.name || "Unavailable item"}</strong>
                 <small>{item?.meta}</small>
               </div>
               <div>
@@ -129,7 +137,7 @@ export function CartLines({ catalogue }: { catalogue: ReturnType<typeof useBooki
       {lab.total !== null && (
         <dl className="cart-pricing">
           <div>
-            <dt>Tests</dt>
+            <dt>Subtotal</dt>
             <dd>{inr(lab.subtotal)}</dd>
           </div>
           {lab.discount > 0 && (

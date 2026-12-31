@@ -183,19 +183,16 @@ html:has(.nova-menu[open]) { overflow: hidden }
 .nova-row { display: grid; grid-template-columns: 1.85fr 1fr auto; gap: 1.4rem; align-items: center; padding-block: .85rem; border-top: 1px solid var(--color-line) }
 .nova-row.package { grid-template-columns: 1fr 1.25fr auto; padding-block: 1.25rem }
 .nova-row h3 { display: inline; font-size: 1.24rem }
-.nova-row span, .nova-row p, .nova-comparison p { color: var(--color-fg-muted); font-size: 1rem }
+.nova-row span, .nova-row p { color: var(--color-fg-muted); font-size: 1rem }
 .nova-row h3 + span { margin-left: .8rem }
 .nova-caption { border: none; padding-block: .5rem; grid-template-columns: 1.85fr 1fr 8.25rem }
 .nova-caption span { color: var(--color-primary); font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em }
 .nova-buttons { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; justify-content: end }
 .nova-buttons button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; border-radius: 100px; padding: .6rem 1.25rem; font-weight: 600; font-size: 1rem; background: #422a36 }
 .nova-buttons button:disabled { opacity: .55; cursor: default }
-.nova-buttons button[aria-pressed=true], .nova-buttons button:enabled:hover { color: #24151b; background: var(--color-primary) }
+.nova-buttons button:enabled:hover { color: #24151b; background: var(--color-primary) }
 .nova-buttons .nova-add { background: transparent; border: 1px solid #ab807e; color: var(--color-primary); min-width: 8.25rem }
 .nova-basket { display: flex; align-items: center; justify-content: end; gap: 1rem; position: sticky; bottom: 0; padding-block: 1rem max(1rem,env(safe-area-inset-bottom)); background: var(--color-canvas); border-top: 1px solid var(--color-line) }
-.nova-comparison { border-top: 1px solid var(--color-line); padding: 1.4rem 0; display: grid; gap: 1rem }
-.nova-comparison h2 { font-size: 1.45rem }
-.nova-comparison h3 { margin-bottom: .45rem }
 
 .nova-auth, .nova-lookup { display: grid; grid-template-columns: 1fr 1fr; gap: 1.45rem 7vw; align-items: start; max-width: 70rem }
 .nova-lookup > :first-child { grid-column: 1; grid-row: 1; text-align: left }
@@ -460,7 +457,7 @@ html:has(.nova-menu[open]) { overflow: hidden }
 .nova-notes[open] summary::after { content:"−" }
 .nova-notes textarea { margin-bottom:.65rem }
 .nova-public nav[aria-label="Breadcrumb"] a { display:inline-flex; align-items:center; min-height:32px }
-.nova-foot nav a,.nova-legal a,.nova-menu-top button,.nova-basket button,.nova-results button,.nova-comparison button { min-height:44px; align-content:center }
+.nova-foot nav a,.nova-legal a,.nova-menu-top button,.nova-basket button,.nova-results button { min-height:44px; align-content:center }
 .nova-legal a { display:inline-flex; align-items:center }
 .nova-row h3 a { display:inline-block; padding:.32rem 0; color:var(--color-fg) }
 .nova-row h3 a:hover { color:var(--color-primary) }

@@ -7,11 +7,15 @@ import { isChristmas, subscribe } from "@/lib/christmas.mjs";
 
 const staticSnapshot = () => null;
 
+export function usePackageOffer() {
+  return useSyncExternalStore(subscribe, isChristmas, staticSnapshot);
+}
+
 export function PackagePrice({ healthPackage, compact = false }: {
   healthPackage: HealthPackage;
   compact?: boolean;
 }) {
-  const christmas = useSyncExternalStore(subscribe, isChristmas, staticSnapshot);
+  const christmas = usePackageOffer();
   const { actualPrice, christmasPrice, packagePrice } = healthPackage;
 
   return (

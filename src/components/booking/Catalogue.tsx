@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePackageOffer } from "../PackagePrice";
 import { tests } from "@/data/tests";
 import { packages } from "@/data/packages";
 import { detailByCode, inr, slugFor, type Rate } from "@/lib/booking";
@@ -9,6 +10,7 @@ const packageSlugs = new Set(packages.map(p => p.slug));
 const detailSlugs = new Set(Object.values(detailByCode));
 
 export function useBookingCatalogue() {
+  const offerActive = usePackageOffer();
   const [rates, setRates] = useState<Rate[] | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -39,6 +41,12 @@ export function useBookingCatalogue() {
 
   const catalogue = useMemo(() => {
     const prices = new Map((rates ?? []).map(rate => [slugFor(rate.code), rate]));
+    if (offerActive !== null) {
+      for (const p of packages) {
+        prices.set(p.slug, { code: p.code, name: p.name, category: "Packages", sample_type: null,
+          price_inr: offerActive ? p.christmasPrice : p.packagePrice });
+      }
+    }
     const entries = [
       ...tests.map(t => ({ ...t, detail: true })),
       ...(rates ?? []).filter(r => !detailByCode[r.code]).map(r => ({
@@ -53,10 +61,10 @@ export function useBookingCatalogue() {
         meta: [t.category, t.sampleType].join(" · "), rate: prices.get(t.slug),
       })),
       ...packages.map(p => ({ slug: p.slug, name: p.name, kind: "package" as const,
-        fasting: p.fasting, meta: p.includedTests.length + " test groups", rate: undefined })),
+        fasting: p.fasting, meta: p.includedTests.length + " test groups", rate: prices.get(p.slug) })),
     ];
     return { prices, entries, items, bySlug: new Map(items.map(item => [item.slug, item])) };
-  }, [rates]);
+  }, [rates, offerActive]);
 
   return { ...catalogue, ready: rates !== null, error, refresh };
 }

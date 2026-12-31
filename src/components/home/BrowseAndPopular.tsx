@@ -8,7 +8,7 @@ import { packages } from "@/data/packages";
 import { tests } from "@/data/tests";
 import { siteConfig } from "@/config/site";
 import { PackagePrice } from "@/components/PackagePrice";
-import { CartAction, RequestQuote } from "@/components/booking/Cart";
+import { CartAction, PackageCart } from "@/components/booking/Cart";
 import { useBookingCatalogue } from "@/components/booking/Catalogue";
 import {inr} from "@/lib/booking";
 import { fastingLabel } from "@/lib/utils";
@@ -87,7 +87,7 @@ export function MostBooked() {
               <p className="mt-1 text-sm text-fg-subtle">Reports · {p.reportTime}</p>
               <PackagePrice healthPackage={p} />
               <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-                <RequestQuote name={p.name} label="Enquire now" />
+                <PackageCart healthPackage={p} />
               </div>
             </li>
           ))}

@@ -38,7 +38,7 @@ export const detailByCode: Record<string, string> = {
   IRON: "iron-profile", ELEC: "electrolytes",
 };
 export const slugFor = (code: string) => detailByCode[code] ?? "lab-" + code.toLowerCase();
-export const offer = "5% off online lab visits from ₹500, up to ₹100 per booking.";
+export const offer = "5% off individual tests from ₹500 at the lab, up to ₹100 per online booking.";
 const format = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const paiseFormat = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
 export const inr = (value: number) => (Number.isInteger(value) ? format : paiseFormat).format(value);
@@ -52,7 +52,9 @@ export function labSavings(subtotal: number) {
 export function estimate(lines: (QuoteLine | undefined)[], mode: VisitMode): BookingQuote {
   const tests = lines.filter((t): t is QuoteLine => !!t);
   const subtotal = tests.reduce((sum, t) => sum + Math.round(t.price_inr * 100), 0) / 100;
-  const discount = mode === "lab" ? labSavings(subtotal) : 0;
+  // Package prices already include their discount. Only individual tests earn lab savings.
+  const eligible = tests.reduce((sum, t) => t.code.startsWith("PKG_") ? sum : sum + Math.round(t.price_inr * 100), 0);
+  const discount = mode === "lab" ? labSavings(eligible / 100) : 0;
   const total = tests.length && lines.length === tests.length ? Math.round((subtotal - discount) * 100) / 100 : null;
   return { tests, subtotal, discount, total, collection_fee: 0 };
 }

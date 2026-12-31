@@ -29,6 +29,27 @@ assert.equal(home.collection_fee, 0);
 assert.equal(estimate([pair[0], undefined], "lab").total, null);
 assert.equal(estimate([], "home").total, null);
 
+// Public packages keep their dated offer price. Only standalone tests earn lab savings.
+const { packages } = await import("data:text/javascript;base64," + Buffer.from(compile("src/data/packages.ts")).toString("base64"));
+const { overlaps } = await import("data:text/javascript;base64," + Buffer.from(compile("src/lib/overlaps.ts")).toString("base64"));
+const { isChristmas, regularFrom } = await import("../src/lib/christmas.mjs");
+const now = Date.now;
+try {
+  for (const [time, expected] of [[regularFrom - 1, [500,2500,500,500,2900,800]], [regularFrom, [800,3000,600,600,3500,1200]]]) {
+    Date.now = () => time;
+    const lines = packages.map(p => ({ code:p.code, name:p.name, price_inr:isChristmas() ? p.christmasPrice : p.packagePrice }));
+    assert.equal(new Set(lines.map(t => t.code)).size, 6);
+    assert.deepEqual(lines.map(t => t.price_inr), expected);
+    for (const item of lines) {
+      assert.equal(estimate([item], "lab").total, item.price_inr);
+      assert.equal(estimate([item], "home").total, item.price_inr);
+      assert.equal(estimate([item, pair[0]], "lab").discount, 0);
+      assert.equal(estimate([item, ...pair], "lab").total, item.price_inr + 760);
+    }
+    assert.equal(overlaps([lines[0], { code:"CBC", name:"CBC" }]).length,1);
+  }
+} finally { Date.now = now; }
+
 // Exercise the real handler and capture both message formats without a network.
 let handler, sent, row, staff = true;
 const edge = compile("supabase/functions/send-home-collection-email/index.ts").replace(/^import .*;$/gm, "");

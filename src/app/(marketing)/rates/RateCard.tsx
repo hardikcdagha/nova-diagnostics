@@ -36,7 +36,7 @@ export function RateCard() {
     }).catch(() => { if (!controller.signal.aborted) setCounter(null); });
     return () => controller.abort();
   }, [ready, prices]);
-  const live = Array.from(prices.values());
+  const live = Array.from(prices.values()).filter(r => !r.code.startsWith("PKG_"));
   const tests = ready ? [...live, ...(counter ?? fallback).filter(r => !live.some(b => b.code === r.code))].sort((a,b) => a.name.localeCompare(b.name)) : snapshot;
   const rows = [
     ...packages.map(p => ({ key:p.slug, name:p.name, href:"/packages/"+p.slug+"/", price:christmas === null ? null : christmas ? p.christmasPrice : p.packagePrice, pkg:p })),
@@ -56,9 +56,9 @@ export function RateCard() {
       <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="CBC, थायरॉइड, मधुमेह…" />
     </label>
     <div className="rate-note"><Trio words={[
-      "Home collection in covered areas is free. Online lab visits from ₹500 get 5% off, up to ₹100. Pay staff at your visit.",
-      "सेवा क्षेत्रात घरी नमुना संकलन मोफत. प्रयोगशाळेतील भेट ऑनलाइन बुक केल्यास ₹५०० पासून ५% सूट, कमाल ₹१००. भेटीवेळी पैसे द्या.",
-      "सेवा क्षेत्र में घर से नमूना लेना निःशुल्क है। लैब में आने के लिए ऑनलाइन बुकिंग पर ₹५०० से ५% छूट, अधिकतम ₹१००। भुगतान मुलाकात के समय करें।",
+      "Home collection in covered areas is free. Individual tests booked online at the lab get 5% off from ₹500, up to ₹100. Pay staff at your visit.",
+      "सेवा क्षेत्रात घरी नमुना संकलन मोफत. प्रयोगशाळेत स्वतंत्र चाचण्या ऑनलाइन बुक केल्यास ₹५०० पासून ५% सूट, कमाल ₹१००. भेटीवेळी पैसे द्या.",
+      "सेवा क्षेत्र में घर से नमूना लेना निःशुल्क है। लैब में अलग-अलग जाँचों की ऑनलाइन बुकिंग पर ₹५०० से ५% छूट, अधिकतम ₹१००। भुगतान मुलाकात के समय करें।",
     ]}/></div>
     {christmas !== false && <p>Package offer through 3 Jan 2027 IST · <span lang="mr">पॅकेज सवलत ३ जानेवारीपर्यंत</span> · <span lang="hi">पैकेज छूट ३ जनवरी तक</span></p>}
     {(!ready || !counter) && <p role="status">{error ? "Live prices unavailable. " : ""}{ready ? "† " : ""}27 Dec 2026 · Confirm dated rates with Nova · दर तपासा · शुल्क की पुष्टि करें</p>}

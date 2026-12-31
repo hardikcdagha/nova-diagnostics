@@ -10,7 +10,7 @@ export function Quote({ quote, visit, lines = false }: { quote: BookingQuote; vi
       ))}
       {quote.tests.length > 0 && (
         <div className="flex justify-between gap-3">
-          <dt className="text-fg-muted">{quote.total === null ? "Priced tests only" : "Test subtotal"}</dt>
+          <dt className="text-fg-muted">{quote.total === null ? "Priced tests only" : "Subtotal"}</dt>
           <dd>{inr(quote.subtotal)}</dd>
         </div>
       )}
