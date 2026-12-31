@@ -7,9 +7,7 @@
  * pre-built shell at /r/ directly — no path-based routing tricks needed.
  * The shell extracts the token from window.location.search client-side.
  *
- * Note: requests that match a static asset are served without invoking this
- * Worker (assets.run_worker_first is off), so the headers below only reach
- * Worker-generated responses. Static assets get the same headers from
+ * Staff routes always run the Worker first. Public static assets use
  * public/_headers. Keep the two lists in sync.
  *
  * Security headers applied on Worker responses:
@@ -38,6 +36,25 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // Retired staff bookmarks must never pass a record ID, invite token,
+    // redirect target, fragment or POST body to a different origin.
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(request.url).pathname).replaceAll("\\", "/");
+    } catch {
+      return new Response(null, { status: 400, headers: SECURITY_HEADERS });
+    }
+    if (/^\/+(?:admin|staff)(?:\/|$)/i.test(path)) {
+      return new Response(null, {
+        status: 303,
+        headers: {
+          ...SECURITY_HEADERS,
+          "Location": "https://lab.grayeagle.tech/admin/dashboard/#",
+          "Referrer-Policy": "no-referrer",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
     const response = await env.ASSETS.fetch(request);
 
     // Clone and attach security headers to every response
